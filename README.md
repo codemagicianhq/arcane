@@ -532,7 +532,6 @@ npm run typecheck      # type-check src/
 npm run typecheck:all  # type-check src/, scripts/, test/ and the root configs
 ```
 
-**Claude Code preview config:** [.claude/launch.json](./.claude/launch.json) registers dev-server launch configs (`arcane-website`, `arcane-ui`) for Claude Code's in-editor preview tooling. It assumes both repos are cloned as sibling directories next to this one (`../arcane-website`, `../arcane-ui`).
 
 ---
 

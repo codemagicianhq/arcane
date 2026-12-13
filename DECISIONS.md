@@ -3,7 +3,7 @@ title: Arcane Framework — Architecture Decision Records
 audience: both
 status: active
 tags: [decisions, ARC, framework, arcane]
-last_updated: 2026-11-05
+last_updated: 2026-12-12
 ---
 
 # Arcane Framework — Architecture Decision Records (ARC)
@@ -802,21 +802,21 @@ The pre-PR rebase is now an **explicit, agent-level, mandatory guard**, independ
 ## ARC-018 — Track Claude Code Preview Launch Config in Source Control
 
 **Date:** 2026-07-11
-**Status:** Accepted
+**Status:** Superseded — 2026-12-12. Keep the maintainer-only preview config local.
 
 **Context:**
 
-Claude Code's preview tooling reads `.claude/launch.json` to launch dev servers (`arcane-website`, `arcane-ui`) for in-editor previews. The file was created ad hoc during a session and left untracked, which meant it would need to be recreated from scratch in every fresh clone or session.
+Claude Code's preview tooling reads this file to start development servers. The original config assumed a specific maintainer workspace layout.
 
 **Decision:**
 
-Track `.claude/launch.json` in source control rather than leaving it untracked or gitignoring it. It is treated as project-level dev-server configuration, not personal editor state (the existing `.gitignore` exclusion for editor state only covers `.vscode/settings.json` and `.idea/`). The README's Contributing section now documents the file's one hidden assumption: `arcane-website` and `arcane-ui` are expected to be cloned as sibling directories next to `arcane` (`../arcane-website`, `../arcane-ui`).
+Historically, the repository tracked the launch config for preview tooling. The public contributor setup now uses the commands documented in the README. Keep any workspace-specific preview configuration in an ignored local file.
 
 **Reasoning:**
 
 - The file contains no secrets or machine-specific absolute paths — only relative `--prefix` paths and ports.
 - Committing it saves every future session (human or agent) from re-deriving the same preview setup, in line with this repo's "reproducible by design" philosophy.
-- The sibling-clone assumption is a real constraint worth documenting explicitly rather than a reason to keep the file local-only.
+- The original decision treated the workspace layout as a prerequisite. The current public setup starts from a standalone clone.
 
 **Rejected alternatives:**
 

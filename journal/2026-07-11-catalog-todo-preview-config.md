@@ -1,5 +1,6 @@
 ---
 date: 2026-07-11
+last_updated: 2026-12-12
 topic: Session open handoff consumption, website-catalog TODO, PR #14 lifecycle, Claude Code preview launch config
 status: PR #14 merged to main; launch-config + close-session docs on a second PR awaiting approval
 ---
@@ -10,14 +11,14 @@ status: PR #14 merged to main; launch-config + close-session docs on a second PR
 
 ### Prompt Context
 
-Opened via `/spell-open-session` with one concrete addition to the standard workflow: add a TODO for generating the website spell catalog from the CLI registry instead of hand-maintaining it, citing the `elevate` miss as the drift class to prevent. After the state snapshot, the operator ran `/spell-commit-work` to land that TODO and the consumed handoff marker. Mid-session the operator asked whether the newly-created `.claude/launch.json` (Claude Code's preview-server config) belonged in source control; after confirming `arcane-website`/`arcane-ui` are cloned as sibling directories, the operator approved committing it and updating the README, then asked to run `/spell-close-session` — bundling the launch-config chore and the close-session docs into a single PR rather than two, per the operator's own suggested alternative.
+Opened via `/spell-open-session` with one concrete addition to the standard workflow: add a TODO for generating the website spell catalog from the CLI registry instead of hand-maintaining it, citing the `elevate` miss as the drift class to prevent. After the state snapshot, the operator ran `/spell-commit-work` to land that TODO and the consumed handoff marker. Mid-session the operator asked whether the newly-created `.claude/launch.json` (Claude Code's preview-server config) belonged in source control; after confirming `companion project`/`companion project` are cloned as sibling directories, the operator approved committing it and updating the README, then asked to run `/spell-close-session` — bundling the launch-config chore and the close-session docs into a single PR rather than two, per the operator's own suggested alternative.
 
 ### What Got Done
 
 1. **Handoff consumed + website-catalog TODO** — marked the 2026-07-10 `Next Session Handoff` block consumed in [ai-context/system-prompt-context.md](../ai-context/system-prompt-context.md), and added the website-spell-catalog-generation TODO to [TODO.md](../TODO.md), scoped to also cover this repo's own hand-maintained README catalogue (same drift class, one registry-driven generator for both). Landed as two atomic commits (`177740d`, `ffe00a7`) on `sessions/2026-07-11-registry-driven-spell-catalog`.
 2. **PR #14 lifecycle** — pushed the branch, opened [PR #14](https://github.com/codemagicianhq/arcane/pull/14), attempted self-approval (blocked — GitHub rejects approving your own PR, same finding as the 2026-07-10 session), and reported status to the operator rather than assuming a merge path. The operator merged PR #14 manually via GitHub. Ran post-merge cleanup: `git checkout main && git pull`, deleted the branch locally and on `origin`.
 3. **Drift found during the open-session pass** — `npm view arcane-cli version` returned `404 Unpublished on 2026-07-06`, contradicting the README's headline `npm install -g arcane-cli` quickstart and its npm badges. Surfaced as HIGH drift; not yet resolved — carried forward below.
-4. **Claude Code preview launch config tracked** — committed `.claude/launch.json` (dev-server registry for `arcane-website` and `arcane-ui`) to source control rather than leaving it untracked, and documented its sibling-clone assumption in the README's Contributing section (`cd0f293`). Recorded as [ARC-018](../DECISIONS.md#arc-018--track-claude-code-preview-launch-config-in-source-control).
+4. **Claude Code preview launch config tracked** — committed `.claude/launch.json` (dev-server registry for companion projects) to source control rather than leaving it untracked, and documented its sibling-clone assumption in the README's Contributing section (`cd0f293`). Recorded as [ARC-018](../DECISIONS.md#arc-018--track-claude-code-preview-launch-config-in-source-control).
 
 ### Decisions Made
 
