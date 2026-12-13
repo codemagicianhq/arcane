@@ -7,6 +7,7 @@ coverage/
 !src/assets/.arcane.json
 ~/.arcane/
 *.log
+/.claude/launch.json
 
 # macOS
 .DS_Store
