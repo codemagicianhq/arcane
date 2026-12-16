@@ -405,12 +405,16 @@ const COMPONENTS: RegistryComponent[] = [
   },
   {
     name: "spells-venture",
-    description: "Hub-only venture management",
+    description: "Venture registration and placement",
     files: [
       ".arcane/spells/spell-summon-venture.md",
       ".github/prompts/spell-summon-venture.prompt.md",
       ".claude/commands/spell-summon-venture.md",
       ".agents/skills/spell-summon-venture/SKILL.md",
+      ".arcane/spells/spell-place-venture.md",
+      ".github/prompts/spell-place-venture.prompt.md",
+      ".claude/commands/spell-place-venture.md",
+      ".agents/skills/spell-place-venture/SKILL.md",
       ".arcane/spells/spell-manifest.md",
       ".github/prompts/spell-manifest.prompt.md",
       ".claude/commands/spell-manifest.md",

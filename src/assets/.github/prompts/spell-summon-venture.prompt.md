@@ -1,9 +1,9 @@
 ---
 name: Spell — Summon Venture
-description: Create a new venture in a hub repo — folder, overview/config/legal docs, idea and todo books, and a registry entry — in one hub-gated move.
+description: Choose a home and display for a new venture, then create its private hub records or route to a standalone workspace.
 tagline: Stand up a new venture from zero
-claude_description: Use PROACTIVELY in a hub repo when creating a new venture from scratch.
-argument-hint: Venture Name | Venture Type | One-line description
+claude_description: Use PROACTIVELY when creating a new venture and choosing a hub or standalone workspace.
+argument-hint: Venture Name | Venture Type | One-line description | Optional home and display
 agent: agent
 ---
 

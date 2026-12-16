@@ -105,7 +105,8 @@ Development follows the **Spell Loop** — structured planning phases feeding an
 - `spell-commit-work` — Standard Git workflow: stage → message → approve → execute
 - `spell-todo` — Review TODO.md, prioritize, move resolved items to canonical docs
 - `spell-check-drift` — Find stale assumptions in docs vs. reality
-- `spell-summon-venture` — Create a new venture (hub-gated): folder, template docs, idea/todo books, registry entry
+- `spell-summon-venture` — Choose a home and create a venture. Only a verified hub receives books and a registry entry.
+- `spell-place-venture` — Preview and verify placement of an existing venture in a hub or standalone workspace.
 
 ### Specialized
 
