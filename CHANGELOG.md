@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-16
+
+### Added
+
+- Use `spell-place-venture` to preview, add, move or hide an existing venture in a supported hub or standalone workspace.
+
+### Changed
+
+- `spell-summon-venture` asks where a venture belongs and where to display it before creating records. Hub scaffolding still requires a verified hub.
+
 ## [1.26.1] - 2026-11-25
 
 ### Fixed
