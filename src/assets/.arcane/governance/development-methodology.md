@@ -415,7 +415,8 @@ A tool that both writes and validates its own work cannot be trusted to catch it
 | `spell-close-session`      | Journal, summarize, update TODO              |
 | `spell-commit-work`        | Conventional Commits with trailers           |
 | `spell-check-drift`        | Documentation audit for staleness            |
-| `spell-summon-venture`     | Create a new venture: folder, books, registry entry (hub-gated) |
+| `spell-summon-venture`     | Choose a home and create a new venture |
+| `spell-place-venture`      | Add, move, hide or inspect an existing venture in a hub or standalone workspace |
 | `spell-explain-concept`    | Bridge concepts to project context           |
 | `spell-todo`               | Manage TODO.md lifecycle                     |
 | `spell-generate-bot-icons` | Generate agent avatar assets                 |

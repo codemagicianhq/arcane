@@ -1,31 +1,35 @@
 ---
 name: Spell — Summon Venture
-description: Create a new venture in a hub repo — folder, overview/config/legal docs, idea and todo books, and a registry entry — in one hub-gated move.
+description: Choose a home and display for a new venture, then create its private hub records or route to a standalone workspace.
 tagline: Stand up a new venture from zero
-claude_description: Use PROACTIVELY in a hub repo when creating a new venture from scratch.
-argument-hint: Venture Name | Venture Type | One-line description
+claude_description: Use PROACTIVELY when creating a new venture and choosing a hub or standalone workspace.
+argument-hint: Venture Name | Venture Type | One-line description | Optional home and display
 agent: agent
 ---
 
 ## Executive Summary
 
 - This prompt creates a new venture in a **hub** repo: the venture folder, its starter docs, its two idea/todo books, and its registry entry — one operation instead of several manual steps.
-- **Hub-gated:** requires `role: "hub"` in `.arcane.json`. Refuses cleanly in a consumer repo, pointing at the right place to capture the idea instead.
+- **Hub-gated writes** require `role: "hub"` in the selected checkout. Standalone placement uses its own private store.
 - Use this when starting a new venture (business, product, or personal project) that the hub should track.
 - Input format is: `Venture Name | Venture Type | Description` — prompt will ask for missing fields.
 - Renamed from `spell-bootstrap-business` — venture books and the registry didn't exist when that spell was named. Clean rename, no compatibility alias, per ARC-008's precedent (cited as plain text, not linked — this file ships; see `agent-output.instructions.md` → Doc-ID Link Format).
 
 ---
 
-## Step 0 — Hub Gate
+## Step 0 — Choose the home and display
 
-Read `.arcane.json`. If `role` is not `"hub"`, stop and report:
+Before creating any files, resolve the intended destination. Check a local `playbooks/venture-placement.md` when present. If the operator has not already decided, ask one grouped question with the available hubs and display options. Offer the current hub, another named hub, a standalone workspace without a hub, or deferring placement. Keep a registry-only choice available when no display is wanted. Confirm the audience before exposing a private name. Do not ask again for choices already supplied.
 
-> `spell-summon-venture` runs only in a hub repo (`role: "hub"` in `.arcane.json`). This repo is a consumer. If you're capturing an idea for a venture that should exist, save it in the hub instead — ask there for `spell-save-idea --venture <new-slug> "<idea>"`, which offers to scaffold the venture book if the slug doesn't exist yet.
+- **Existing venture** or a request to add, move or hide one — use [Place Venture](spell-place-venture.md) and stop this creation workflow.
+- **Standalone** — use [Place Venture](spell-place-venture.md) for the selected local workspace, collecting the missing details in Step 1 first. Skip hub scaffolding, hub writes and Steps 2–4. If standalone registration is unavailable, report that and leave the project unchanged.
+- **Hub** — operate in the selected hub checkout, including when choosing a different hub from the current one. Defer display by creating only the private registration in a confirmed hub. If the home itself is undecided, show a plan and make no writes.
 
-Do not create anything. Do not infer hub status from a `ventures/` directory existing — that directory can legitimately exist in a consumer repo too (this exact spell creates it there in non-hub contexts under the old model; the gate is what changed).
+## Hub gate for Steps 1–4
 
-If `role` is `"hub"`, resolve `{BUSINESS_ROOT}` from `.arcane.json`'s `business_root` field (default `ventures/`) and continue.
+Read the selected checkout's `.arcane.json`. Hub creation requires `role: "hub"`. If missing or invalid, stop before writing. Ask for the intended hub or route to the standalone procedure. Never infer hub status from a `ventures/` directory. Never reconfigure a consumer.
+
+In the selected hub, resolve `{BUSINESS_ROOT}` from `.arcane.json`'s `business_root` field (default `ventures/`). Check that the resolved root, registry and new folder stay inside the checkout. Read any existing registry before writing. Reject malformed records, path traversal and slug or alias collisions. Route an existing venture to [Place Venture](spell-place-venture.md) without overwriting its books.
 
 ## Step 1 — Gather Venture Details
 
@@ -72,6 +76,8 @@ Open (or create, with the standard header — see `{BUSINESS_ROOT}/registry.json
 
 `status` starts `"idea"` and `tracking` starts `"none"` — this spell only creates the hub-side folder, it does not provision a code repo or tracker project. Update the `repos[]` array separately once a real repo exists. `visibility` defaults to `"private"`; only change it if the operator states the venture is public-facing at creation time.
 
+After saving, parse the registry and verify the new entry, the five files and preservation of all prior records. For requested display changes, follow [Place Venture](spell-place-venture.md) with the choices already supplied. Keep the default idea status independent of placement. If no display integration is available, report a registration with pending display.
+
 ## Step 4 — Cross-Links and Summary
 
 Add cross-links only when appropriate:
@@ -108,4 +114,4 @@ Rules:
 - Follow repository frontmatter conventions.
 - Do not create Azure resources directly; document steps only.
 - Keep generated docs editable and operational, not verbose.
-- Never run outside a hub repo. Never infer hub status — only `role: "hub"` counts.
+- Hub scaffolding runs only inside the selected, verified hub. Report the chosen home and display, access, verification and any pending placement separately.

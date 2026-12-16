@@ -1,5 +1,5 @@
 {
-  "totalSpells": 44,
+  "totalSpells": 45,
   "totalAgents": 12,
   "totalGovernanceDocs": 25,
   "governanceDocs": [
@@ -360,8 +360,15 @@
           "id": "spell-summon-venture",
           "shortName": "summon-venture",
           "name": "Spell — Summon Venture",
-          "description": "Create a new venture in a hub repo — folder, overview/config/legal docs, idea and todo books, and a registry entry — in one hub-gated move.",
+          "description": "Choose a home and display for a new venture, then create its private hub records or route to a standalone workspace.",
           "tagline": "Stand up a new venture from zero"
+        },
+        {
+          "id": "spell-place-venture",
+          "shortName": "place-venture",
+          "name": "Spell — Place Venture",
+          "description": "Add, move, hide or inspect an existing venture in a selected hub or standalone workspace. Preview the change before writing.",
+          "tagline": "Choose where a venture appears"
         },
         {
           "id": "spell-manifest",
@@ -1057,17 +1064,37 @@
       "id": "spell-summon-venture",
       "shortName": "summon-venture",
       "name": "Spell — Summon Venture",
-      "description": "Create a new venture in a hub repo — folder, overview/config/legal docs, idea and todo books, and a registry entry — in one hub-gated move.",
+      "description": "Choose a home and display for a new venture, then create its private hub records or route to a standalone workspace.",
       "tagline": "Stand up a new venture from zero",
-      "claudeDescription": "Use PROACTIVELY in a hub repo when creating a new venture from scratch.",
-      "argumentHint": "Venture Name | Venture Type | One-line description",
+      "claudeDescription": "Use PROACTIVELY when creating a new venture and choosing a hub or standalone workspace.",
+      "argumentHint": "Venture Name | Venture Type | One-line description | Optional home and display",
       "group": "spells-venture",
       "executiveSummary": [
         "This prompt creates a new venture in a **hub** repo: the venture folder, its starter docs, its two idea/todo books, and its registry entry — one operation instead of several manual steps.",
-        "**Hub-gated:** requires `role: \"hub\"` in `.arcane.json`. Refuses cleanly in a consumer repo, pointing at the right place to capture the idea instead.",
+        "**Hub-gated writes** require `role: \"hub\"` in the selected checkout. Standalone placement uses its own private store.",
         "Use this when starting a new venture (business, product, or personal project) that the hub should track.",
         "Input format is: `Venture Name | Venture Type | Description` — prompt will ask for missing fields.",
         "Renamed from `spell-bootstrap-business` — venture books and the registry didn't exist when that spell was named. Clean rename, no compatibility alias, per ARC-008's precedent (cited as plain text, not linked — this file ships; see `agent-output.instructions.md` → Doc-ID Link Format)."
+      ]
+    },
+    {
+      "id": "spell-place-venture",
+      "shortName": "place-venture",
+      "name": "Spell — Place Venture",
+      "description": "Add, move, hide or inspect an existing venture in a selected hub or standalone workspace. Preview the change before writing.",
+      "tagline": "Choose where a venture appears",
+      "claudeDescription": "Use PROACTIVELY when adding an existing venture to a workspace, moving it between workspaces, or changing where it appears.",
+      "argumentHint": "inspect | add | move | hide · venture slug · optional source and destination",
+      "group": "spells-venture",
+      "executiveSummary": [
+        "Resolve the source workspace and exact slug. Check aliases and repository identities. Disambiguate duplicate slugs across workspaces. Stop on conflicts, an unreadable registry, unsafe paths, a malformed manifest or a public destination for private data without explicit disclosure approval.",
+        "Ask only for unresolved choices. Group the action (**inspect**, **add**, **move**, **hide**), destination (**this hub**, **another named hub**, **standalone without a hub**, **registry only**) and available display options into one decision. Show the actual choices supported by the destination. If the operator asks just to inspect, make no changes.",
+        "For hub writes, validate `role: \"hub\"` in the chosen checkout's `.arcane.json`. Resolve its own `business_root` (default `ventures/`) and `registry.json` inside that checkout. Check each hub independently. Never infer a hub from a directory name. Never turn a consumer into a hub.",
+        "For standalone work, use the selected local workspace's documented private store. Check the installed command help or integration contract before use. If no provider supports the requested operation, report the missing capability and leave the source intact. Never substitute the nearest hub, invent CLI commands or create a hub registry in a consumer.",
+        "**Add** a reference to the chosen destination while preserving the source. An identical reference is a no-op. If the user wants to register an existing project with no record, collect ownership and verify its identity, then create only missing metadata using the local registration procedure. Preserve existing files and books.",
+        "**Move** a display reference by adding and verifying the destination first. Remove only the approved old reference after success. Never attach an entire workspace to move one venture. A move to the same destination is a no-op.",
+        "**Hide** an existing display reference without deleting its books, registration, stable identity or reserved position. Verify what remains visible in lists.",
+        "**Transfer of the authoritative home** requires an explicit transfer request. Inspect both stores, validate identity and permission, inventory the full record and books, and preview affected links and access. Use the destination's supported transfer procedure. Preserve stable identifiers, reconcile conflicting metadata with the operator and verify destination records, books and references before retiring the old registration. If either store cannot support that transfer, stop before writing. Never copy private clone paths or grants between stores automatically."
       ]
     },
     {
@@ -1502,6 +1529,7 @@
         "spell-parallel-workers",
         "spell-adopt-docs",
         "spell-summon-venture",
+        "spell-place-venture",
         "spell-manifest",
         "spell-present-arcane",
         "spell-check-drift"
@@ -1587,6 +1615,7 @@
         "spell-app-store-accounts",
         "spell-parallel-workers",
         "spell-summon-venture",
+        "spell-place-venture",
         "spell-manifest",
         "spell-present-arcane",
         "spell-check-drift"
@@ -1647,6 +1676,7 @@
         "spell-app-store-accounts",
         "spell-parallel-workers",
         "spell-summon-venture",
+        "spell-place-venture",
         "spell-manifest",
         "spell-present-arcane",
         "spell-check-drift"

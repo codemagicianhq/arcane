@@ -93,10 +93,9 @@ export interface ArcaneManifest {
    * Declares this repo as a hub that manages other ventures (idea books,
    * spell-manifest promotion, venture registry). Absent means "consumer" —
    * the default for every install. Never inferred from repo content (e.g.
-   * a `ventures/` directory existing is not sufficient — `spell-summon-venture`
-   * legitimately creates that directory in consumer repos too) and never
-   * written automatically by `spell init`/`spell update`; only set via an
-   * explicit operator answer to the CLI's hub question / retrofit wizard.
+   * a `ventures/` directory or a particular repository name). Venture spells
+   * check the declared role before writing hub records. Only an explicit
+   * operator answer to the hub question or retrofit wizard sets this role.
    */
   role?: HubRole;
   /**
