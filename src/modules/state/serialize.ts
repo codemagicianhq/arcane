@@ -131,6 +131,8 @@ export const STATE_SHAPE: ObjectShape = object({
       }),
     ),
   }),
+  security: object({ status: undefined, checked_at: undefined, roots: undefined, skipped: undefined, unlocked: undefined, failed: undefined,
+    mode: undefined, audited: undefined, advisories: undefined, code: undefined, secrets: undefined, tool_gaps: undefined, excluded: undefined }),
   warnings: array(undefined, []),
 });
 

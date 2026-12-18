@@ -1,0 +1,284 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import semver from "semver";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { resolveRealPath } from "./real-path.js";
+import { identity, readSecurity, refreshInventory, toolFiles, type Inventory } from "./security.js";
+import { scanText } from "./security-text.js";
+
+type Mode = "daily" | "weekly";
+type Advisory = { id: string; range: string; severity: string; fixed: string | null };
+type Package = { versions: string[]; advisories: Advisory[] };
+type Feed = { generated_at: string; packages: Record<string, Package>; estimates?: Record<string, { name: string; version: string }[]> };
+type Hit = Advisory & { name: string; version: string; root: string; scope: string };
+type Upgrade = { root: string; name: string; current: string; compatible: string | null; major: string | null };
+
+const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+function object(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function snapshot(path: string): Promise<Feed> {
+  const feed = JSON.parse(await readFile(path, "utf8"));
+  if (typeof feed.generated_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(feed.generated_at)) throw new Error("Invalid feed timestamp");
+  const age = Date.now() - Date.parse(feed.generated_at);
+  if (!object(feed.packages) || !Number.isFinite(age) || age < 0 || age >= 86_400_000) {
+    throw new Error("Missing or expired feed");
+  }
+  return feed;
+}
+
+function lookup(feed: Feed, name: string, version: string): Package {
+  const entry = Object.hasOwn(feed.packages, name) && feed.packages[name];
+  if (!entry || !Array.isArray(entry.advisories) || !Array.isArray(entry.versions)
+    || !entry.versions.includes(version) || !entry.versions.every(v => typeof v === "string" && semver.valid(v))) {
+    throw new Error("Missing package coverage");
+  }
+  for (const a of entry.advisories) {
+    if (typeof a.id !== "string" || !a.id || typeof a.range !== "string" || !a.range || !semver.validRange(a.range)
+      || !["low", "moderate", "high", "critical"].includes(a.severity)
+      || (a.fixed !== null && (typeof a.fixed !== "string" || !semver.valid(a.fixed)))) {
+      throw new Error("Invalid advisory");
+    }
+  }
+  return entry;
+}
+
+// Walk npm's nested resolution order, including hoisted dependencies.
+function dependenciesPresent(packages: Record<string, unknown>, path: string, deps: unknown): boolean {
+  if (deps === undefined) return true;
+  if (!object(deps)) return false;
+  return Object.entries(deps).every(([name, range]) => {
+    let parent = path;
+    for (;;) {
+      const child = packages[(parent ? parent + "/" : "") + "node_modules/" + name];
+      if (child !== undefined) {
+        return object(child) && typeof child.version === "string" && typeof range === "string"
+          && semver.satisfies(child.version, range);
+      }
+      if (!parent) return false;
+      const index = parent.lastIndexOf("/node_modules/");
+      parent = index < 0 ? "" : parent.slice(0, index);
+    }
+  });
+}
+
+export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode) {
+  const groups = new Map<string, Hit[]>();
+  const upgrades: Upgrade[] = [];
+  const roots: { root: string; status: string; packages: number }[] = [];
+  let audited = 0;
+  let failed = 0;
+  const gaps = new Set<string>();
+  async function load(input: Inventory["inputs"][number]) {
+    const path = join(root, input.file);
+    if (resolveRealPath(path) !== path || !(await lstat(path)).isFile()) throw new Error("Changed input");
+    const bytes = await readFile(path);
+    if (digest(bytes) !== input.digest) throw new Error("Changed input");
+    return JSON.parse(bytes.toString("utf8"));
+  }
+  function record(name: string, version: string, dir: string, scope: string) {
+    if (!feed) throw new Error("No feed");
+    const entry = lookup(feed, name, version);
+    for (const advisory of entry.advisories) {
+      if (!semver.satisfies(version, advisory.range)) continue;
+      const hits = groups.get(advisory.id) ?? [];
+      hits.push({ id: advisory.id, range: advisory.range, severity: advisory.severity,
+        fixed: advisory.fixed, name, version, root: dir, scope });
+      groups.set(advisory.id, hits);
+    }
+    return entry;
+  }
+  // Even pinned npx commands lack a locked transitive graph. Treat an
+  // approved resolution as an estimate, never as audited checkout evidence.
+  const tools: { file: string; status: string; pinned?: boolean }[] = [];
+  for (const input of inventory.inputs.filter(i => toolFiles.includes(basename(i.file)))) {
+    try {
+      const config = await load(input);
+      const servers = config.mcpServers ?? config.servers;
+      if (!object(servers)) throw new Error("Invalid tool configuration");
+      for (const server of Object.values(servers)) {
+        const tool: (typeof tools)[number] = { file: input.file, status: "unresolved" };
+        tools.push(tool);
+        if (!object(server) || server.command !== "npx" || !Array.isArray(server.args)) continue;
+        const spec = server.args.find(arg => arg !== "-y" && arg !== "--yes");
+        if (typeof spec !== "string" || spec.startsWith("-")) continue;
+        const at = spec.lastIndexOf("@");
+        tool.pinned = at > 0 && !!semver.valid(spec.slice(at + 1));
+        if (!feed?.estimates
+          || !Object.hasOwn(feed.estimates, spec)) continue;
+        const estimate = feed.estimates[spec];
+        if (!Array.isArray(estimate) || !estimate.length) continue;
+        for (const item of estimate) record(item.name, item.version, input.file, "tool-estimate");
+        tool.status = "estimated";
+      }
+    } catch {
+      tools.push({ file: input.file, status: "failed" });
+    }
+  }
+  for (const dir of inventory.invalidRoots) roots.push({ root: dir, status: "failed", packages: 0 });
+  for (const manifest of inventory.inputs.filter(i => basename(i.file) === "package.json")) {
+    const dir = dirname(manifest.file);
+    if (inventory.invalidRoots.includes(dir)) continue;
+    const locks = inventory.inputs.filter(i => dirname(i.file) === dir && i !== manifest && !toolFiles.includes(basename(i.file)));
+    const result = { root: dir, status: "skipped", packages: 0 };
+    roots.push(result);
+    if (!locks.length) { result.status = "unlocked"; continue; }
+    if (locks.length !== 1 || !["package-lock.json", "npm-shrinkwrap.json"].includes(basename(locks[0].file))) continue;
+    try {
+      const pkg = await load(manifest);
+      const lock = await load(locks[0]);
+      if (!feed || !object(pkg) || !object(lock) || (lock.lockfileVersion !== 2 && lock.lockfileVersion !== 3) || !object(lock.packages)
+        || !object(lock.packages[""])) throw new Error("Unsupported lock or feed");
+      // A missing dependency cannot be inferred safe from an empty lock.
+      if (!dependenciesPresent(lock.packages, "", pkg.peerDependencies)) gaps.add(dir);
+      const direct = new Map<string, string>();
+      for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+        const deps = pkg[field] ?? {};
+        if (!object(deps)) throw new Error("Invalid dependencies");
+        for (const [name, range] of Object.entries(deps)) {
+          const locked = lock.packages["node_modules/" + name];
+          if (typeof range !== "string" || !semver.validRange(range) || !object(locked)
+            || typeof locked.version !== "string" || !semver.satisfies(locked.version, range)) {
+            gaps.add(dir);
+          } else direct.set(name, range);
+        }
+      }
+      for (const [path, item] of Object.entries(lock.packages)) {
+        if (!path) continue;
+        try {
+          if (!object(item) || item.link || typeof item.version !== "string" || !semver.valid(item.version)
+            || !/(^|\/)node_modules\//.test(path)) throw new Error("Unsupported entry");
+          if (!dependenciesPresent(lock.packages, path, item.dependencies)
+            || !dependenciesPresent(lock.packages, path, item.optionalDependencies)
+            || !dependenciesPresent(lock.packages, path, item.peerDependencies)) gaps.add(dir);
+          const name = typeof item.name === "string" ? item.name : path.split("node_modules/").pop()!;
+          const version = item.version;
+          const entry = record(name, version, dir, item.dev ? "development" : "production");
+          const range = direct.get(name);
+          if (mode === "weekly" && range && path === "node_modules/" + name) {
+            const newer = entry.versions.filter(v => semver.gt(v, version));
+            const compatible = semver.maxSatisfying(newer.filter(v => semver.major(v) === semver.major(version)), range);
+            const major = semver.maxSatisfying(newer.filter(v => semver.major(v) > semver.major(version)), "*");
+            if (compatible || major) upgrades.push({ root: dir, name, current: version, compatible, major });
+          }
+          result.packages++;
+        } catch {
+          gaps.add(dir);
+        }
+      }
+      if (gaps.has(dir)) throw new Error("Partial coverage");
+      result.status = "audited";
+      audited++;
+    } catch {
+      result.status = "failed";
+      failed++;
+    }
+  }
+  const advisories = Array.from(groups, ([id, hits]) => ({
+    id, hits: hits.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+  }));
+  return { roots, tools, audited, failed, advisories, upgrades };
+}
+
+export async function save(path: string, data: unknown) {
+  const temp = path + "." + randomUUID();
+  await writeFile(temp, JSON.stringify(data), { mode: 0o600, flag: "wx" });
+  await rename(temp, path);
+}
+
+// The runner supplies a protected repository-specific store and a fresh,
+// approved offline mirror. No repo-controlled registry or scanning commands.
+export async function checkSecurity(cwd: string, mode: Mode, options: {
+  feed: string; store: string; home?: string;
+}) {
+  const root = resolveRealPath(cwd);
+  const store = resolveRealPath(options.store);
+  const feedPath = resolveRealPath(options.feed);
+  const evidence = join(store, mode + ".json");
+  const baseline = join(store, "notifications.json");
+  let changed = 0;
+  let compatible = 0;
+  let major = 0;
+  let textSkipped = 0;
+  let textChecked = 0;
+  const summary = await refreshInventory(root, options.home, async (inventory, revision) => {
+    for (const path of [options.store, options.feed]) {
+      if (!isAbsolute(path) || resolveRealPath(path) === root || resolveRealPath(path).startsWith(root + sep)) {
+        throw new Error("External absolute paths required");
+      }
+    }
+    await mkdir(store, { recursive: true, mode: 0o700 });
+    await save(evidence, { status: "failed" });
+    const feed = await snapshot(feedPath).catch(() => null);
+    const audit = await inspect(root, inventory, feed, mode);
+    const text = mode === "weekly" ? await scanText(root) : null;
+    textSkipped = text?.skipped ?? 0;
+    textChecked = text?.checked ?? 0;
+    compatible = audit.upgrades.filter(u => u.compatible).length;
+    major = audit.upgrades.filter(u => u.major).length;
+    const failed = audit.failed + audit.tools.filter(t => t.status === "failed").length + (text?.failed ?? 0) + Number(!feed && !audit.failed);
+    const fingerprints = [
+      ...audit.advisories.map(item => "dependency:" + digest(JSON.stringify(item))),
+      ...(text?.findings ?? []).map(item => "text:" + digest(JSON.stringify(item))),
+    ];
+    const previous = await readFile(baseline, "utf8").then(value => {
+      const data = JSON.parse(value);
+      if (!Array.isArray(data) || !data.every(x => typeof x === "string")) throw new Error("Invalid baseline");
+      return new Set<string>(data);
+    }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return new Set<string>();
+    });
+    const changes = fingerprints.filter(key => !previous.has(key));
+    changed = changes.length;
+    const incomplete = audit.tools.length || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
+    const checked_at = new Date().toISOString();
+    const report = {
+      mode, revision, checked_at, feed_at: feed?.generated_at ?? null,
+      status: incomplete ? "incomplete" : fingerprints.length ? "findings" : "checked",
+      inputs: inventory.inputs.map(({ file, digest }) => ({ file, digest })),
+      ...audit, failed: failed + inventory.failed, unlocked: inventory.unlocked, text, changes,
+    };
+    await save(evidence, report);
+    // Retain earlier alerts through partial outages so recovery does not resend them.
+    const retained = [...previous].filter(key => incomplete || (mode === "daily" && key.startsWith("text:")));
+    await save(baseline, [...new Set([...retained, ...fingerprints])]);
+    return {
+      mode, checked_at, tool_gaps: audit.tools.length, excluded: textSkipped, audited: audit.audited,
+      failed, attempted: audit.audited + audit.failed, report_hash: digest(JSON.stringify(report)),
+      advisories: audit.advisories.length,
+      code: text?.findings.filter(f => f.kind === "code").length ?? 0,
+      secrets: text?.findings.filter(f => f.kind === "secret").length ?? 0,
+      feed_at: feed?.generated_at ?? null,
+    };
+  });
+  return { summary, changed, compatible, major, textSkipped, textChecked };
+}
+
+// Private reports are untrusted input. Never forward paths, package names,
+// scanner output or arbitrary strings to the CLI.
+export async function inspectEvidence(cwd: string, store: string, home?: string) {
+  const root = resolveRealPath(cwd);
+  const summary = await readSecurity(root, home);
+  const dir = resolveRealPath(store);
+  if (!summary.mode || !isAbsolute(store) || dir === root || dir.startsWith(root + sep)) {
+    throw new Error("No protected report");
+  }
+  const file = summary.mode + ".json";
+  const path = join(dir, file);
+  if (resolveRealPath(path) !== path || !(await lstat(path)).isFile()) throw new Error("Invalid evidence location");
+  const bytes = await readFile(path);
+  const verified = await readSecurity(root, home, new Date(), digest(bytes));
+  if (!verified.mode || verified.checked_at !== summary.checked_at) throw new Error("Evidence changed");
+  const report = JSON.parse(bytes.toString("utf8"));
+  if (report.revision !== await identity(root) || report.mode !== summary.mode
+    || report.checked_at !== summary.checked_at || !Array.isArray(report.roots)
+    || report.roots.length !== summary.roots) throw new Error("Report mismatch");
+  const roots: { index: number; status: string; packages: number; reference: string }[] = report.roots.map((item: { status: string; packages: number }, index: number) => {
+    if (!["audited", "failed", "unlocked", "skipped"].includes(item.status)
+      || !Number.isSafeInteger(item.packages) || item.packages < 0) throw new Error("Malformed report");
+    return { index, status: item.status, packages: item.packages, reference: file + "#/roots/" + index };
+  });
+  return { summary: verified, roots };
+}

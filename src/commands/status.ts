@@ -1,3 +1,4 @@
+import { readSecurity, securityLine } from "../modules/security.js";
 import { dirname } from "node:path";
 import {
   readManifest,
@@ -55,6 +56,11 @@ export async function runStatus(
     return;
   }
   const scope: InstallScope = resolvedScope.scope;
+
+  if (scope !== "user") {
+    const security = await readSecurity(targetDir);
+    if (security.status !== "checked") console.log(securityLine(security));
+  }
 
   if (manifest.components.length === 0) {
     console.log("No components installed.");

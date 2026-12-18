@@ -9,6 +9,7 @@
  */
 
 import { AgentConfigValidationError } from "../agent-loader.js";
+import { readSecurity } from "../security.js";
 import { readManifest } from "../manifest.js";
 import { resolveRealPath } from "../real-path.js";
 import { misplacedUserManifestMessage, resolveInstallScope } from "../user-tier.js";
@@ -185,11 +186,11 @@ export async function collectState(
     null,
   );
 
-  const now = options.now ?? (() => new Date());
+  const now = options.now?.() ?? new Date();
 
   return {
     schema_version: STATE_SCHEMA_VERSION,
-    generated_at: now().toISOString(),
+    generated_at: now.toISOString(),
     generator: { name: "arcane-cli", version: packageVersion },
     repository: {
       root,
@@ -204,6 +205,7 @@ export async function collectState(
     registry,
     features,
     agents,
+    security: await readSecurity(root, options.homeDir, now),
     warnings,
   };
 }

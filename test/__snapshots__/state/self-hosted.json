@@ -172,6 +172,14 @@
     }
   ],
   "agents": null,
+  "security": {
+    "status": "missing",
+    "checked_at": null,
+    "roots": 0,
+    "skipped": 0,
+    "unlocked": 0,
+    "failed": 0
+  },
   "warnings": [
     "features: features/no-frontmatter/PRD.md has no frontmatter",
     "indexes.journal: journal/notes.md does not match YYYY-MM-DD-<slug>.md and was skipped"

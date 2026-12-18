@@ -212,6 +212,14 @@
       }
     ]
   },
+  "security": {
+    "status": "missing",
+    "checked_at": null,
+    "roots": 0,
+    "skipped": 0,
+    "unlocked": 0,
+    "failed": 0
+  },
   "warnings": [
     "agents: the definition file for \"qa-lead\" (lince) is missing from its definitions directory; definition_revision is null"
   ]

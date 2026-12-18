@@ -1,0 +1,89 @@
+# Security coverage rollout
+
+## 1. Local inventory (implemented)
+
+From the root of a Git checkout with a commit, run `spell security inventory`. This explicitly walks regular directories except Git metadata and installed Node modules. It treats each package.json as a candidate, including hidden, archived and nested projects. It records adjacent npm, shrinkwrap, Yarn, pnpm and Bun locks independently. It never runs the inventoried packages or sends their contents to a registry.
+
+In an initialized project, `spell state --json` includes the cached security summary. `spell status` displays the same counts for changes requiring attention or gaps and stays quiet on checked results. Session opening reads the state field. A missing field means unknown coverage. The existing CLI version lookup is independent.
+
+- **Skipped** means a manifest has a local lock but no advisory audit ran.
+- **Unlocked** means no adjacent lock was found. Workspace membership and inherited locks still need resolution.
+- **Failed** includes unreadable directories or inputs, invalid JSON objects, orphan locks and cache errors. Counts can include failures outside package roots.
+- **Stale** means the inventory is at least 24 hours old, has a future timestamp, or the checkout revision, branch, inventory version or a known input changed. Counts describe the previous inventory.
+- **Missing** means no local snapshot. Every other partial result remains incomplete. Successful inventory exit means collection succeeded. It cannot authorize a PR.
+
+A private per-checkout index under the user's cache directory stores relative filenames, SHA-256 digests, file metadata and an opaque revision key. Only counts, inventory time and status enter the security summary. A refresh marks the prior result failed before collecting. Startup checks local Git identity and metadata for recorded inputs and directories. A directory metadata change can signal a new manifest or lock. It conservatively marks the cache stale even when an unrelated file was added. It does no directory walk, content hashing of project files, install, scanner, model or network work for security. Refresh explicitly after adding new files or roots. File metadata is a freshness hint. Rehash and rediscover before any readiness decision.
+
+This slice does not validate lock consistency, resolve workspaces, follow symlinks, distinguish competing locks, inventory other ecosystems or evaluate advisories. The framework source checkout retains its existing manifest requirement for status and state.
+
+## 2. Local checks and inactive provider templates (implemented)
+
+Run from a committed checkout root. The check commands use an approved offline feed. They never install project dependencies or send package names to registries. The templates print YAML or cron text to stdout only. No workflow, pipeline, branch policy, scheduler or notification service is installed.
+
+| Command | Result |
+| --- | --- |
+| `spell security template local` | Render opt-in daily and weekly cron entries using local time. Supply an absolute `ARCANE_SECURITY_ROOT`, a trusted PATH and the runner inputs below. The guard checks `ARCANE_SECURITY_BRANCH` (default main) without fetching or switching. |
+| `spell security evidence` | Inspect the latest matching report as sanitized counts and protected per-root references. Reject changed evidence or a mismatched revision. |
+| `spell security check daily` | Rediscover all roots and reread the feed even when locks are unchanged. Check production, development and transitive npm lock entries. |
+| `spell security check weekly` | Repeat the audit, compare direct upgrades and scan the current checkout for common code and secret patterns. |
+| `spell security template github` | Render a GitHub Actions workflow with read-only contents permission and checkout credential persistence disabled. |
+| `spell security template azure` | Render an Azure Pipelines definition with credential persistence disabled and both schedules set to always run. Use a read-only checkout identity. |
+
+Both provider templates target main for dependency pushes and use 04:17 UTC daily and Monday 05:47 UTC weekly. GitHub schedules run on the default branch. Azure selects weekly runs by the schedule display name. Both require a trusted isolated agent with the security CLI preinstalled on its trusted search path. Restrict agents to the intended repository and protected branch, serialize access to each evidence store and keep credentials unavailable to checkout code. No fork or PR execution is configured.
+
+### Runner inputs and evidence
+
+Set two absolute paths outside the checkout in the agent environment. Use the same inputs for manual local runs. Never commit private feed data.
+
+- `ARCANE_SECURITY_FEED` points to a JSON file supplied by an approved mirror. Refresh the mirror independently before running checks. A missing, malformed, future or 24-hour-old feed fails coverage. A package missing from the feed is unknown, including private packages.
+- `ARCANE_SECURITY_STORE` points to a protected persistent directory dedicated to one repository and branch. The latest daily and weekly reports contain root-relative locations, input hashes, an opaque revision key, package versions, severity, fixes, upgrade candidates and rule locations. Access to these files must be restricted. Do not publish them as public build artifacts.
+
+The feed contains a UTC ISO timestamp in `generated_at` and a `packages` object keyed by npm name. Each entry supplies a complete `versions` array of version strings and an explicit `advisories` array. Each advisory requires an identifier `id`, a semver `range`, `severity` (low, moderate, high or critical) and `fixed` (version or null). Empty advisory arrays mean the mirror checked that package. Feed trust and completeness are operator responsibilities. The runner does not supply a mirror service.
+
+For MCP configuration in .mcp.json or mcp.json, pinned and unpinned npx specifiers are identified without execution. In the feed, an optional `estimates` map uses the npx package specifier as key and a list of name/version objects for the tool and its resolved dependencies as value. Never execute the tool. Estimated or unresolved servers remain gaps even when advisory matches are found.
+
+The runner groups advisories by identifier across roots and records affected versions and scope. Daily and weekly runs share a protected fingerprint list to suppress repeated dependency notices. A daily run retains the last weekly code and secret fingerprints. Changes to severity, affected scope or fixes produce a new notice. The CLI prints counts only. A nonzero exit indicates findings or incomplete coverage even on repeats. No external messages are sent. A local refresh replaces the last cached summary for this checkout. Hosted evidence is not automatically transferred to developer machines.
+
+### Scope and gaps
+
+- npm lockfile versions 2 and 3 and shrinkwrap are supported. Unlocked projects, conflicting locks, unsupported formats, workspace links and missing package metadata stay visible. Other ecosystems and full workspace resolution remain future work.
+- Weekly upgrades distinguish newer same-major versions satisfying the declared range from new majors. These are candidates, not applied changes.
+- Weekly rules inspect checkout text for literal credentials, private keys, token shapes, dynamic evaluation, shell use, unsafe HTML and disabled TLS validation. They are heuristic review flags. They do not provide data-flow analysis or scan Git history. Binary files, links and files over 5 MB count as exclusions and prevent complete coverage. Installed modules and Git metadata are outside scope. The cache checks known dependency inputs and revision, so rerun weekly after uncommitted source edits.
+- A checked result covers the named checks only. No PR authorization follows. The local schedule is an opt-in template. External delivery of alerts, live provider validation and a real private mirror integration remain outside local verification.
+
+## 3. Revision-bound readiness (implemented locally)
+
+From the source checkout root, use `spell security readiness --base <target-sha> --head <source-sha> --branch <source-branch>` with full commit IDs just read from the provider. Both commits must exist locally. The target must be an ancestor of the source. Confirm the current provider IDs again immediately before changing readiness. Recheck after every push, rebase or target update, including documentation-only revisions. Local commit creation remains independent.
+
+The command always refreshes. It checks committed Git objects, including nested manifests and lockfiles, rather than local edits. It runs the same dependency rules as the daily check plus secret and static checks on changed files. It considers removed lines when classifying sensitive changes. It never runs a repository script or installs a tool. It emits a sanitized JSON decision with time, coverage, blockers, review scope and protected references. Require both exit zero and `ready: true`. Failure to obtain a decision blocks readiness. Neither an old report nor an inventory result authorizes a transition.
+
+### Evidence and reviews
+
+Use the same approved feed and protected store as above. Set `ARCANE_SECURITY_REPOSITORY` to the stable provider repository ID. Keep the store and review directory outside the checkout. Use the same repository ID and source branch spelling across local and CI runs. The binding includes the scanner revision, repository identity, branch, base, head, root input hashes, threat model, scope, coverage and findings. Only a digest and counts cross the public boundary. Inspect `pr-<binding>.json` in the protected store for root details and review locations. Do not upload it to public artifacts.
+
+- Resolve the committed threat model using `.arcane.json` keys `security.threat_model` or `threat_model`, then security/threat-model.md and docs/threat-model.md. Missing configuration targets or generic fallback require explicit reviewer acknowledgement.
+- Sensitive routes, authentication, file access, subprocesses, external calls, agent permissions and findings require focused review. Broad trust changes require full repository review. These classifications are heuristic. Existing review requirements still apply.
+- Authorized human or agent reviewers supply a protected `review-<binding>.json` through a read-only `ARCANE_SECURITY_REVIEWS` mount. Required fields are the exact `binding`, nonempty `reviewer`, UTC ISO `reviewed_at` less than 24 hours old, `scope` of focused or full, `complete` true and `verdict` pass. Set `generic_reviewed` true only after covering a missing model. Rerun the command after review. The evaluator cannot issue a review. Reviewer identity depends on trusted storage permissions. There is no signature service.
+- Secrets, high or critical advisories, missing roots, unsupported or unlocked dependencies, missing private coverage, stale feeds and unscanned changes block readiness independently of review. This Node pilot blocks repositories without supported package coverage. Binary or oversized changes, unavailable Git objects and unsupported tree entries can require manual remediation. No review overrides a failed check.
+
+### Local acceptance checks
+
+| Requirement | Regression coverage |
+| --- | --- |
+| Independent and unlocked roots, archives, malformed inputs, links, missing metadata, cache expiry and isolation | `test/security-inventory.test.ts` and `test/security-check.test.ts` |
+| Fresh advisories with unchanged locks, shared IDs and severity changes, estimates, notification suppression and evidence integrity | `test/security-check.test.ts` |
+| Daily, weekly, local and PR definitions, authorized review scope, missing coverage, changed bases, rebases and synthetic merge parents | `test/security-check.test.ts` and `test/security-readiness.test.ts` |
+| Plain-language findings, clean reporting, incomplete coverage and review fields | `test/security-inventory.test.ts` and `test/prompt-diagram-emission.test.ts` |
+| Canonical fragments, self-hosted copies and generated client wrappers | `npm run check:self-host-parity` |
+
+All examples use synthetic data. These tests exercise the local evaluator and templates. They cannot confirm hosted policy enforcement, the completeness of an upstream advisory mirror or reviewer identity.
+
+### Provider integration
+
+`spell security template github-pr` and `spell security template azure-pr` print separate, unscheduled definitions. Both check the two parents of a detached synthetic merge against the target and source commits. GitHub uses the pull request event including synchronization without path filters. Azure Repos needs a required build-validation branch policy on every source update with immediate expiry when the target changes. Azure uses the validated merge's first parent and the provider source ID. Require an up-to-date target on GitHub as well.
+
+Run these definitions only under trusted policy control on ephemeral isolated agents. Keep the trusted CLI and workflow definition outside contributor control. Never expose protected feeds or review stores to arbitrary PR code. Restrict evidence writes and keep review mounts read-only. Fork execution requires a separately isolated trusted setup.
+
+The shared spell fragment covers authoring, synchronization, review updates, completion and raw CLI, MCP and REST fallbacks. It does not intercept independent provider commands. Provider enforcement requires installing and requiring the checks separately. No active workflow, schedule, provider policy, vote, merge or publication is created here.
+
+Related: [[.arcane/spells/spell-security-review]] and [[.arcane/governance/cicd-standards]].
