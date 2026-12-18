@@ -86,6 +86,27 @@
       "oneOf": [{ "$ref": "#/$defs/agents" }, { "type": "null" }],
       "description": "The effective agent roster after precedence resolution (ARC-047), or null when no roster applies."
     },
+    "security": {
+      "type": "object",
+      "description": "Cached inventory or scoped security checks. Never a readiness verdict.",
+      "additionalProperties": false,
+      "required": ["status", "checked_at", "roots", "skipped", "unlocked", "failed"],
+      "properties": {
+        "status": { "enum": ["missing", "stale", "failed", "incomplete", "checked", "findings"] },
+        "checked_at": { "type": ["string", "null"] },
+        "roots": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "unlocked": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "mode": { "enum": ["daily", "weekly"] },
+        "audited": { "type": "integer", "minimum": 0 },
+        "advisories": { "type": "integer", "minimum": 0 },
+        "code": { "type": "integer", "minimum": 0 },
+        "secrets": { "type": "integer", "minimum": 0 },
+        "tool_gaps": { "type": "integer", "minimum": 0 },
+        "excluded": { "type": "integer", "minimum": 0 }
+      }
+    },
     "warnings": {
       "type": "array",
       "items": { "type": "string" },

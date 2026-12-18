@@ -197,5 +197,6 @@ export interface StateDocument {
   registry: RegistrySection | null;
   features: FeatureEntry[] | null;
   agents: AgentsSection | null;
+  security?: import("../security.js").SecuritySummary;
   warnings: string[];
 }

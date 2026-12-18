@@ -106,5 +106,13 @@
   "registry": null,
   "features": null,
   "agents": null,
+  "security": {
+    "status": "missing",
+    "checked_at": null,
+    "roots": 0,
+    "skipped": 0,
+    "unlocked": 0,
+    "failed": 0
+  },
   "warnings": []
 }

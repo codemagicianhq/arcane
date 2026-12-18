@@ -1,6 +1,6 @@
 {
   "name": "arcane-cli",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "description": "Arcane framework CLI — scaffold and manage governance files in consuming repositories",
   "keywords": [
     "arcane",
@@ -82,6 +82,7 @@
     "eslint": "^9.0.0",
     "husky": "^9.1.7",
     "jose": "6.2.12",
+    "semver": "^7.8.6",
     "tsup": "^8.0.0",
     "tsx": "^4.7.0",
     "typescript": "^5.4.0",

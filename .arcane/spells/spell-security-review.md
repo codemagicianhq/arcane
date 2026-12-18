@@ -21,7 +21,7 @@ Perform a security review of the specified code, project, or PR.
 
 Use these files for context:
 
-- [security/threat-model.md](../../security/threat-model.md) — Project threat model and security controls. If absent, proceed against a generic OWASP Top 10 + AI/agent baseline rather than assuming the file exists.
+- Resolve the committed project threat model from .arcane.json (security.threat_model, then threat_model), then [security/threat-model.md](../../security/threat-model.md), then docs/threat-model.md. Flag missing configured coverage and label any generic OWASP Top 10 + AI/agent fallback explicitly. For PR readiness, review the exact base, head and binding returned by `spell security readiness`. Only an authorized reviewer may record a complete review in protected storage. Never treat the scanner as a reviewer.
 - [security/hardening-checklist.md](../../security/hardening-checklist.md) — Infrastructure hardening status
 - [DECISIONS.md](../../DECISIONS.md) — Security-related ADRs
 
@@ -80,7 +80,8 @@ Workflow:
    Align findings with the project threat model and agent policies.
 
 4. **Dependency audit**:
-   - Run `npm audit` (Node.js) or `dotnet list package --vulnerable` (.NET).
+   - Inventory every root without executing project commands. Prefer `spell security check daily` with an approved local feed for npm. Inspect `spell security evidence` for coverage. Use other ecosystem checks only with approved sources. Never send private names, paths, code or credentials to public services. Mark unsupported, stale, failed or missing checks INCOMPLETE.
+   - Separate locked results from estimates and distinguish development, production and transitive dependencies. Group repeated advisories by identifier across roots.
    - Check for known CVEs in direct and transitive dependencies.
    - Flag any dependency more than 2 major versions behind.
 
@@ -106,46 +107,56 @@ Workflow:
    [Mermaid flowchart from step 1a — omit this section entirely if step 1a was skipped]
 
    ### OWASP Top 10 Results
-   | Category                  | Status    | Findings  |
-   | ------------------------- | --------- | --------- |
-   | A01 Broken Access Control | PASS/FAIL | [details] |
-   | ...                       | ...       | ...       |
+   | Category | Status | Plain-language summary | Impact | Finding reference |
+   | --- | --- | --- | --- | --- |
+   | A01 Broken Access Control | PASS/FAIL/INCOMPLETE | [one sentence] | [conditions, who and consequence] | [ID or —] |
+   | ... | ... | ... | ... | ... |
 
    ### AI/Agent Security Results
-   | Risk                     | Status    | Findings  |
-   | ------------------------ | --------- | --------- |
-   | Prompt injection         | PASS/FAIL | [details] |
-   | Insecure output handling | PASS/FAIL | [details] |
-   | Excessive agency         | PASS/FAIL | [details] |
-   | Secrets in context       | PASS/FAIL | [details] |
+   | Risk | Status | Plain-language summary | Impact | Finding reference |
+   | --- | --- | --- | --- | --- |
+   | Prompt injection | PASS/FAIL/INCOMPLETE | [one sentence] | [conditions, who and consequence] | [ID or —] |
+   | Insecure output handling | PASS/FAIL/INCOMPLETE | [one sentence] | [conditions, who and consequence] | [ID or —] |
+   | Excessive agency | PASS/FAIL/INCOMPLETE | [one sentence] | [conditions, who and consequence] | [ID or —] |
+   | Secrets in context | PASS/FAIL/INCOMPLETE | [one sentence] | [conditions, who and consequence] | [ID or —] |
+
+   For PASS, use the observed result and an em dash for Impact. For INCOMPLETE, name what could not be checked and mark Impact unknown. Link each actual finding to the complete evidence, fix and verification below.
 
    ### Dependency Audit
-   - Critical vulnerabilities: [N]
-   - High vulnerabilities: [N]
+   - Critical vulnerabilities: [N or unknown]
+   - High vulnerabilities: [N or unknown]
    - Action required: [list]
 
    ### Secrets Scan
-   - Hardcoded secrets found: [yes/no]
+   - Hardcoded secrets found: [yes/no/unknown]
    - Secrets management: [approach]
 
    ### Findings (by severity)
-   #### CRITICAL
-   - [Finding with remediation]
+   Order findings by CRITICAL, HIGH, MEDIUM, then LOW.
+   | Severity | Plain-language summary | Impact | Evidence | Remediation | Verification |
+   | --- | --- | --- | --- | --- | --- |
+   | [level] | [one sentence explaining the problem] | [who could be affected, what could happen and under which conditions] | [protected reference] | [specific fix] | [test and expected result] |
 
-   #### HIGH
-   - [Finding with remediation]
+   For narrative findings repeat these fields explicitly under each severity heading.
+   - **Plain-language summary** — [one sentence]
+   - **Impact** — [who, consequence and conditions]
+   - **Evidence** — [observed behavior and protected reference]
+   - **Remediation** — [specific fix]
+   - **Verification** — [test and expected result]
 
-   #### MEDIUM
-   - [Finding with remediation]
+   ### Coverage
+   [List skipped, stale, unlocked, missing or failed checks and their scope. Mark incomplete coverage INCOMPLETE and withhold PASS. Retain FAIL for known blocking findings.]
 
    ### Verdict
    - [ ] PASS — no critical or high findings
    - [ ] FAIL — remediation required before deploy
+   - [ ] INCOMPLETE — coverage gaps prevent a pass
    ```
 
 8. **Present findings** — show the report with clear remediation steps for each finding.
 
 Rules:
+- Separate observed facts from possible consequences. Never claim exploitation without evidence. For passing checks report the scope and result without inventing harm. For a clean review write “No findings in the checked scope” instead of a placeholder row. Keep sensitive evidence in protected storage.
 - **Never skip a category.** Every OWASP item must be checked, even if marked N/A with justification.
 - **Provide remediation, not just findings.** Every finding must include how to fix it.
 - **Don't cry wolf.** Only flag real vulnerabilities, not theoretical risks with no attack vector.

@@ -14,6 +14,14 @@ agent: agent
 - This is the operator-facing entry point for unattended work. `spell-full-cycle` owns implementation; this spell owns readiness, boundaries, supervision and reconciliation across milestones. `spell-parallel-workers` is optional scheduling, not extra authority.
 - Invocation prepares a run; it grants no permission to commit, publish, spend or merge. A prompt cannot create a background process: execution lasts only while the host keeps the agent running.
 
+<!-- fragment:pr-readiness:start -->
+**PR security readiness (all paths).** After the final commit, rebase and push, verify the provider's current target and source commit IDs and source branch. Run `spell security readiness --base <target-sha> --head <source-sha> --branch <source-branch>` from the source checkout. Use the trusted repository identity, feed, evidence store and read-only review directory configured for this project. This applies to existing PRs, docs-only changes, direct `gh` and `az` commands, MCP and REST fallbacks. A local commit alone does not require PR readiness.
+
+Require exit zero and `ready: true` before opening a ready PR, marking ready, requesting approval or completing. On missing, stale, failed or partial coverage, keep the PR in draft or stop if draft is unavailable. Use a focused human or agent review for sensitive changes or findings and a full repository review for broad trust changes. Record the review against the exact returned binding in protected storage. Report generic threat-model fallback and gaps explicitly. Share only counts and protected references. After any push, rebase or target update, reread both provider IDs and rerun immediately before the transition. Never reuse an earlier result. Keep requested drafts and all separate authorization, review and merge gates.
+
+See [[.arcane/spells/spell-security-review]] for the review format.
+<!-- fragment:pr-readiness:end -->
+
 ## Context and fallbacks
 
 Run [spell-open-session](spell-open-session.md) first. Read repository instructions, README, relevant code, project/PRD, tracking configuration, deployment docs and recent handoff. Consult [agent policies](../../.arcane/governance/agent-policies.md), [development methodology](../../.arcane/governance/development-methodology.md), [testing standards](../../.arcane/governance/testing-standards.md) and [Git conventions](../../.arcane/governance/git-conventions.md).

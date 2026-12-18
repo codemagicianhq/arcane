@@ -34,13 +34,9 @@ afterEach(async () => {
 describe("correctUnbornMasterDefault (EF-05, R2/R3)", () => {
   it("repoints an unborn repo from master to main", async () => {
     const dir = await createTempDir();
-    fixtureGit(dir, ["init"]);
-    // Sanity-check the fixture actually reproduces the reported defect
-    // before asserting the fix: a bare `git init` in this hermetic
-    // environment (no system config reaches it) lands on git's own raw
-    // default, which is "master" -- identical in effect to the reported
-    // Git for Windows system-config leak, even though the mechanism
-    // differs (git's own default vs. an explicit system override).
+    // Git's built-in default differs by distribution. Reproduce the reported
+    // starting branch explicitly without changing machine configuration.
+    fixtureGit(dir, ["init", "-b", "master"]);
     expect(fixtureGit(dir, ["symbolic-ref", "--short", "HEAD"])).toBe("master");
 
     const result = await correctUnbornMasterDefault(dir);

@@ -12,6 +12,8 @@ export interface RunGitOptions {
   commandClass?: GitCommandClass;
   /** Override the command class's default timeout, in milliseconds. */
   timeoutMs?: number;
+  /** Fail closed on missing objects when evaluating an offline revision. */
+  localObjectsOnly?: boolean;
 }
 
 export interface GitResult {
@@ -191,7 +193,8 @@ export function runGit(cwd: string, args: string[], options: RunGitOptions = {})
       args,
       {
         cwd,
-        env: buildGitEnv(),
+        env: options.localObjectsOnly ? { ...buildGitEnv(), GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' } : buildGitEnv(),
+        ...(options.localObjectsOnly ? { maxBuffer: 8 * 1024 * 1024 } : {}),
         timeout: timeoutMs,
         // SIGTERM (Node's default) rather than SIGKILL: gives git a chance
         // to run its own cleanup on POSIX, relevant to EF-20's own concern

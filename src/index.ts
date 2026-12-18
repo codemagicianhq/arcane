@@ -8,6 +8,8 @@ import { runInit } from "./commands/init.js";
 import { runAdd } from "./commands/add.js";
 import { runUpdate } from "./commands/update.js";
 import { importCopilot, importHandoff } from "./commands/handoff.js";
+import { localSchedule, readinessTemplate, securityTemplate } from "./modules/security-template.js";
+import { refreshInventory, securityLine } from "./modules/security.js";
 import { runStatus } from "./commands/status.js";
 import { listCiPathCandidates, runCiPathFilters, type CiFilterOptions } from "./commands/ci-path-filters.js";
 import { runState } from "./commands/state.js";
@@ -231,6 +233,105 @@ withManifestFlags(
       ASSETS_DIR,
       pkg.version,
     );
+  });
+
+const security = program.command("security").description("Inspect local security coverage");
+
+security.command("template <provider>")
+  .description("Print an inactive GitHub, Azure or local cron template")
+  .action((provider: string) => {
+    if (provider === "local") {
+      process.stdout.write(localSchedule());
+      return;
+    }
+    if (provider === "github-pr" || provider === "azure-pr") {
+      process.stdout.write(readinessTemplate(provider));
+      return;
+    }
+    if (provider !== "github" && provider !== "azure") {
+      console.error("Choose github, azure, github-pr, azure-pr or local.");
+      process.exitCode = 2;
+      return;
+    }
+    process.stdout.write(securityTemplate(provider));
+  });
+
+security.command("evidence")
+  .description("Inspect cached coverage and protected root references without rescanning")
+  .action(async () => {
+    try {
+      const { inspectEvidence } = await import("./modules/security-check.js");
+      const report = await inspectEvidence(process.cwd(), process.env.ARCANE_SECURITY_STORE ?? "");
+      console.log(JSON.stringify(report));
+      if (report.summary.status !== "checked") process.exitCode = 1;
+    } catch {
+      console.error("Protected evidence missing, stale or invalid. Run spell security check daily.");
+      process.exitCode = 1;
+    }
+  });
+
+security.command("readiness")
+  .description("Recheck committed PR evidence and report readiness as JSON")
+  .requiredOption("--base <sha>", "Current full target commit ID")
+  .requiredOption("--head <sha>", "Current full source commit ID")
+  .option("--branch <name>", "Source branch (required on detached CI checkouts)")
+  .option("--merge-checkout", "Require the CI merge commit to have the exact base and head parents")
+  .action(async (opts: { base: string; head: string; branch?: string; mergeCheckout?: boolean }) => {
+    try {
+      const { readiness } = await import("./modules/security-readiness.js");
+      const result = await readiness(process.cwd(), {
+        ...opts,
+        repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",
+        feed: process.env.ARCANE_SECURITY_FEED ?? "",
+        store: process.env.ARCANE_SECURITY_STORE ?? "",
+        reviews: process.env.ARCANE_SECURITY_REVIEWS,
+      });
+      console.log(JSON.stringify(result));
+      if (!result.ready) process.exitCode = 1;
+    } catch {
+      console.log(JSON.stringify({ ready: false, blockers: ["invalid-revision-or-unavailable-evidence"] }));
+      process.exitCode = 1;
+    }
+  });
+
+security.command("check <mode>")
+  .description("Run daily or weekly checks with an approved local feed and protected evidence store")
+  .action(async (mode: string) => {
+    if (mode !== "daily" && mode !== "weekly") {
+      console.error("Choose daily or weekly.");
+      process.exitCode = 2;
+      return;
+    }
+    try {
+      const { checkSecurity } = await import("./modules/security-check.js");
+      const result = await checkSecurity(process.cwd(), mode, {
+        feed: process.env.ARCANE_SECURITY_FEED ?? "",
+        store: process.env.ARCANE_SECURITY_STORE ?? "",
+      });
+      console.log(securityLine(result.summary));
+      if (result.changed) console.log(`New or changed findings: ${result.changed}. Review protected evidence.`);
+      if (mode === "weekly") {
+        console.log(`Direct upgrades: ${result.compatible} compatible, ${result.major} major. Text files: ${result.textChecked} checked, ${result.textSkipped} excluded.`);
+      }
+      if (result.summary.status !== "checked") process.exitCode = 1;
+    } catch {
+      console.error("Security check failed. Verify Git, ARCANE_SECURITY_FEED and ARCANE_SECURITY_STORE.");
+      process.exitCode = 1;
+    }
+  });
+
+security
+  .command("inventory")
+  .description("Refresh local Node package and lockfile inventory without running audits")
+  .action(async () => {
+    try {
+      const summary = await refreshInventory(process.cwd());
+      console.log(securityLine(summary));
+      if (summary.failed || summary.status === "stale") process.exitCode = 1;
+    } catch {
+      console.error("Security inventory failed. Check the Git revision and local cache permissions.");
+      process.exitCode = 1;
+    }
   });
 
 program

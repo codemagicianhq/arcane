@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-18
+
+### Added
+
+- Use `spell security inventory`, `check daily`, `check weekly` and `evidence` to inspect Node dependency coverage and review protected findings with an approved offline feed.
+- Use `spell security readiness` to check a specific PR revision. Render optional GitHub, Azure and local check templates without installing schedules.
+
+### Changed
+
+- Surface cached coverage gaps in status, state and session opening. Security reviews now explain each finding, its impact and how to verify the fix.
+
 ## [1.27.0] - 2026-12-16
 
 ### Added
