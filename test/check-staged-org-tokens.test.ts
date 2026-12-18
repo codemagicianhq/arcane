@@ -30,6 +30,59 @@ async function initRepo(): Promise<string> {
 }
 
 describe("checkStagedOrgTokens (ARC-041, LH-12)", () => {
+    it("scans the staged blob even if the working copy was edited or removed", async () => {
+        stashEnv("ARCANE_ORG_TOKENS");
+        process.env["ARCANE_ORG_TOKENS"] = "frostfinch";
+        dir = await initRepo();
+        await fs.writeFile(join(dir, "changed.txt"), "clean\nfrostfinch");
+        await fs.writeFile(join(dir, "clean.md"), "safe");
+        await fs.writeFile(join(dir, "missing.txt"), "frostfinch");
+        runGit(dir, ["add", "-A"]);
+        await fs.writeFile(join(dir, "changed.txt"), "clean");
+        await fs.writeFile(join(dir, "clean.md"), "frostfinch");
+        await fs.unlink(join(dir, "missing.txt"));
+
+        const findings = await checkStagedOrgTokens(dir);
+        expect(findings.map(({ file, line }) => [file, line])).toEqual([
+            ["changed.txt", 2], ["missing.txt", 1],
+        ]);
+    });
+
+    it("blocks a renamed path even for a binary and redacts the matching name", async () => {
+        stashEnv("ARCANE_ORG_TOKENS");
+        process.env["ARCANE_ORG_TOKENS"] = "frostfinch";
+        dir = await initRepo();
+        await fs.writeFile(join(dir, "logo.bin"), Buffer.from([0, 42, 0]));
+        runGit(dir, ["add", "-A"]);
+        runGit(dir, ["commit", "-m", "test: seed"]);
+        runGit(dir, ["mv", "logo.bin", "FrostFinch.bin"]);
+        const findings = await checkStagedOrgTokens(dir);
+        expect(findings).toHaveLength(1);
+        expect(findings[0].file).toBe("[private path]");
+        expect(JSON.stringify(findings)).not.toMatch(/frostfinch/i);
+    });
+
+    it("handles quoted Git paths and multiple staged files", async () => {
+        stashEnv("ARCANE_ORG_TOKENS");
+        process.env["ARCANE_ORG_TOKENS"] = "frostfinch";
+        dir = await initRepo();
+        const name = process.platform === "win32" ? "résumé 1.txt" : "résumé\n1.txt";
+        await fs.writeFile(join(dir, name), "frostfinch");
+        await fs.writeFile(join(dir, "other.md"), "safe only");
+        runGit(dir, ["add", "-A"]);
+        const findings = await checkStagedOrgTokens(dir);
+        expect(findings).toHaveLength(1);
+        expect(findings[0].file).not.toMatch(/[\r\n]/);
+    });
+
+    it("does not silently pass a broken Git index when rules are configured", async () => {
+        stashEnv("ARCANE_ORG_TOKENS");
+        process.env["ARCANE_ORG_TOKENS"] = "frostfinch";
+        dir = await initRepo();
+        await fs.writeFile(join(dir, ".git", "index"), "not a git index");
+        await expect(checkStagedOrgTokens(dir)).rejects.toThrow(/index/i);
+    });
+
     it("is a no-op when resolvePrivateTokens() has nothing configured", async () => {
         stashEnv("ARCANE_ORG_TOKENS", "ARCANE_ORG_TOKENS_FILE");
         delete process.env["ARCANE_ORG_TOKENS"];

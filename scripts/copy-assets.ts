@@ -24,6 +24,7 @@ import {
   scanRepository,
   scanSkillsDirectory,
 } from "./org-token-lint.js";
+import { scanPrivateRepository } from "./private-name-scan.js";
 import { SECRETS_PATTERNS, SECRETS_RULES } from "../src/modules/secrets-scan.js";
 import { resolveSecretsScanExcludePrefixes } from "../src/modules/manifest.js";
 import { INCIDENT_QUEUE } from "../src/config/incidents.js";
@@ -159,6 +160,22 @@ export async function copyAssets(
 
 // ─── Main ──────────────────────────────────────────────────────────────────────
 
+function checkOrgFindings(orgFindings: ReturnType<typeof dedupeFindings>): void {
+  if (orgFindings.length > 0) {
+    const fail = ORG_TOKEN_MODE === "fail";
+    const log = fail ? console.error : console.warn;
+    log(
+      fail
+        ? "\n✗ Org-token lint FAILED — build blocked (org-specific literals).\n  Use a fictional venture name (DECISIONS.md → ARC-031) or a {UPPER_SNAKE} placeholder.\n"
+        : `\n⚠ Org-token lint (warn): ${orgFindings.length} org-specific literal(s) — use a fictional venture name or a {UPPER_SNAKE} placeholder.\n`,
+    );
+    for (const v of orgFindings) {
+      log(`  ${v.file}:${v.line}  [${v.rule}]`);
+    }
+    if (fail) process.exit(1);
+  }
+}
+
 async function main() {
   const incidentQueuePath = process.env["ARCANE_INCIDENT_QUEUE_PATH"];
   const incidentQueue = incidentQueuePath
@@ -172,6 +189,11 @@ async function main() {
     }
     process.exit(1);
   }
+
+  // Check private paths before copying assets or logging any other finding
+  // that might repeat a sensitive filename in a public job (ARC-031).
+  const privateRules = createOrgTokenRules(await resolvePrivateTokens());
+  checkOrgFindings(await scanPrivateRepository(REPO_SCAN_DIR, privateRules));
 
   const { count, violations } = await copyAssets(SRC_ASSETS, DIST_ASSETS);
 
@@ -214,32 +236,11 @@ async function main() {
     )),
     ...(await scanSkillsDirectory(join(SRC_ASSETS, ".agents/skills"), orgTokenRules)),
   ];
-  // Privacy: the ARCANE_ORG_TOKENS denylist (real venture/customer/machine
-  // names, supplied as a CI secret) must appear nowhere in the repository —
-  // docs, tests and decision records included. ARC-031.
-  const privacyFindings = await scanRepository(
-    REPO_SCAN_DIR,
-    createOrgTokenRules(await resolvePrivateTokens()),
-  );
-  const orgFindings = dedupeFindings(portabilityFindings, privacyFindings);
-  if (orgFindings.length > 0) {
-    const fail = ORG_TOKEN_MODE === "fail";
-    const log = fail ? console.error : console.warn;
-    log(
-      fail
-        ? "\n✗ Org-token lint FAILED — build blocked (org-specific literals).\n  Use a fictional venture name (DECISIONS.md → ARC-031) or a {UPPER_SNAKE} placeholder.\n"
-        : `\n⚠ Org-token lint (warn): ${orgFindings.length} org-specific literal(s) — use a fictional venture name or a {UPPER_SNAKE} placeholder.\n`,
-    );
-    for (const v of orgFindings) {
-      log(`  ${v.file}:${v.line}  [${v.rule}]`);
-    }
-    if (fail) process.exit(1);
-  }
+  checkOrgFindings(dedupeFindings(portabilityFindings));
 
   // Repository-wide secrets backstop (ARC-037 decision 3): the copy-time scan
-  // above only ever protected src/assets/ -> dist/assets/. This mirrors the
-  // org-token privacy scan's own full-tree walk, using the exact same
-  // SECRETS_PATTERNS engine, so a credential anywhere in the repository --
+  // above protects src/assets/ -> dist/assets/. The independent repository
+  // check uses the same SECRETS_PATTERNS engine, so a credential elsewhere --
   // src/, test/, scripts/, governance docs, journal/ -- fails the same
   // already-required build step rather than shipping undetected. Catches
   // anything that bypassed the new pre-commit hook (--no-verify, a client

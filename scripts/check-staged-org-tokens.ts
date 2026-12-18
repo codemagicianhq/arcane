@@ -16,34 +16,15 @@
  * itself something to complain about on every commit.
  */
 
-import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createOrgTokenRules, resolvePrivateTokens, scanFile } from "./org-token-lint.js";
+import { createOrgTokenRules, resolvePrivateTokens } from "./org-token-lint.js";
+import { scanPrivateIndex } from "./private-name-scan.js";
 import type { DenylistFinding } from "../src/modules/denylist-scan.js";
-
-function getStagedFiles(rootDir: string): string[] {
-  try {
-    const output = execFileSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR"], {
-      cwd: rootDir,
-      encoding: "utf8",
-    }).trim();
-    return output ? output.split("\n").filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
 
 export async function checkStagedOrgTokens(rootDir: string): Promise<DenylistFinding[]> {
   const tokens = await resolvePrivateTokens(undefined, rootDir);
-  if (tokens.length === 0) return [];
-
-  const rules = createOrgTokenRules(tokens);
-  const findings: DenylistFinding[] = [];
-  for (const relPath of getStagedFiles(rootDir)) {
-    findings.push(...(await scanFile(resolve(rootDir, relPath), relPath, rules)));
-  }
-  return findings;
+  return scanPrivateIndex(rootDir, createOrgTokenRules(tokens));
 }
 
 async function main(): Promise<void> {
@@ -55,7 +36,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error("\n✗ Staged org-token scan FAILED — a denylisted name is in a staged file.\n");
+  console.error("\n✗ Staged org-token scan FAILED — a staged path or file contains a private name.\n");
   for (const f of findings) console.error(`  ${f.file}:${f.line}`);
   console.error(
     "\nName the class of thing that leaked, not the instance (universal-agent-rules.md rule 25) " +
