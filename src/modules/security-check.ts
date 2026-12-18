@@ -9,7 +9,7 @@ import { scanText } from "./security-text.js";
 type Mode = "daily" | "weekly";
 type Advisory = { id: string; range: string; severity: string; fixed: string | null };
 type Package = { versions: string[]; advisories: Advisory[] };
-type Feed = { generated_at: string; packages: Record<string, Package>; estimates?: Record<string, { name: string; version: string }[]> };
+export type Feed = { generated_at: string; packages: Record<string, Package>; estimates?: Record<string, { name: string; version: string }[]> };
 type Hit = Advisory & { name: string; version: string; root: string; scope: string };
 type Upgrade = { root: string; name: string; current: string; compatible: string | null; major: string | null };
 
@@ -44,19 +44,53 @@ function lookup(feed: Feed, name: string, version: string): Package {
   return entry;
 }
 
+// Only the root manifest can override npm resolution. A selector on the
+// requesting parent tests its locked version, one on the edge tests its spec.
+function overrideFor(pkg: Record<string, unknown>, parent: string, version: string,
+  name: string, requested: string): string {
+  if (pkg.overrides === undefined) return requested;
+  if (!object(pkg.overrides)) throw new Error("Invalid overrides");
+  function match(rules: Record<string, unknown>, key: string, range: string, installed: boolean) {
+    for (const [selector, rule] of Object.entries(rules)) {
+      if (selector === key) return rule;
+      if (!selector.startsWith(key + "@")) continue;
+      const spec = selector.slice(key.length + 1);
+      if (!spec || !semver.validRange(spec)) throw new Error("Unsupported selector");
+      if (installed ? semver.satisfies(range, spec) : semver.intersects(range, spec)) return rule;
+    }
+  }
+  const scoped = match(pkg.overrides, parent, version, true);
+  const local = object(scoped) ? match(scoped, name, requested, false) : undefined;
+  if (object(local) && Object.keys(local).some(key => key !== ".")) throw new Error("Unsupported nested override");
+  const rule = local === undefined ? match(pkg.overrides, name, requested, false) : local;
+  if (rule === undefined) return requested;
+  const value = object(rule) ? rule["."] : rule;
+  if (value === undefined && object(rule)) return requested;
+  if (typeof value !== "string" || !value || !semver.validRange(value)) throw new Error("Unsupported override");
+  return value;
+}
+
 // Walk npm's nested resolution order, including hoisted dependencies.
-function dependenciesPresent(packages: Record<string, unknown>, path: string, deps: unknown): boolean {
+function dependenciesPresent(packages: Record<string, unknown>, path: string, deps: unknown,
+  pkg: Record<string, unknown>, peerMeta?: unknown): boolean {
   if (deps === undefined) return true;
   if (!object(deps)) return false;
+  const owner = packages[path];
+  if (!object(owner)) return false;
   return Object.entries(deps).every(([name, range]) => {
+    if (typeof range !== "string" || !semver.validRange(range)) return false;
+    const expected = path ? overrideFor(pkg, path.split("node_modules/").pop()!,
+      String(owner.version), name, range) : range;
     let parent = path;
     for (;;) {
       const child = packages[(parent ? parent + "/" : "") + "node_modules/" + name];
       if (child !== undefined) {
-        return object(child) && typeof child.version === "string" && typeof range === "string"
-          && semver.satisfies(child.version, range);
+        return object(child) && typeof child.version === "string" && semver.satisfies(child.version, expected);
       }
-      if (!parent) return false;
+      if (!parent) {
+        const meta = object(peerMeta) && peerMeta[name];
+        return object(meta) && meta.optional === true;
+      }
       const index = parent.lastIndexOf("/node_modules/");
       parent = index < 0 ? "" : parent.slice(0, index);
     }
@@ -81,7 +115,7 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
     if (!feed) throw new Error("No feed");
     const entry = lookup(feed, name, version);
     for (const advisory of entry.advisories) {
-      if (!semver.satisfies(version, advisory.range)) continue;
+      if (!semver.satisfies(version, advisory.range, { includePrerelease: true })) continue;
       const hits = groups.get(advisory.id) ?? [];
       hits.push({ id: advisory.id, range: advisory.range, severity: advisory.severity,
         fixed: advisory.fixed, name, version, root: dir, scope });
@@ -131,7 +165,7 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
       if (!feed || !object(pkg) || !object(lock) || (lock.lockfileVersion !== 2 && lock.lockfileVersion !== 3) || !object(lock.packages)
         || !object(lock.packages[""])) throw new Error("Unsupported lock or feed");
       // A missing dependency cannot be inferred safe from an empty lock.
-      if (!dependenciesPresent(lock.packages, "", pkg.peerDependencies)) gaps.add(dir);
+      if (!dependenciesPresent(lock.packages, "", pkg.peerDependencies, pkg, pkg.peerDependenciesMeta)) gaps.add(dir);
       const direct = new Map<string, string>();
       for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
         const deps = pkg[field] ?? {};
@@ -149,9 +183,9 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
         try {
           if (!object(item) || item.link || typeof item.version !== "string" || !semver.valid(item.version)
             || !/(^|\/)node_modules\//.test(path)) throw new Error("Unsupported entry");
-          if (!dependenciesPresent(lock.packages, path, item.dependencies)
-            || !dependenciesPresent(lock.packages, path, item.optionalDependencies)
-            || !dependenciesPresent(lock.packages, path, item.peerDependencies)) gaps.add(dir);
+          if (!dependenciesPresent(lock.packages, path, item.dependencies, pkg)
+            || !dependenciesPresent(lock.packages, path, item.optionalDependencies, pkg)
+            || !dependenciesPresent(lock.packages, path, item.peerDependencies, pkg, item.peerDependenciesMeta)) gaps.add(dir);
           const name = typeof item.name === "string" ? item.name : path.split("node_modules/").pop()!;
           const version = item.version;
           const entry = record(name, version, dir, item.dev ? "development" : "production");

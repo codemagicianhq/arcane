@@ -218,3 +218,28 @@ it("keeps an unpinned or pinned launcher distinct from locked checkout evidence"
   expect((await run()).summary).toMatchObject({ status: "incomplete", tool_gaps: 2 });
   expect((await evidence()).tools.map((t: { pinned: boolean }) => t.pinned)).toEqual([false, true]);
 });
+
+it.each([
+  ["optional absent", true, undefined, {}, true],
+  ["optional present incompatible", true, "2.0.0", {}, false],
+  ["required absent", false, undefined, {}, false],
+  ["global override", false, "2.0.0", { indirect: "^2" }, true],
+  ["scoped override", false, "2.0.0", { "sample@^1": { "indirect@^1": "^2" } }, true],
+  ["unrelated parent", false, "2.0.0", { "sample@^2": { indirect: "^2" } }, false],
+  ["nested ancestry", false, "1.0.0", { sample: { indirect: { deeper: "^2" } } }, false],
+  ["wrong selector", false, "2.0.0", { sample: { "indirect@^3": "^2" } }, false],
+  ["unsatisfied override", false, "1.0.0", { indirect: "^2" }, false],
+  ["unsupported override", false, "1.0.0", { indirect: "file:other" }, false],
+] as const)("validates npm graph edges: %s", async (_, optional, version, overrides, ok) => {
+  const manifest = { dependencies: { sample: "^1" }, overrides };
+  const edge = optional
+    ? { peerDependencies: { indirect: "^1" }, peerDependenciesMeta: { indirect: { optional: true } } }
+    : { dependencies: { indirect: "^1" } };
+  await writeFile(join(root, "package.json"), JSON.stringify(manifest));
+  await writeFile(join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: {
+    "": manifest, "node_modules/sample": { version: "1.0.0", ...edge },
+    ...(version ? { "node_modules/indirect": { version } } : {}),
+  } }));
+  expect((await run()).summary.audited).toBe(ok ? 2 : 1);
+  expect(fetch).not.toHaveBeenCalled();
+});
