@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-18
+
+### Added
+
+- Convert approved local npm version metadata and reviewed GitHub advisories into a protected offline feed with `spell security import-feed`.
+
+### Fixed
+
+- Dependency checks now account for absent optional peers and root npm overrides while continuing to check installed versions and required dependencies.
+
 ## [1.28.0] - 2026-12-18
 
 ### Added
