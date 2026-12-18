@@ -63,6 +63,7 @@ function runGate(
   assets: string,
   dist: string,
   configuredTokens = "Known Bad Organization,private-host.example",
+  repo = assets,
 ) {
   return spawnSync(
     process.execPath,
@@ -71,12 +72,12 @@ function runGate(
       cwd: process.cwd(),
       encoding: "utf8",
       env: {
-        ...process.env,
+        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
         ARCANE_SRC_ASSETS_DIR: assets,
         ARCANE_DIST_ASSETS_DIR: dist,
         ARCANE_ORG_TOKENS: configuredTokens,
         // Scan the fixture tree, not this repository.
-        ARCANE_REPO_SCAN_DIR: assets,
+        ARCANE_REPO_SCAN_DIR: repo,
       },
     },
   );
@@ -89,6 +90,102 @@ afterEach(async () => {
 });
 
 describe.skipIf(!TSX)("org-token build gate", () => {
+  it("blocks a sensitive asset path before copying or printing other findings", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const bad = join(assets, ".github", "prompts", "frostfinch.prompt.md");
+    await fs.writeFile(bad, "mentions frostfinch");
+    const result = runGate(assets, dist, "frostfinch");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("[private path]");
+    expect(result.stdout + result.stderr).not.toMatch(/frostfinch/i);
+    await expect(fs.stat(dist)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("checks missing tracked files and both UTF-16 byte orders", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const repo = await createRepoFixture({ "missing.txt": "frostfinch", "other": "{SAMPLE}frostfinch" });
+    const bytes = Buffer.from("\ufefffrostfinch", "utf16le");
+    await fs.writeFile(join(repo, "little"), bytes);
+    await fs.writeFile(join(repo, "big"), bytes.swap16());
+    runGit(repo, ["init", "-b", "main"]);
+    runGit(repo, ["add", "-A"]);
+    await fs.unlink(join(repo, "missing.txt"));
+    const result = runGate(assets, dist, "frostfinch", repo);
+    expect(result.status).toBe(1);
+    for (const name of ["missing.txt", "other", "little", "big"]) {
+      expect(result.stderr).toContain(name + ":1");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("checks link text without reading the target", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const repo = await createRepoFixture({ "safe.txt": "plain" });
+    const outside = await createRepoFixture({ "note": "frostfinch" });
+    await fs.symlink(join(outside, "note"), join(repo, "link"));
+    await fs.symlink("frostfinch", join(repo, "other-link"));
+    const result = runGate(assets, dist, "frostfinch", repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("other-link:1");
+    expect(result.stderr).not.toContain("  link:1");
+  });
+
+  it("checks tracked client configuration, arbitrary text formats and paths without printing private terms", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const files = [".claude/launch.json", ".claude/commands/helper.md", "index.html", "art.svg", "notes.txt", "LICENSE", "cli.mjs"];
+    const repo = await createRepoFixture({
+      ...Object.fromEntries(files.map((name) => [name, "first line\nFrostFinch\n"])),
+      ".gitignore": ".claude/launch.json\n",
+      "frostfinch/logo.bin": "ordinary data",
+      "media/frostfinch.png": "frostfinch",
+    });
+    runGit(repo, ["init", "-b", "main"]);
+    runGit(repo, ["add", "-f", "."]);
+
+    const result = runGate(assets, dist, "frostfinch", repo);
+    expect(result.status).toBe(1);
+    for (const name of files) expect(result.stderr).toContain(name + ":2");
+    expect(result.stderr).toContain("[private path]");
+    expect(result.stderr + result.stdout).not.toMatch(/frostfinch/i);
+  });
+
+  it("covers exported source trees without reading unrelated checkouts or generated output", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const repo = await createRepoFixture({
+      ".claude/settings.json": "frostfinch",
+      "docs/help.rst": "frostfinch",
+      ".claude/worktrees/other/note.md": "frostfinch",
+      "coverage/index.html": "frostfinch",
+      "node_modules/other/index.js": "frostfinch",
+      "dist/generated.txt": "frostfinch",
+      "client.ini": "{FROSTFINCH}",
+    });
+
+    const result = runGate(assets, dist, "frostfinch", repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(".claude/settings.json:1");
+    expect(result.stderr).toContain("docs/help.rst:1");
+    expect(result.stderr).not.toMatch(/other|coverage|generated|client\.ini/);
+  });
+
+  it("keeps ignored local settings private while checking nonignored working files", async () => {
+    const { assets, dist } = await createAssetsFixture("ordinary text");
+    const repo = await createRepoFixture({
+      ".gitignore": ".claude/local.json\n",
+      ".claude/local.json": "frostfinch",
+      ".claude/worktrees/local/other.md": "frostfinch",
+      "public.unusual": "ordinary text",
+    });
+    runGit(repo, ["init", "-b", "main"]);
+    runGit(repo, ["add", "public.unusual"]);
+    expect(runGate(assets, dist, "frostfinch", repo).status).toBe(0);
+    await fs.writeFile(join(repo, "public.unusual"), "frostfinch");
+    await fs.writeFile(join(repo, "new-page.html"), "frostfinch");
+    const result = runGate(assets, dist, "frostfinch", repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("public.unusual:1");
+    expect(result.stderr).toContain("new-page.html:1");
+  });
+
   it("derives a default organization rule from package metadata", async () => {
     const { assets, dist } = await createAssetsFixture(
       "Deploy Code Magician LLC configuration.\n",

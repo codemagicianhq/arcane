@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-11-18
+last_updated: 2026-12-17
 ---
 
 # TODO
@@ -7,6 +7,8 @@ last_updated: 2026-11-18
 <!-- Arcane session-continuity file. Managed by spell-close-session and spell-open-session. -->
 
 ## Open Items
+
+- [x] **HIGH (bug, ARC-031) — Private names could bypass the build and staged checks.** Fixed 2026-12-17 after a release audit. A tracked client configuration, filename or extensionless file could contain a private term without failing the build. Editing the working copy after staging could also hide it from the commit hook. The build now checks Git paths and source contents before copying assets. The hook checks the actual staged blobs. Regression tests cover both snapshots and verify that matching paths stay out of logs.
 
 - [x] **MEDIUM (bug): Azure build-policy verification rejects the service's `Exact` scope enum.** Completed 2026-11-26: [PR #498](https://github.com/codemagicianhq/arcane/pull/498) accepts case differences while rejecting non-exact and malformed scopes; `test/ci-path-filters.test.ts` passed 11 tests.
 - [x] **MEDIUM (bug): Azure omits an empty build-policy path filter.** Completed 2026-11-26: [PR #498](https://github.com/codemagicianhq/arcane/pull/498) handles omitted filters as unfiltered and tests mismatched expectations; `test/ci-path-filters.test.ts` passed 11 tests.
