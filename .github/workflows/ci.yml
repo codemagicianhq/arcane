@@ -134,8 +134,10 @@ jobs:
       - name: Build
         env:
           # Private denylist of real venture/customer/machine names (ARC-031).
-          # The secret holds the list; enforcement stays public.
-          ARCANE_ORG_TOKENS: ${{ secrets.ARCANE_ORG_TOKENS }}
+          # Append optional entries without replacing the original secret.
+          ARCANE_ORG_TOKENS: |-
+            ${{ secrets.ARCANE_ORG_TOKENS }}
+            ${{ secrets.ARCANE_ORG_TOKENS_EXTRA }}
         run: npm run build
 
       # Needs the build above: it runs dist/index.js and compares what it
