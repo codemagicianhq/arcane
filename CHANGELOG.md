@@ -17,6 +17,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ### Added
 
+- Prepare a protected export from public npm metadata and GitHub advisories for independent review with `spell security prepare-export`.
 - Convert approved local npm version metadata and reviewed GitHub advisories into a protected offline feed with `spell security import-feed`.
 
 ### Fixed

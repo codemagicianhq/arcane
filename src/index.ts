@@ -237,6 +237,24 @@ withManifestFlags(
 
 const security = program.command("security").description("Inspect local security coverage");
 
+security.command("prepare-export")
+  .description("Prepare a local advisory export for independent approval from an approved public catalog")
+  .action(async () => {
+    try {
+      const { prepareExport } = await import("./modules/security-export.js");
+      const result = await prepareExport(process.cwd(), {
+        catalog: process.env.ARCANE_SECURITY_CATALOG ?? "",
+        digest: process.env.ARCANE_SECURITY_CATALOG_SHA256 ?? "",
+        destination: process.env.ARCANE_SECURITY_EXPORT ?? "",
+        token: process.env.ARCANE_SECURITY_GITHUB_TOKEN ?? "",
+      });
+      console.log(JSON.stringify(result));
+    } catch {
+      console.error("Export preparation failed. Verify catalog approval, protected paths, credentials and source coverage.");
+      process.exitCode = 1;
+    }
+  });
+
 security.command("import-feed")
   .description("Convert an independently approved offline npm advisory export")
   .action(async () => {

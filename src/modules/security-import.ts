@@ -22,13 +22,13 @@ function version(value: unknown) {
   return value;
 }
 
-function source(value: unknown) {
+function source(value: unknown, allowEmpty = false) {
   const { generated_at, complete, count, records } = row(value);
   requireValid(typeof generated_at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(generated_at));
   const time = Date.parse(generated_at);
   requireValid(Number.isFinite(time) && new Date(time).toISOString() === (generated_at.includes(".") ? generated_at : generated_at.replace("Z", ".000Z")));
   requireValid(time <= Date.now() && Date.now() - time < 86_400_000);
-  requireValid(complete === true && Array.isArray(records) && records.length === count && count > 0);
+  requireValid(complete === true && Array.isArray(records) && records.length === count && (allowEmpty || count > 0));
   return { time, records: records as unknown[] };
 }
 
@@ -62,10 +62,15 @@ function intervals(value: unknown) {
   return ranges;
 }
 
-function convert(input: unknown) {
+export function convert(input: unknown) {
   const bundle = row(input);
   const registry = source(bundle.registry);
-  const database = source(bundle.advisories);
+  // Only the scoped collector can report zero matches after a nonempty upstream scan.
+  const proof = bundle.provenance === undefined ? {} : row(bundle.provenance);
+  const scoped = proof.source === "github-graphql-npm-v1" && typeof proof.checked === "number"
+    && Number.isSafeInteger(proof.checked) && proof.checked > 0
+    && typeof proof.catalog_sha256 === "string" && /^[a-f0-9]{64}$/.test(proof.catalog_sha256);
+  const database = source(bundle.advisories, scoped);
   const packages: Feed["packages"] = Object.create(null);
   for (const record of registry.records) {
     const { name, versions } = row(record);
@@ -105,7 +110,7 @@ function convert(input: unknown) {
   return { generated_at: new Date(Math.min(registry.time, database.time)).toISOString(), packages };
 }
 
-async function externalFile(path: string, root: string, allowMissing = false) {
+export async function externalFile(path: string, root: string, allowMissing = false) {
   requireValid(isAbsolute(path));
   const resolved = resolveRealPath(path);
   requireValid(resolved !== root && !resolved.startsWith(root + sep));
@@ -116,10 +121,7 @@ async function externalFile(path: string, root: string, allowMissing = false) {
   return resolved;
 }
 
-// The digest must arrive through an independent trusted channel. The export
-// has no authority to choose the destination, approval or refresh time.
-export async function importFeed(cwd: string, input: string, output: string, approved: string) {
-  requireValid(/^[a-f0-9]{64}$/.test(approved));
+export async function checkoutRoot(cwd: string) {
   let root = resolveRealPath(cwd);
   for (let dir = root; ; dir = dirname(dir)) {
     const git = await lstat(join(dir, ".git")).catch((error: NodeJS.ErrnoException) => {
@@ -128,6 +130,14 @@ export async function importFeed(cwd: string, input: string, output: string, app
     if (git) { root = dir; break; }
     if (dir === dirname(dir)) break;
   }
+  return root;
+}
+
+// The digest must arrive through an independent trusted channel. The export
+// has no authority to choose the destination, approval or refresh time.
+export async function importFeed(cwd: string, input: string, output: string, approved: string) {
+  requireValid(/^[a-f0-9]{64}$/.test(approved));
+  const root = await checkoutRoot(cwd);
   const src = await externalFile(input, root);
   const dest = await externalFile(output, root, true);
   requireValid(src !== dest);
