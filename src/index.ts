@@ -237,6 +237,20 @@ withManifestFlags(
 
 const security = program.command("security").description("Inspect local security coverage");
 
+security.command("import-feed")
+  .description("Convert an independently approved offline npm advisory export")
+  .action(async () => {
+    try {
+      const { importFeed } = await import("./modules/security-import.js");
+      const summary = await importFeed(process.cwd(), process.env.ARCANE_SECURITY_EXPORT ?? "",
+        process.env.ARCANE_SECURITY_FEED ?? "", process.env.ARCANE_SECURITY_EXPORT_SHA256 ?? "");
+      console.log(JSON.stringify(summary));
+    } catch {
+      console.error("Feed import failed. Check protected paths, approved digest, freshness and complete source records.");
+      process.exitCode = 1;
+    }
+  });
+
 security.command("template <provider>")
   .description("Print an inactive GitHub, Azure or local cron template")
   .action((provider: string) => {
