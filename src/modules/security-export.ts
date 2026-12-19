@@ -182,6 +182,17 @@ function batch(source: { time: number; records: unknown[] }) {
     count: source.records.length, records: source.records };
 }
 
+export async function publicCatalog(input: string, digest: string): Promise<string[]> {
+  const bytes = await readFile(input);
+  check(sha(bytes) === digest);
+  const catalog = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  const names = catalog.publicPackages;
+  check(Array.isArray(names) && names.length && names.length <= 10000 && names.length === new Set(names).size);
+  check(names.every(name => typeof name === "string" && name.length <= 214 &&
+    /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)));
+  return names;
+}
+
 // Only a catalog explicitly approved for public lookup may drive HTTP requests.
 // No project manifest, registry configuration or provider URL is consulted.
 export async function prepareExport(cwd: string, options: Settings) {
@@ -192,13 +203,7 @@ export async function prepareExport(cwd: string, options: Settings) {
   await lstat(dest).then(() => { throw new Error("Destination exists"); }, (err: NodeJS.ErrnoException) => {
     if (err.code !== "ENOENT") throw err;
   });
-  const bytes = await readFile(input);
-  check(sha(bytes) === options.digest);
-  const catalog = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-  const names = catalog.publicPackages;
-  check(Array.isArray(names) && names.length && names.length <= 10000 && names.length === new Set(names).size);
-  check(names.every(name => typeof name === "string" && name.length <= 214 &&
-    /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)));
+  const names = await publicCatalog(input, options.digest);
   const registry = await registryRecords(names);
   const advisories = await advisoryRecords(options.token, registry);
   const bundle = {

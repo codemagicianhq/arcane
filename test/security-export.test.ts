@@ -1,3 +1,4 @@
+import { refreshFeed } from "../src/modules/security-refresh.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -175,4 +176,64 @@ it.each(["partial", "truncated", "count change", "cursor loop", "duplicate", "he
   await expect(run()).rejects.toThrow();
   expect(await readdir(home)).toEqual(expect.arrayContaining(["checkout", "catalog.json"]));
   expect((await readdir(home)).length).toBe(2);
+});
+
+it("stages by digest, promotes offline and rejects rollback or changed approval", async () => {
+  const inbox = join(home, "inbox");
+  const feed = join(home, "active.json");
+  await mkdir(inbox);
+  const options = { ...settings(), inbox, feed, approved: "" };
+  const prepare = async (age: number) => {
+    const record = edge();
+    request.mockResolvedValueOnce(response(metadata(), age)).mockResolvedValueOnce(page(record)).mockResolvedValueOnce(page(record));
+    const result = await refreshFeed(root, "prepare", options);
+    if (!("sha256" in result)) throw new Error("Expected candidate");
+    expect(result.status).toBe("awaiting-approval");
+    return result.sha256;
+  };
+  const older = await prepare(90000);
+  const approved = await prepare(30000);
+  expect(await readdir(inbox)).toEqual(expect.arrayContaining([older + ".json", approved + ".json"]));
+  await expect(stat(feed)).rejects.toMatchObject({ code: "ENOENT" });
+  request.mockClear();
+  const promote = (value: string, pin = digest) =>
+    refreshFeed(root, "promote", { ...options, approved: value, digest: pin, token: "" });
+  await expect(promote("")).rejects.toThrow();
+  await expect(promote(approved, hash("different"))).rejects.toThrow();
+  const published = await promote(approved);
+  expect(published).toMatchObject({ status: "promoted", packages: 1 });
+  const before = await readFile(feed, "utf8");
+  expect(published).toMatchObject({ feed_sha256: hash(before) });
+  expect(JSON.parse(before).source_sha256).toBe(approved);
+  await expect(promote(approved)).resolves.toMatchObject({ status: "promoted" });
+  await expect(promote(older)).rejects.toThrow();
+  const path = join(inbox, approved + ".json");
+  const bundle = JSON.parse(await readFile(path, "utf8"));
+  bundle.registry.records.push({ name: "other", versions: { "1.0.0": {} } });
+  const expanded = JSON.stringify(bundle);
+  await writeFile(join(inbox, hash(expanded) + ".json"), expanded);
+  await expect(promote(hash(expanded))).rejects.toThrow();
+  vi.useFakeTimers();
+  try {
+    vi.advanceTimersByTime(86_400_000);
+    await expect(promote(approved)).rejects.toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
+  await writeFile(path, "{}");
+  await expect(promote(approved)).rejects.toThrow();
+  expect(await readFile(feed, "utf8")).toBe(before);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("rejects checkout staging and concurrent promotion without changing live files", async () => {
+  const feed = join(home, "active.json");
+  const options = { ...settings(), feed, approved: hash("fixture"), inbox: root };
+  await expect(refreshFeed(root, "prepare", options)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  const inbox = join(home, "inbox");
+  await mkdir(inbox);
+  await mkdir(feed + ".refresh-lock");
+  await expect(refreshFeed(root, "promote", { ...options, inbox })).rejects.toThrow();
+  expect((await stat(feed + ".refresh-lock")).isDirectory()).toBe(true);
 });

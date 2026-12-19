@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
+import { resolveRealPath } from "./real-path.js";
 import { SECRETS_RULES } from "./secrets-scan.js";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 // A small offline baseline. Never store source lines or secret values.
 const rules = [
@@ -30,8 +32,28 @@ export function scanLines(file: string, content: string) {
   return findings;
 }
 
-export async function scanText(root: string) {
-  const findings: { kind: "secret" | "code"; id: string; file: string; line: number }[] = [];
+const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+
+async function reviewedKeys(root: string, path?: string, digest?: string): Promise<Set<string>> {
+  if (!path && !digest) return new Set();
+  if (!path || !digest || !isAbsolute(path) || resolveRealPath(path).startsWith(root + sep)
+    || !(await lstat(path)).isFile()) throw new Error("Invalid weekly review location");
+  const bytes = await readFile(path);
+  if (sha(bytes) !== digest) throw new Error("Weekly review changed");
+  const keys = JSON.parse(bytes.toString("utf8"));
+  if (!Array.isArray(keys) || keys.some(key => typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))) {
+    throw new Error("Invalid weekly review");
+  }
+  return new Set(keys);
+}
+
+type Finding = ReturnType<typeof scanLines>[number] & { fingerprint: string };
+
+export async function scanText(root: string, path?: string, digest?: string) {
+  const keys = await reviewedKeys(root, path, digest);
+  const findings: Finding[] = [];
+  const reviewed: Finding[] = [];
+  const assets: { file: string; fingerprint: string; reviewed: boolean }[] = [];
   let checked = 0;
   let skipped = 0;
   let failed = 0;
@@ -49,15 +71,31 @@ export async function scanText(root: string) {
           continue;
         }
         const bytes = await readFile(path);
-        if (bytes.includes(0)) { skipped++; continue; }
         const file = relative(root, path);
+        if (bytes.includes(0)) {
+          // Only individually reviewed PNG bytes may leave the text scan scope.
+          if (/\.png$/i.test(file) && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
+            const fingerprint = sha(JSON.stringify(["png", file, sha(bytes)]));
+            const accepted = keys.has(fingerprint);
+            assets.push({ file, fingerprint, reviewed: accepted });
+            if (accepted) continue;
+          }
+          skipped++;
+          continue;
+        }
         checked++;
-        findings.push(...scanLines(file, bytes.toString("utf8")));
+        const matches = scanLines(file, bytes.toString("utf8"));
+        if (!matches.length) continue;
+        const hash = sha(bytes);
+        for (const match of matches) {
+          const fingerprint = sha(JSON.stringify([match, hash]));
+          (keys.has(fingerprint) ? reviewed : findings).push({ ...match, fingerprint });
+        }
       } catch {
         failed++;
       }
     }
   }
   await visit(root).catch(() => failed++);
-  return { findings, checked, skipped, failed };
+  return { findings, reviewed, assets, checked, skipped, failed };
 }

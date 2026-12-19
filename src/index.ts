@@ -237,6 +237,26 @@ withManifestFlags(
 
 const security = program.command("security").description("Inspect local security coverage");
 
+security.command("refresh-feed <stage>")
+  .description("Prepare a fresh candidate or promote an independently approved digest")
+  .action(async (stage: string) => {
+    try {
+      const { refreshFeed } = await import("./modules/security-refresh.js");
+      const result = await refreshFeed(process.cwd(), stage, {
+        inbox: process.env.ARCANE_SECURITY_INBOX ?? "",
+        digest: process.env.ARCANE_SECURITY_CATALOG_SHA256 ?? "",
+        catalog: process.env.ARCANE_SECURITY_CATALOG ?? "",
+        token: process.env.ARCANE_SECURITY_GITHUB_TOKEN ?? "",
+        approved: process.env.ARCANE_SECURITY_EXPORT_SHA256 ?? "",
+        feed: process.env.ARCANE_SECURITY_FEED ?? "",
+      });
+      console.log(JSON.stringify(result));
+    } catch {
+      console.error("Refresh failed. Check stage, trusted paths, catalog, approval and freshness. Stop downstream checks.");
+      process.exitCode = 1;
+    }
+  });
+
 security.command("prepare-export")
   .description("Prepare a local advisory export for independent approval from an approved public catalog")
   .action(async () => {
@@ -337,17 +357,21 @@ security.command("check <mode>")
     try {
       const { checkSecurity } = await import("./modules/security-check.js");
       const result = await checkSecurity(process.cwd(), mode, {
+        feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
+        review: process.env.ARCANE_SECURITY_WEEKLY_REVIEW,
+        reviewDigest: process.env.ARCANE_SECURITY_WEEKLY_REVIEW_SHA256,
         feed: process.env.ARCANE_SECURITY_FEED ?? "",
         store: process.env.ARCANE_SECURITY_STORE ?? "",
       });
       console.log(securityLine(result.summary));
       if (result.changed) console.log(`New or changed findings: ${result.changed}. Review protected evidence.`);
       if (mode === "weekly") {
+        console.log(`Reviewed separately: ${result.reviewed} flags, ${result.reviewedAssets} PNG assets.`);
         console.log(`Direct upgrades: ${result.compatible} compatible, ${result.major} major. Text files: ${result.textChecked} checked, ${result.textSkipped} excluded.`);
       }
       if (result.summary.status !== "checked") process.exitCode = 1;
     } catch {
-      console.error("Security check failed. Verify Git, ARCANE_SECURITY_FEED and ARCANE_SECURITY_STORE.");
+      console.error("Security check failed. Verify Git, protected feed, store and weekly review settings.");
       process.exitCode = 1;
     }
   });

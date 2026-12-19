@@ -56,6 +56,23 @@ Run `spell security prepare-export` manually in a trusted environment. This is t
 
 The collector supports up to 10,000 unique lowercase public npm names and 500,000 upstream rows. Requests time out after 30 seconds and decoded responses are capped at 32 MiB each. A paginated API cannot guarantee a transactional snapshot. The collector checks for drift and the approver remains responsible for source completeness. The converter also accepts separately prepared mirror exports.
 
+### Refresh a trusted feed in two jobs
+
+Use a trusted installation outside the checkout. These commands are inert until invoked. They do not register jobs. Use the same independently approved catalog and catalog SHA-256 in both jobs. Set `ARCANE_SECURITY_INBOX` to an existing protected absolute directory outside the checkout on a filesystem that supports hard links. Keep the live feed in a separate directory writable only by the promoter.
+
+1. Run `spell security refresh-feed prepare` with the collector credentials and catalog settings above. This replaces the manual choice of export filename. It stages a complete candidate named by its SHA-256 followed by `.json`. A successful job reports `awaiting-approval`. It cannot authorize checks. Keep the result private.
+2. Review the candidate as above. Deliver the independently approved digest to the offline promotion job as `ARCANE_SECURITY_EXPORT_SHA256`. Keep the collector token out of this job. Give it read-only access to the inbox and set `ARCANE_SECURITY_FEED` to the absolute live filename.
+3. Run `spell security refresh-feed promote`. It selects only the approved file, verifies its bytes, catalog identity, exact package membership, provenance and freshness, and rejects rollback. Repeating the same approval never extends the source time. Promotion serializes writers with an adjacent lock directory and atomically replaces the feed. After a crash, check that no promoter is running before removing an abandoned lock.
+4. Require promotion success before releasing downstream checks. Mount the resulting feed read-only for the runners. Pass the successful promoter’s protected `feed_sha256` result as `ARCANE_SECURITY_FEED_SHA256` to both daily and weekly checks. Require that value in the job before executing the CLI. If set, a mismatch fails coverage even for an otherwise fresh feed. Legacy runs without this optional pin still rely on protected storage. On any failure, alert the operator and stop the run even if an older feed is still readable. Collect early enough for review before the oldest source reaches 24 hours. Retain or expire candidates under the protected store's retention policy. The GitHub and Azure templates only consume the feed.
+
+### Review recurring weekly flags and PNG assets
+
+With no review configured the weekly check remains strict. Inspect the protected `weekly.json` report and the corresponding files at the scanned revision. Review each entry in `text.findings` and `text.assets` individually. Investigate possible credentials and unsafe code before accepting any exception. Confirm that each proposed image really is a non-source asset. Never approve all results automatically.
+
+Store only the selected `fingerprint` strings as a JSON array in a protected, repository-specific file outside the checkout. Set `ARCANE_SECURITY_WEEKLY_REVIEW` to its absolute path and `ARCANE_SECURITY_WEEKLY_REVIEW_SHA256` to the independently pinned lowercase SHA-256 of the file bytes. Rerun `spell security check weekly`. Missing halves, malformed arrays and changed review files fail the run. To revoke exceptions remove the corresponding entries, repin and rerun. Neither setting is needed for daily checks.
+
+The weekly command prints separate reviewed counts. Protected evidence retains reviewed findings in `text.reviewed` and PNG decisions in `text.assets`. Fingerprints bind the relative path and full file bytes, plus the line and rule for findings. Changes reopen review. A renamed or edited image loses its exception. Links, oversized files, other binary formats and unreadable inputs remain gaps. Dependency checks and PR readiness do not use weekly exceptions. The notification history alone never clears a finding.
+
 ### Import an approved offline feed
 
 Run `spell security import-feed` from the checkout root on a trusted machine. This is a manual conversion step. It makes no registry requests, installs no tools and creates no schedules. The operator chooses the supplier and verifies its provenance, coverage and refresh process. Never trust a digest from the same unverified download.
@@ -72,7 +89,7 @@ The lock validator permits an absent peer only when its peer metadata explicitly
 
 - npm lockfile versions 2 and 3 and shrinkwrap are supported. Unlocked projects, conflicting locks, unsupported formats, workspace links and missing package metadata stay visible. Other ecosystems and full workspace resolution remain future work.
 - Weekly upgrades distinguish newer same-major versions satisfying the declared range from new majors. These are candidates, not applied changes.
-- Weekly rules inspect checkout text for literal credentials, private keys, token shapes, dynamic evaluation, shell use, unsafe HTML and disabled TLS validation. They are heuristic review flags. They do not provide data-flow analysis or scan Git history. Binary files, links and files over 5 MB count as exclusions and prevent complete coverage. Installed modules and Git metadata are outside scope. The cache checks known dependency inputs and revision, so rerun weekly after uncommitted source edits.
+- Weekly rules inspect checkout text for literal credentials, private keys, token shapes, dynamic evaluation, shell use, unsafe HTML and disabled TLS validation. They are heuristic review flags. They do not provide data-flow analysis or scan Git history. Unreviewed binary files, links and files over 5 MB count as exclusions and prevent complete coverage. Installed modules and Git metadata are outside scope. The cache checks known dependency inputs and revision, so rerun weekly after uncommitted source edits.
 - A checked result covers the named checks only. No PR authorization follows. The local schedule is an opt-in template. External delivery of alerts, live provider validation and a real private mirror integration remain outside local verification.
 
 ## 3. Revision-bound readiness (implemented locally)

@@ -135,7 +135,8 @@ export async function checkoutRoot(cwd: string) {
 
 // The digest must arrive through an independent trusted channel. The export
 // has no authority to choose the destination, approval or refresh time.
-export async function importFeed(cwd: string, input: string, output: string, approved: string) {
+export async function importFeed(cwd: string, input: string, output: string, approved: string,
+  refresh?: { digest: string; names: string[]; previous?: string; previousHash?: string }) {
   requireValid(/^[a-f0-9]{64}$/.test(approved));
   const root = await checkoutRoot(cwd);
   const src = await externalFile(input, root);
@@ -143,7 +144,19 @@ export async function importFeed(cwd: string, input: string, output: string, app
   requireValid(src !== dest);
   const bytes = await readFile(src);
   requireValid(createHash("sha256").update(bytes).digest("hex") === approved);
-  const feed = convert(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  const bundle = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  const feed = convert(bundle);
+  if (refresh) {
+    requireValid(bundle.provenance?.source === "github-graphql-npm-v1"
+      && bundle.provenance.catalog_sha256 === refresh.digest
+      && Number.isSafeInteger(bundle.provenance.checked) && bundle.provenance.checked > 0);
+    requireValid(refresh.names.length === Object.keys(feed.packages).length
+      && refresh.names.every(name => Object.hasOwn(feed.packages, name)));
+    if (refresh.previous) {
+      const delta = Date.parse(feed.generated_at) - Date.parse(refresh.previous);
+      requireValid(delta > 0 || (delta === 0 && approved === refresh.previousHash));
+    }
+  }
   requireValid(Date.now() - Date.parse(feed.generated_at) < 86_400_000);
   await save(dest, { ...feed, source_sha256: approved });
   return { packages: Object.keys(feed.packages).length, generated_at: feed.generated_at };
