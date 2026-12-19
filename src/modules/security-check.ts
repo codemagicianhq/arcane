@@ -18,8 +18,10 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-export async function snapshot(path: string): Promise<Feed> {
-  const feed = JSON.parse(await readFile(path, "utf8"));
+export async function snapshot(path: string, requiredDigest?: string): Promise<Feed> {
+  const bytes = await readFile(path);
+  if (requiredDigest !== undefined && digest(bytes) !== requiredDigest) throw new Error("Unexpected feed");
+  const feed = JSON.parse(bytes.toString("utf8"));
   if (typeof feed.generated_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(feed.generated_at)) throw new Error("Invalid feed timestamp");
   const age = Date.now() - Date.parse(feed.generated_at);
   if (!object(feed.packages) || !Number.isFinite(age) || age < 0 || age >= 86_400_000) {
@@ -224,7 +226,8 @@ export async function save(path: string, data: unknown) {
 // The runner supplies a protected repository-specific store and a fresh,
 // approved offline mirror. No repo-controlled registry or scanning commands.
 export async function checkSecurity(cwd: string, mode: Mode, options: {
-  feed: string; store: string; home?: string;
+  feed: string; store: string; home?: string; feedDigest?: string;
+  review?: string; reviewDigest?: string;
 }) {
   const root = resolveRealPath(cwd);
   const store = resolveRealPath(options.store);
@@ -234,6 +237,8 @@ export async function checkSecurity(cwd: string, mode: Mode, options: {
   let changed = 0;
   let compatible = 0;
   let major = 0;
+  let reviewed = 0;
+  let reviewedAssets = 0;
   let textSkipped = 0;
   let textChecked = 0;
   const summary = await refreshInventory(root, options.home, async (inventory, revision) => {
@@ -244,9 +249,11 @@ export async function checkSecurity(cwd: string, mode: Mode, options: {
     }
     await mkdir(store, { recursive: true, mode: 0o700 });
     await save(evidence, { status: "failed" });
-    const feed = await snapshot(feedPath).catch(() => null);
+    const feed = await snapshot(feedPath, options.feedDigest).catch(() => null);
     const audit = await inspect(root, inventory, feed, mode);
-    const text = mode === "weekly" ? await scanText(root) : null;
+    const text = mode === "weekly" ? await scanText(root, options.review, options.reviewDigest) : null;
+    reviewed = text?.reviewed.length ?? 0;
+    reviewedAssets = text?.assets.filter(item => item.reviewed).length ?? 0;
     textSkipped = text?.skipped ?? 0;
     textChecked = text?.checked ?? 0;
     compatible = audit.upgrades.filter(u => u.compatible).length;
@@ -287,7 +294,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: {
       feed_at: feed?.generated_at ?? null,
     };
   });
-  return { summary, changed, compatible, major, textSkipped, textChecked };
+  return { summary, changed, compatible, major, textSkipped, textChecked, reviewed, reviewedAssets };
 }
 
 // Private reports are untrusted input. Never forward paths, package names,

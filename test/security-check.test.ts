@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -242,4 +243,45 @@ it.each([
   } }));
   expect((await run()).summary.audited).toBe(ok ? 2 : 1);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("only clears reviewed exact content, keeps an audit trail and reopens edits", async () => {
+  const review = join(home, "decisions.json");
+  const demo = join(root, "nested", "example.js");
+  const image = join(root, "logo.png");
+  const bytes = Buffer.from("89504e470d0a1a0a00000000", "hex");
+  const example = "ev" + "al(data)";
+  await writeFile(demo, example);
+  await writeFile(image, bytes);
+  expect((await run("weekly")).summary).toMatchObject({ status: "incomplete", code: 1, excluded: 1 });
+  const text = (await evidence("weekly")).text;
+  const keys = JSON.stringify([text.findings[0].fingerprint, text.assets[0].fingerprint]);
+  const reviewDigest = createHash("sha256").update(keys).digest("hex");
+  await writeFile(review, keys);
+  const rerun = () => checkSecurity(root, "weekly", { home, feed, store, review, reviewDigest });
+  expect(await rerun()).toMatchObject({ reviewed: 1, reviewedAssets: 1,
+    summary: { status: "checked", code: 0, excluded: 0 } });
+  expect((await evidence("weekly")).text.reviewed).toEqual(text.findings);
+  expect((await inspectEvidence(root, store, home)).summary.status).toBe("checked");
+  await writeFile(demo, example + " ");
+  expect(await rerun()).toMatchObject({ changed: 1, summary: { status: "findings", code: 1 } });
+  await writeFile(image, Buffer.concat([bytes, Buffer.from("change")]));
+  await writeFile(join(root, "other.png"), bytes);
+  expect((await rerun()).summary).toMatchObject({ status: "incomplete", excluded: 2 });
+  await writeFile(review, "[]");
+  await expect(rerun()).rejects.toThrow();
+  await expect(inspectEvidence(root, store, home)).rejects.toThrow();
+  await writeFile(join(root, "review.json"), keys);
+  await expect(checkSecurity(root, "weekly", { home, feed, store,
+    review: join(root, "review.json"), reviewDigest })).rejects.toThrow();
+});
+
+it("rejects substitution of a still-fresh feed after promotion", async () => {
+  const feedDigest = createHash("sha256").update(await readFile(feed)).digest("hex");
+  const check = (mode: "daily" | "weekly") => checkSecurity(root, mode, { home, feed, store, feedDigest });
+  expect((await check("daily")).summary.status).toBe("checked");
+  await publishFixture([], 10000);
+  for (const mode of ["daily", "weekly"] as const) {
+    expect((await check(mode)).summary.status).toBe("failed");
+  }
 });

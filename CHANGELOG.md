@@ -13,6 +13,13 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-19
+
+### Added
+
+- Stage advisory exports and promote independently approved snapshots with `spell security refresh-feed`. Daily and weekly checks can verify the exact promoted feed.
+- Record reviewed weekly findings and PNG assets separately. Changes to reviewed files reopen review.
+
 ## [1.30.0] - 2026-12-19
 
 ### Added
