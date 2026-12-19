@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-19
+
+### Added
+
+- Prepare a protected export from public npm metadata and GitHub advisories for independent review with `spell security prepare-export`.
+
 ## [1.29.0] - 2026-12-18
 
 ### Added
