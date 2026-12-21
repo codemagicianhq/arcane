@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.6] - 2026-12-21
+
+### Fixed
+
+- `spell agents sync` no longer erases an edit made inside an agent file it has no record of writing. 1.32.2 replaced such a file when it was still in Arcane's format, on the first run after an update and on every run in a repository with no `.arcane.json`. An unrecorded file is now replaced only when it is exactly the one Arcane ships for that persona; any other is kept and named.
+
+### Changed
+
+- With no record, an agent file you customized through `.arcane/agents/<role>.yaml` is kept and named when that definition has changed since. Delete the file and run `spell agents sync` to regenerate it. The same goes for a `mercurio.agent.md` that a release through 0.22.3 copied in and nothing has regenerated since: its last rule reads `[object Object]`.
+
 ## [1.32.4] - 2026-12-21
 
 ### Fixed

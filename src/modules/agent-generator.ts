@@ -289,44 +289,33 @@ export interface KeptAgentFile {
 }
 
 /**
- * True when `content` has the layout `renderCopilotAgent` writes for this
- * persona, ending at its Tools block. It is how an install made before the
- * `agentFiles` record is recognized; the role text is not compared, so a file
- * rendered from an earlier definition still counts.
- */
-function isRenderedAgent(content: string, name: string): boolean {
-  const text = content.replace(/\r\n?/g, "\n");
-  return (
-    text.startsWith(`---\nname: ${name}\ndescription: `) &&
-    text.includes("\n## Role\n") &&
-    text.includes("\n## Behavioral Rules\n") &&
-    /\n## Tools\n\n\*\*Allowed:\*\*[^\n]*\n\*\*Denied:\*\*[^\n]*\n*$/.test(text)
-  );
-}
-
-/**
  * What to do with the repository agent file at `target`, under ARC-038 as the
- * user tier applies it to its fan-out: write what is absent or still as Arcane
- * wrote it, leave everything else.
+ * user tier applies it to its fan-out: write what is absent or provably still
+ * as Arcane wrote it, leave everything else.
+ *
+ * With no record, the proof is `stock`: the file rendered from the bundled
+ * definition. Every release through 1.32.2 renders the same stock files, so an
+ * install made before the record is recognized without guessing. Changing a
+ * bundled definition ends that for its file, unless the old one is kept here.
  */
 async function planAgentFile(
   target: string,
   content: string,
-  name: string,
   recorded: string | undefined,
-  adoptRendered: boolean,
+  stock: () => Promise<string | undefined>,
 ): Promise<"write" | "unchanged" | KeptAgentFileReason> {
   let existing: string;
   try {
-    existing = await readFile(target, "utf8");
+    existing = hashContent(await readFile(target));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return "write";
     throw err;
   }
   // Identical to what would be written: nothing to lose by calling it ours.
-  if (hashContent(existing) === hashContent(content)) return "unchanged";
+  if (existing === hashContent(content)) return "unchanged";
   if (recorded !== undefined) return (await fileMatchesHash(target, recorded)) ? "write" : "edited";
-  return adoptRendered && isRenderedAgent(existing, name) ? "write" : "unrecorded";
+  const stockContent = await stock();
+  return stockContent !== undefined && existing === hashContent(stockContent) ? "write" : "unrecorded";
 }
 
 // ─── Removing repository agent files ─────────────────────────────────────────
@@ -619,7 +608,7 @@ export async function syncAgents(
 
     const hashes = { ...options.recordedAgentFiles };
 
-    for (const { def, displayName } of resolved) {
+    for (const { entry, def, displayName } of resolved) {
       if (!def.clients.copilot?.agent_file) continue;
       const slug = agentSlug(displayName);
       const fileName = `${slug}.agent.md`;
@@ -650,9 +639,13 @@ export async function syncAgents(
       const plan = await planAgentFile(
         join(agentsDir, fileName),
         content,
-        displayName,
         hashes[agentFile],
-        options.adoptRenderedAgentFiles === true,
+        // A role with no bundled definition has no stock file.
+        () =>
+          loadAgentDefinition(bundledDefs, entry.definition).then(
+            (bundled) => renderCopilotAgent(bundled, displayName),
+            () => undefined,
+          ),
       );
       if (plan === "unrecorded" || plan === "edited") {
         keptAgentFiles.push({ path: agentFile, reason: plan });
@@ -669,10 +662,7 @@ export async function syncAgents(
       synced.push(agentFile);
     }
 
-    // An adopting run that could not render every role keeps no record, so the
-    // next run still recognizes the file of the role it missed.
-    const missedAdoption = options.adoptRenderedAgentFiles === true && hasUnresolvedRoles;
-    if (!userTier && !repoOptedOut && !options.dryRun && !missedAdoption) agentFileHashes = hashes;
+    if (!userTier && !repoOptedOut && !options.dryRun) agentFileHashes = hashes;
 
     if (repoOptedOut) {
       unmanagedAgentFiles.push(...(await existingAgentFiles(agentsDir)));
