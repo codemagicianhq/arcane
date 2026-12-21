@@ -246,6 +246,70 @@ it.each([
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["absent optional", "npm:typescript@>=7.1.0-dev.20261009.1 || >=7.1.0-beta <7.1.0-dev", true, undefined, true],
+  ["absent required", "npm:indirect@^1", false, undefined, false],
+  ["invalid range", "npm:indirect@bad", true, undefined, false],
+  ["empty range", "npm:indirect@", true, undefined, false],
+  ["invalid target", "npm:../indirect@^1", true, undefined, false],
+  ["scoped target", "npm:@scope/indirect@^1", true, undefined, true],
+  ["compatible", "npm:indirect@^1", true, { name: "indirect", version: "1.0.1" }, true],
+  ["wrong target", "npm:indirect@^1", true, { name: "sample", version: "1.0.1" }, false],
+  ["wrong version", "npm:indirect@^1", true, { name: "indirect", version: "2.0.0" }, false],
+] as const)("validates aliased peers: %s", async (_, range, optional, child, ok) => {
+  const lock = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"));
+  Object.assign(lock.packages["node_modules/sample"], {
+    peerDependencies: { "@typescript/native": range },
+    peerDependenciesMeta: { "@typescript/native": { optional } },
+  });
+  if (child) lock.packages["node_modules/@typescript/native"] = child;
+  await writeFile(join(root, "package-lock.json"), JSON.stringify(lock));
+  expect((await run()).summary.audited).toBe(ok ? 2 : 1);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reports advisories against the installed alias target", async () => {
+  const path = join(root, "package-lock.json");
+  const lock = JSON.parse(await readFile(path, "utf8"));
+  const owner = lock.packages["node_modules/sample"];
+  owner.peerDependencies = { alias: "npm:indirect@^1" };
+  owner.peerDependenciesMeta = { alias: { optional: true } };
+  delete lock.packages["node_modules/sample/node_modules/indirect"];
+  lock.packages["node_modules/alias"] = { name: "indirect", version: "1.0.0" };
+  await writeFile(path, JSON.stringify(lock));
+  await publishFixture([advisory]);
+  expect((await run()).summary).toMatchObject({ audited: 2, advisories: 1 });
+  expect((await evidence()).advisories[0].hits).toContainEqual(
+    expect.objectContaining({ scope: "production", version: "1.0.0" }),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["jpg", "ffd8ffe000104a46494600ffd9"],
+  ["gif", "47494638396101000100003b"],
+  ["ico", "000001000100" + "00".repeat(16)],
+])("requires a pinned path and bytes for each %s candidate", async (ext, hex) => {
+  const bytes = Buffer.from(hex, "hex");
+  const path = join(root, "asset." + ext);
+  await writeFile(path, bytes);
+  expect((await run("weekly")).summary.excluded).toBe(1);
+  const [asset] = (await evidence("weekly")).text.assets;
+  const keys = JSON.stringify([asset.fingerprint]);
+  const review = join(home, "review.json");
+  await writeFile(review, keys);
+  const reviewDigest = createHash("sha256").update(keys).digest("hex");
+  const check = () => checkSecurity(root, "weekly", { home, feed, store, review, reviewDigest });
+  expect((await check()).summary.excluded).toBe(0);
+  await writeFile(join(root, "copy." + ext), bytes);
+  expect((await check()).summary.excluded).toBe(1);
+  await writeFile(path, Buffer.concat([bytes.subarray(0, -1), Buffer.of(0), bytes.subarray(-1)]));
+  expect((await check()).summary.excluded).toBe(2);
+  await writeFile(path, Buffer.alloc(32));
+  await check();
+  expect((await evidence("weekly")).text.assets).toHaveLength(1);
+});
+
 it("only clears reviewed exact content, keeps an audit trail and reopens edits", async () => {
   const review = join(home, "decisions.json");
   const demo = join(root, "nested", "example.js");

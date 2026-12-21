@@ -416,7 +416,7 @@ Where there is no record, because the install predates it or the repository has 
 
 `spell uninstall` deletes an agent file only when it still matches that record, or is identical to what Arcane would write now. It names everything else in `.github/agents`, keeps it, and removes the directory only if that leaves it empty; `--dry-run` lists both. On an install with no record, a file rendered from an earlier definition or version is therefore kept: delete it yourself.
 
-The OpenClaw workspace files are not covered: they are still rewritten on every run (`spell agents sync --no-openclaw` skips them).
+The OpenClaw workspace files (`IDENTITY.md`, `SOUL.md` and `TOOLS.md` under `~/.openclaw`) are protected the same way. They are outside Git and shared by all your repositories, so their record is `~/.openclaw/.arcane-agent-files.json`, and a file still exactly as Arcane renders it, under one of Arcane's names, is updated with or without it. A workspace where a persona file is not Arcane's and none is still as Arcane wrote it gets none of the three: this includes the starter files OpenClaw creates in its main workspace. Move or delete them and run `spell agents sync`. `spell agents sync --no-openclaw` skips the workspaces.
 
 ### What `spell uninstall` removes
 
@@ -433,6 +433,8 @@ The OpenClaw workspace files are not covered: they are still rewritten on every 
 | `.arcane/hooks/pre-commit` | it is the hook Arcane wrote |
 
 A link is kept. On an install made before Arcane recorded hashes, one of Arcane's own listed files is deleted only when it is identical to the packaged one, so files from an earlier version stay behind. The Arcane section is still removed from `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md`, edits inside its markers included. To reinstall over a standard you edited, move it aside first, or pass `spell init --force`, which replaces it.
+
+The OpenClaw workspace files and their record under `~/.openclaw` are left in place, since your other repositories share them.
 
 ### What `spell update` installs
 

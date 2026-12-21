@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.32.9] - 2026-12-21
+## [1.33.1] - 2026-12-21
 
 ### Fixed
 
@@ -27,6 +27,28 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 ### Changed
 
 - A listed file with no recorded hash is removed only when it is identical to the packaged file. A project document or ignore file with none is always kept.
+
+## [1.33.0] - 2026-12-21
+
+### Added
+
+- Use `--github-cli` with `spell security refresh-feed prepare` or `spell security prepare-export` to reuse your active github.com login. Export approval remains separate.
+- Weekly checks support individual review of JPEG, GIF and ICO assets alongside PNG. Editing or renaming an image reopens review.
+
+### Fixed
+
+- Dependency checks now recognize npm aliases on optional peers. An absent optional peer no longer blocks the audit. Installed aliases must match the target and version, and advisory checks use the target package.
+
+## [1.32.8] - 2026-12-21
+
+### Fixed
+
+- Agent setup no longer replaces an OpenClaw `IDENTITY.md`, `SOUL.md` or `TOOLS.md` that Arcane did not write, or one you have edited. These files are in your home directory, outside Git, so an overwrite could not be undone. `spell agents init` and `spell agents sync` leave such a file as it is and name it.
+
+### Changed
+
+- A workspace that holds persona files of yours and none still as Arcane wrote them, including the starter files OpenClaw creates in its main workspace, gets no persona until you move or delete them and run `spell agents sync`.
+- Arcane records what it wrote in `~/.openclaw/.arcane-agent-files.json`, shared by every repository. A file from an earlier version that is still exactly what Arcane renders, under this roster's name or one of Arcane's own, is updated and recorded. One you edited or renamed, or one rendered from a customized definition that has changed since, is kept.
 
 ## [1.32.7] - 2026-12-21
 
