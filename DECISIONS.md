@@ -1963,8 +1963,9 @@ decision 1's rule, never silently discard an edit, binds `spell uninstall` too. 
 deleted only while it matches its recorded hash. With no record, one of Arcane's own files goes only
 when identical to the packaged one, and a `skipExisting` file never does: an older `update` or
 `--force` could list a file the project wrote. `spell update` now carries a preserved file's hash
-forward. What `spell agents` writes has no record, so a definition goes only when identical to the
-packaged one and the roster always stays. Not chosen: git as the witness, as `update --prune` uses it,
+forward. The definitions and roster that `spell agents` writes have no record, so a definition goes
+only when identical to the packaged one and the roster always stays; `.github/agents` follows
+ARC-047's amendment of the same date. Not chosen: git as the witness, as `update --prune` uses it,
 because an edit made before the first commit passes it; and new hash records for the roster and
 definitions, which would let an untouched roster go, left to a later change.
 
@@ -3128,6 +3129,17 @@ with whatever is in it. A file goes when it still matches its recorded hash or i
 the roster renders now; everything else is kept and named. The rendered format is not proof here, as
 it is for sync on an install with no record: sync rewrites a file, while this deletes it, and an edit
 made inside the format would be lost. The price is that such an install can keep files Arcane wrote.
+
+**Correction (2026-12-21), for the operator to accept with the change that carries it:** the first
+amendment above treated an unrecorded file "still in the rendered format" as Arcane's. That was a
+guess, and it replaced an edit made inside such a file without saying so. An unrecorded file is now
+Arcane's only when it is byte for byte (line endings aside) what the bundled definition renders, on
+a first roster or a later one. All releases through 1.32.2 render the same stock files, so older
+installs keep regenerating. The cost is a file rendered from a customized definition with no record:
+it is kept and named once that definition changes again, until the operator removes it. So is the
+ready-made `mercurio.agent.md` that releases through 0.22.3 copied in, whose last rule reads
+`[object Object]`, where no later `spell agents sync` has replaced it. This also ends the difference
+the uninstall amendment describes: the rendered format is no longer proof for sync either.
 
 ---
 
