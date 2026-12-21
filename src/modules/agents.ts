@@ -144,7 +144,7 @@ async function readRepoManifest(targetDir: string): Promise<ArcaneManifest | und
  * Runs `syncAgents` for either tier and finishes what the tier needs.
  *
  * A repository run records the agent files it wrote in the manifest and names
- * the ones it left alone. A user-tier run gets its rendered agent
+ * the ones it left alone, in `.github/agents` and the OpenClaw workspaces. A user-tier run gets its rendered agent
  * files reconciled through the same fan-out machinery CS-04 built for spells
  * -- hash-recorded in the store manifest, so an operator's edit to one of
  * them is recognized and never overwritten or deleted -- scoped to the agent
@@ -178,9 +178,17 @@ async function performAgentSync(
     for (const { path, reason } of result.keptAgentFiles) {
       console.log(`      ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
     }
-    console.log(
-      "\n    To take Arcane's version of one, move or delete it, then run `spell agents sync`.\n",
-    );
+    if (result.heldWorkspaces.length > 0) {
+      console.log(
+        `\n    No persona ${options.dryRun ? "would be" : "was"} written to ${result.heldWorkspaces.join(", ")}:` +
+          " none of the persona files there is as Arcane wrote it.",
+      );
+    }
+    console.log("\n    To take Arcane's version of a file, move or delete it, then run `spell agents sync`.");
+    if (result.heldWorkspaces.length > 0) {
+      console.log("    A workspace gets its persona once every file listed from it is moved.");
+    }
+    console.log();
   }
 
   if (scope === "user") {

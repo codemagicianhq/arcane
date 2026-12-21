@@ -3139,6 +3139,19 @@ ready-made `mercurio.agent.md` that releases through 0.22.3 copied in, whose las
 `[object Object]`, where no later `spell agents sync` has replaced it. This also ends the difference
 the uninstall amendment describes: the rendered format is no longer proof for sync either.
 
+**Amendment (2026-12-21), the operator's choice of three options offered:** the OpenClaw workspace
+files follow the same rule. `spell agents init|sync` write `IDENTITY.md`, `SOUL.md` and `TOOLS.md`
+where they are absent, identical, still as recorded, or an unedited render of a bundled or current
+definition under the roster's name or one Arcane itself gives the role; every other one, a renamed
+heading included, stays and is named. The record is
+`.arcane-agent-files.json` at the workspace root and not `.arcane.json`, because several repositories
+share the workspaces. A workspace that holds someone else's persona file and none still as
+Arcane wrote it gets none of the three, so an agent is never half renamed. Rejected: backing a file up and then replacing
+it, which changes a running agent's behaviour unasked; and also replacing OpenClaw's untouched
+starter files, which needs copies of templates that would go stale. Consequence: where OpenClaw has
+already set up its main workspace, the orchestrator persona is not written there until those files
+are moved or deleted.
+
 ---
 
 ## ARC-048 — An Absent `spell_scope` Means `repo`, Permanently; New Repositories May Be Pre-Selected

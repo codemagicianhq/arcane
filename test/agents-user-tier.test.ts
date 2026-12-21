@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,9 +28,14 @@ let repo: string;
 beforeEach(async () => {
   home = await fs.mkdtemp(join(tmpdir(), "agents-user-tier-home-"));
   repo = await fs.mkdtemp(join(tmpdir(), "agents-user-tier-repo-"));
+  // A repository-tier sync writes OpenClaw workspaces under the home
+  // directory: never the real one.
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await removeFixtureDir(home);
   await removeFixtureDir(repo);
 });
