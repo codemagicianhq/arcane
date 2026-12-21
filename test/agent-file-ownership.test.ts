@@ -358,7 +358,8 @@ describe("spell uninstall — agent files", () => {
     expect(await exists(MERLIN)).toBe(false);
     expect(await exists(KELLAR)).toBe(false);
     expect(printed()).toContain(`${REVIEWER} (Arcane has no record of writing it)`);
-    expect(printed()).toContain("4 files removed");
+    // Four agent files, their four definitions and the OpenClaw patch.
+    expect(printed()).toContain("9 files removed");
   });
 
   it("keeps a file edited since Arcane wrote it, naming it", async () => {
@@ -382,7 +383,7 @@ describe("spell uninstall — agent files", () => {
     await uninstall();
 
     expect(await exists(".github/agents")).toBe(false);
-    expect(printed()).not.toContain("Kept");
+    expect(printed()).not.toContain(MERLIN);
   });
 
   it("removes an unchanged file whose definition has moved on since", async () => {

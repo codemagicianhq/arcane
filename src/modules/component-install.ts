@@ -83,7 +83,7 @@ export async function planComponentInstall(
   const of = (...states: DestinationState[]) => files.filter((f) => states.includes(f.state));
   // Nothing is written under a link that leaves the repository, user-owned or forced.
   // Ownership comes before `force`, here and so for every caller: a file that is the operator's is
-  // never replaced, nor recorded, since `spell uninstall` deletes what the manifest lists (ARC-019).
+  // never replaced, nor recorded, since `spell uninstall` may delete what the manifest lists (ARC-019).
   if (component.skipExisting) {
     return { component, files, toCopy: of("missing"), kept: of("present"), conflicts: of("linked") };
   }

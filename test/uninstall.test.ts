@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArcaneManifest } from "../src/types.js";
-import { hashContent } from "../src/modules/copier.js";
+import { hashContent, hashFile } from "../src/modules/copier.js";
 import { canonicalSpellPath } from "../src/modules/spell-compiler.js";
 import { USER_FANOUT_PATHS, storeSpellPath, syncUserTierFanout } from "../src/modules/user-tier.js";
 import { resolveBuiltCli, BUILT_CLI_SKIP_REASON } from "./helpers/resolve-cli.js";
@@ -43,6 +43,16 @@ async function writeManifest(dir: string, partial?: Partial<ArcaneManifest>) {
   };
   await fs.writeFile(join(dir, ".arcane.json"), JSON.stringify(manifest, null, 2));
   return manifest;
+}
+
+/** A component as an install records it, for files `seedFile` leaves as written. */
+function tracked(name: string, ...files: string[]) {
+  return {
+    name,
+    files,
+    installedVersion: PACKAGE_VERSION,
+    fileHashes: Object.fromEntries(files.map((file) => [file, hashContent("content")])),
+  };
 }
 
 async function seedFile(dir: string, relative: string, content = "content") {
@@ -92,7 +102,7 @@ describe("spell uninstall — handler", () => {
   it("prompts for confirmation before deleting", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -108,7 +118,7 @@ describe("spell uninstall — handler", () => {
   it("cancels without changes when user declines", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -128,8 +138,8 @@ describe("spell uninstall — handler", () => {
   it("deletes all manifest-tracked files on confirm", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
-        { name: "git-conventions", files: [".arcane/governance/git-conventions.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
+        tracked("git-conventions", ".arcane/governance/git-conventions.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -144,7 +154,7 @@ describe("spell uninstall — handler", () => {
   it("deletes .arcane.json after confirming", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -157,7 +167,7 @@ describe("spell uninstall — handler", () => {
   it("prints success message with count of removed files", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -172,7 +182,7 @@ describe("spell uninstall — handler", () => {
   it("does NOT delete files not tracked in the manifest", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -190,7 +200,7 @@ describe("spell uninstall — handler", () => {
   it("skips confirmation prompt when --yes is passed", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -206,7 +216,7 @@ describe("spell uninstall — handler", () => {
   it("--dry-run prints what would be removed without deleting files", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -224,7 +234,7 @@ describe("spell uninstall — handler", () => {
   it("--dry-run does not prompt for confirmation", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     await seedFile(tmpDir, "governance/testing-standards.md");
@@ -239,7 +249,7 @@ describe("spell uninstall — handler", () => {
   it("completes successfully even if tracked files are already missing", async () => {
     await writeManifest(tmpDir, {
       components: [
-        { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+        tracked("testing-standards", "governance/testing-standards.md"),
       ],
     });
     // Do NOT seed the file — it doesn't exist on disk
@@ -314,15 +324,20 @@ describe("spell uninstall — handler", () => {
     expect(await fileExists(join(tmpDir, ".github/agents/reviewer.agent.md"))).toBe(true);
   });
 
-  it("removes .arcane/agents/ directory and agents.yaml on uninstall", async () => {
+  it("removes an unchanged definition and the emptied .arcane/agents/, and keeps the roster", async () => {
+    const assets = join(process.cwd(), "src/assets");
     await writeManifest(tmpDir, { components: [] });
-    await seedFile(tmpDir, ".arcane/agents/orchestrator.yaml");
+    await seedFile(
+      tmpDir,
+      ".arcane/agents/orchestrator.yaml",
+      await fs.readFile(join(assets, "agents/orchestrator.yaml"), "utf8"),
+    );
     await seedFile(tmpDir, ".arcane/agents.yaml", "roster");
 
-    await runUninstall({ yes: true }, tmpDir);
+    await runUninstall({ yes: true }, tmpDir, assets);
 
     expect(await fileExists(join(tmpDir, ".arcane/agents"))).toBe(false);
-    expect(await fileExists(join(tmpDir, ".arcane/agents.yaml"))).toBe(false);
+    expect(await fs.readFile(join(tmpDir, ".arcane/agents.yaml"), "utf8")).toBe("roster");
   });
 
   it("removes .arcane/generated/ directory on uninstall", async () => {
@@ -385,7 +400,7 @@ describe("spell uninstall — handler", () => {
       const escaping = `../${outside.split(/[\\/]/).pop()}/keep-me.md`;
       await writeManifest(tmpDir, {
         components: [
-          { name: "testing-standards", files: [escaping, "governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+          tracked("testing-standards", escaping, "governance/testing-standards.md"),
         ],
       });
       await seedFile(tmpDir, "governance/testing-standards.md");
@@ -426,7 +441,12 @@ describe("spell uninstall — handler", () => {
       await writeManifest(storeRoot, {
         profile: "full",
         components: [
-          { name: "spells-session", files: [storeSpellPath("spell-status")], installedVersion: PACKAGE_VERSION },
+          {
+            name: "spells-session",
+            files: [storeSpellPath("spell-status")],
+            installedVersion: PACKAGE_VERSION,
+            fileHashes: { [storeSpellPath("spell-status")]: await hashFile(dest) },
+          },
         ],
         scope: "user",
         fanout: record,
@@ -569,7 +589,7 @@ describe.skipIf(!BIN)("spell uninstall — built CLI integration", () => {
         profile: "lite",
         installedAt: "2026-01-01T00:00:00.000Z",
         components: [
-          { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+          tracked("testing-standards", "governance/testing-standards.md"),
         ],
       }),
     );
@@ -595,7 +615,7 @@ describe.skipIf(!BIN)("spell uninstall — built CLI integration", () => {
         profile: "lite",
         installedAt: "2026-01-01T00:00:00.000Z",
         components: [
-          { name: "testing-standards", files: ["governance/testing-standards.md"], installedVersion: PACKAGE_VERSION },
+          tracked("testing-standards", "governance/testing-standards.md"),
         ],
       }),
     );

@@ -450,9 +450,9 @@ for (const [name, description, importer] of [
 
 program
   .command("uninstall")
-  .description("Remove all installed Arcane framework files")
+  .description("Remove the Arcane files you have not changed, and name the ones it keeps")
   .option("--yes", "Skip confirmation prompt")
-  .option("--dry-run", "Preview what would be removed without deleting files")
+  .option("--dry-run", "Preview what would be removed and kept without deleting files")
   .option("--user", USER_FLAG_DESCRIPTION)
   .action(async (opts: { yes?: boolean; dryRun?: boolean; user?: boolean }) => {
     await runUninstall({ yes: opts.yes, dryRun: opts.dryRun, user: opts.user }, targetDirFor(opts), ASSETS_DIR);

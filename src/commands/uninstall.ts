@@ -1,12 +1,12 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { confirm } from "@inquirer/prompts";
 import {
   LinkedDirectoryError,
   fileExists,
+  hashContent,
   removeWithin,
   validateRealTargetDirectory,
-  validateRealTargetPath,
 } from "../modules/copier.js";
 import {
   KEPT_AGENT_FILE_REASONS,
@@ -20,8 +20,18 @@ import {
   ManifestNotFoundError,
 } from "../modules/manifest.js";
 import { stripMarkerSection } from "../modules/merger.js";
-import { isHookEnforced, blockedRemotes } from "../modules/push-safety.js";
-import { removeSecretsPrecommitHook } from "../modules/secrets-scan.js";
+import { ARCANE_HOOKS_DIR, blockedRemotes, hookFilePath, isHookEnforced } from "../modules/push-safety.js";
+import {
+  KEPT_FILE_REASONS,
+  planAgentSetupRemoval,
+  planListedRemoval,
+  type KeptFile,
+} from "../modules/removal-plan.js";
+import {
+  SECRETS_PRECOMMIT_HOOK_BODY,
+  SECRETS_PRECOMMIT_HOOK_NAME,
+  removeSecretsPrecommitHook,
+} from "../modules/secrets-scan.js";
 import {
   USER_TIER_SPELLS_DIR,
   describeFanoutOutcomes,
@@ -35,15 +45,15 @@ import type { ArcaneManifest } from "../types.js";
 /**
  * Runs the `spell uninstall` command.
  *
- * Deletes every file tracked in .arcane.json then removes .arcane.json itself.
- * In .github/agents it deletes only Arcane's unchanged agent files and names
- * the rest. Prompts for confirmation unless --yes is passed.
+ * Deletes what Arcane wrote and is still unchanged, then .arcane.json, and names
+ * everything it keeps (see removal-plan.ts and planAgentRemoval). Prompts for
+ * confirmation unless --yes is passed.
  *
  * @param options.yes  Skip confirmation prompt
- * @param options.dryRun  Preview what would be removed without deleting files
+ * @param options.dryRun  Preview what would be removed and kept without deleting
  * @param options.user  Uninstall the per-user tier at ~/.arcane instead (CS-04)
  * @param targetDir  Directory containing the Arcane installation
- * @param assetsDir  Packaged assets, for a role the project has no definition of
+ * @param assetsDir  Packaged assets, to recognise an unchanged file that has no record
  */
 export async function runUninstall(
   options: { yes?: boolean; dryRun?: boolean; user?: boolean },
@@ -74,7 +84,7 @@ export async function runUninstall(
     return;
   }
   if (resolvedScope.scope === "user") {
-    await uninstallUserTier(options, targetDir, manifest);
+    await uninstallUserTier(options, targetDir, manifest, assetsDir);
     return;
   }
 
@@ -136,28 +146,42 @@ export async function runUninstall(
     if (await fileExists(join(targetDir, REPO_AGENTS_DIR))) agentsLink = err;
   }
 
-  // Count total tracked files
-  const allFiles = manifest.components.flatMap((c) => c.files).filter((f) => !isRepoAgentFile(f));
-  const totalFiles = allFiles.length + agents.remove.length;
+  // Everything is planned before anything is deleted, so a dry run lists
+  // exactly what the real run does.
+  const listedFiles = new Set(manifest.components.flatMap((c) => c.files));
+  const listed = await planListedRemoval(
+    targetDir,
+    manifest.components.map((c) => ({ ...c, files: c.files.filter((f) => !isRepoAgentFile(f)) })),
+    "repo",
+    { assetsDir },
+  );
+  const setup = await planAgentSetupRemoval(targetDir, "repo", listedFiles, { assetsDir });
+  const hookEdited = await isSecretsHookEdited(targetDir);
+  const agentOutputs = [...agents.remove, ...setup.remove];
+  const totalFiles = listed.remove.length + agentOutputs.length;
+  const kept = [
+    ...describeKept(listed.keep),
+    ...agents.keep.map(({ path, reason }) => `${path} (${KEPT_AGENT_FILE_REASONS[reason]})`),
+    ...describeKept(setup.keep),
+    ...(hookEdited ? [`${SECRETS_HOOK} (edited since Arcane wrote it, so it stays installed)`] : []),
+  ];
+  const refused = [
+    ...listed.refused,
+    ...setup.refused,
+    ...(agentsLink ? [{ path: REPO_AGENTS_DIR, error: agentsLink }] : []),
+  ];
 
-  // Dry-run: print what would be removed without deleting
+  // Dry-run: print what would be removed and kept without deleting
   if (options.dryRun) {
-    for (const file of allFiles) {
-      console.log(`[dry-run] Would remove: ${file}`);
-    }
+    for (const file of listed.remove) console.log(`[dry-run] Would remove: ${file}`);
     console.log(`[dry-run] Would remove: .arcane.json`);
-    for (const file of agents.remove) console.log(`[dry-run] Would remove: ${file}`);
-    for (const { path, reason } of agents.keep) {
-      console.log(`[dry-run] Would keep: ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
+    for (const file of agentOutputs) console.log(`[dry-run] Would remove: ${file}`);
+    for (const line of kept) console.log(`[dry-run] Would keep: ${line}`);
+    for (const { path, error } of refused) {
+      console.log(`[dry-run] Would skip ${path}: ${skipReason(error, targetDir)}`);
     }
-    if (agentsLink) {
-      console.log(`[dry-run] Would skip ${REPO_AGENTS_DIR}: ${skipReason(agentsLink, targetDir)}`);
-    }
-    console.log(`[dry-run] Would remove: .arcane/agents/ (directory)`);
-    console.log(`[dry-run] Would remove: .arcane/generated/ (directory)`);
-    console.log(`[dry-run] Would remove: .arcane/agents.yaml`);
     console.log(`[dry-run] Would strip arcane sections from: CLAUDE.md, AGENTS.md, copilot-instructions.md`);
-    console.log(`\n[dry-run] ${totalFiles} file(s) + manifest + agent outputs would be removed.`);
+    console.log(`\n[dry-run] ${totalFiles} file(s) + manifest would be removed, ${kept.length} kept.`);
     if (policy === "blocked" || controlsInForce) {
       console.log(
         `[dry-run] BUT the real run would refuse: Arcane's push block is in force. Run \`spell unblock-push\` first.`,
@@ -169,7 +193,7 @@ export async function runUninstall(
   // Confirmation prompt (skipped with --yes)
   if (!options.yes) {
     const confirmed = await confirm({
-      message: `This will remove ${totalFiles} files and .arcane.json. Continue?`,
+      message: `This will remove ${totalFiles} files and .arcane.json${keepClause(kept.length)}. Continue?`,
       default: false,
     });
 
@@ -179,60 +203,36 @@ export async function runUninstall(
     }
   }
 
-  // Delete each file tracked in the manifest -- through the same traversal
-  // guard every write path has: a manifest entry that resolves outside the
-  // repository is named and skipped, never deleted.
+  // Delete what was planned -- through the same traversal guard every write
+  // path has: a manifest entry that resolves outside the repository is named
+  // and skipped, never deleted.
   let removed = 0;
   let leftBehindLinks = 0;
   const skip = (path: string, err: unknown): void => {
     if (err instanceof LinkedDirectoryError) leftBehindLinks++;
     console.log(`  ! Skipped ${path}: ${skipReason(err, targetDir)}`);
   };
-  for (const file of allFiles) {
-    try {
-      await removeWithin(targetDir, file);
-      removed++;
-    } catch (err) {
-      skip(file, err);
+  const remove = async (files: string[]): Promise<void> => {
+    for (const file of files) {
+      try {
+        await removeWithin(targetDir, file);
+        removed++;
+      } catch (err) {
+        skip(file, err);
+      }
     }
-  }
+  };
+  for (const { path, error } of refused) skip(path, error);
+  await remove(listed.remove);
 
   // Delete .arcane.json
   await rm(join(targetDir, ".arcane.json"), { force: true });
 
-  // ── Clean up agent sync outputs (not tracked in manifest) ──────────────
-  // Arcane's agent files, one by one, and then their directory if that
-  // emptied it.
-  for (const file of agents.remove) {
-    try {
-      await removeWithin(targetDir, file);
-      removed++;
-    } catch (err) {
-      skip(file, err);
-    }
-  }
-  if (agentsLink) skip(REPO_AGENTS_DIR, agentsLink);
-  else await removeDirectoryIfEmpty(join(targetDir, REPO_AGENTS_DIR));
-
-  // Directories created by agent init/sync, and the roster file. The
-  // directories go recursively, so each is checked first: under a linked
-  // .arcane or .github, `rm -r` empties the directory the link points at
-  // (TODO.md, decided 2026-10-22). Skipped and named only when something is
-  // there to delete.
-  const agentOutputs = [
-    ".arcane/agents",
-    ".arcane/generated",
-    ".arcane/agents.yaml",
-  ];
-  for (const output of agentOutputs) {
-    try {
-      validateRealTargetPath(targetDir, output);
-    } catch (err) {
-      if (await fileExists(join(targetDir, output))) skip(output, err);
-      continue;
-    }
-    await rm(join(targetDir, output), { recursive: true, force: true });
-  }
+  // ── Clean up agent setup and sync outputs (not listed under components) ──
+  // One by one, and then their directories if that emptied them.
+  await remove(agentOutputs);
+  if (!agentsLink) await removeDirectoryIfEmpty(join(targetDir, REPO_AGENTS_DIR));
+  for (const directory of setup.directories) await removeDirectoryIfEmpty(join(targetDir, directory));
 
   // Strip arcane marker sections from merged files (keeps user content intact)
   const markerFiles = [
@@ -258,21 +258,23 @@ export async function runUninstall(
   // leftover local convenience hook, not a reason to report uninstall itself
   // as failed.
   try {
-    await removeSecretsPrecommitHook(targetDir);
+    if (!hookEdited) await removeSecretsPrecommitHook(targetDir);
   } catch {
     // Non-fatal.
   }
 
   console.log(`\n✓ Uninstalled — ${removed} files removed.`);
-  if (agents.keep.length > 0) {
-    console.log(`  ! Kept ${agents.keep.length} item(s) in ${REPO_AGENTS_DIR}:`);
-    for (const { path, reason } of agents.keep) {
-      console.log(`      ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
-    }
-    if (manifest.agentFiles === undefined && Object.keys(agentRecord).every((f) => !isRepoAgentFile(f))) {
+  if (kept.length > 0) {
+    console.log(`  ! Kept ${kept.length} item(s), yours to delete if you do not want them:`);
+    for (const line of kept) console.log(`      ${line}`);
+    if (
+      agents.keep.length > 0 &&
+      manifest.agentFiles === undefined &&
+      Object.keys(agentRecord).every((f) => !isRepoAgentFile(f))
+    ) {
       console.log(
         "    This install had no record of the agent files Arcane wrote, so only files identical\n" +
-          "    to what it would write now were removed. Delete any others you do not want.",
+          "    to what it would write now were removed.",
       );
     }
   }
@@ -297,27 +299,66 @@ function skipReason(err: unknown, targetDir: string): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const SECRETS_HOOK = `${ARCANE_HOOKS_DIR}/${SECRETS_PRECOMMIT_HOOK_NAME}`;
+
+/** Whether the secrets hook file is there and is not what Arcane writes. */
+async function isSecretsHookEdited(targetDir: string): Promise<boolean> {
+  try {
+    const hook = await readFile(await hookFilePath(targetDir, SECRETS_PRECOMMIT_HOOK_NAME));
+    return hashContent(hook) !== hashContent(SECRETS_PRECOMMIT_HOOK_BODY);
+  } catch (err) {
+    // No hook is nothing to keep; one that cannot be read is not provably Arcane's.
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
+function describeKept(files: KeptFile[]): string[] {
+  return files.map(({ path, reason }) => `${path} (${KEPT_FILE_REASONS[reason]})`);
+}
+
+function keepClause(count: number): string {
+  return count > 0 ? ` and keep ${count} (--dry-run lists them)` : "";
+}
+
 // ─── spell uninstall --user ───────────────────────────────────────────────────
 
 /**
  * Removes the user tier: every client file the store manifest recorded (only
  * where its content still matches what Arcane wrote -- an edited one is kept
- * and named, exactly as `update --user` treats it), then the store's spells
- * and manifest, then the store directories if they are empty. `~/.arcane`
- * itself is removed only when nothing else lives there (the version cache
- * and the org-token file share it).
+ * and named, exactly as `update --user` treats it), then the store's spells,
+ * definitions and manifest under the same rule, then the store directories if
+ * they are empty. `~/.arcane` itself is removed only when nothing else lives
+ * there (the version cache and the org-token file share it).
  */
 async function uninstallUserTier(
   options: { yes?: boolean; dryRun?: boolean },
   storeRoot: string,
   manifest: ArcaneManifest,
+  assetsDir: string | undefined,
 ): Promise<void> {
   const homeDir = dirname(storeRoot);
-  const storeFiles = manifest.components.flatMap((c) => c.files);
   const recordedCount = Object.keys(manifest.fanout ?? {}).length;
+  // The store follows its directory links: only the operator can make one in
+  // a home directory (TODO.md, decided 2026-10-22).
+  const planning = { assetsDir, followDirectoryLinks: true };
+  const spells = await planListedRemoval(storeRoot, manifest.components, "user", planning);
+  const setup = await planAgentSetupRemoval(
+    storeRoot,
+    "user",
+    new Set(manifest.components.flatMap((c) => c.files)),
+    planning,
+  );
+  const kept = [...spells.keep, ...setup.keep];
+  const refused = [...spells.refused, ...setup.refused];
 
   if (options.dryRun) {
-    for (const file of storeFiles) console.log(`[dry-run] Would remove: ${storeRoot}/${file}`);
+    for (const file of [...spells.remove, ...setup.remove]) {
+      console.log(`[dry-run] Would remove: ${storeRoot}/${file}`);
+    }
+    for (const line of describeKept(kept)) console.log(`[dry-run] Would keep: ${storeRoot}/${line}`);
+    for (const { path, error } of refused) {
+      console.log(`[dry-run] Would skip ${storeRoot}/${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const preview = await syncUserTierFanout({
       homeDir,
       storeRoot,
@@ -328,14 +369,14 @@ async function uninstallUserTier(
     for (const line of describeFanoutOutcomes(preview.outcomes, true)) console.log(line);
     console.log(`[dry-run] Would remove: ${storeRoot}/.arcane.json`);
     console.log(
-      `\n[dry-run] ${storeFiles.length} spell(s), up to ${recordedCount} client file(s) + manifest would be removed from the user tier.`,
+      `\n[dry-run] ${spells.remove.length} spell(s), up to ${recordedCount} client file(s) + manifest would be removed from the user tier.`,
     );
     return;
   }
 
   if (!options.yes) {
     const confirmed = await confirm({
-      message: `This will remove ${storeFiles.length} spells, ${recordedCount} client files and .arcane.json from the user tier at ${storeRoot}. Continue?`,
+      message: `This will remove ${spells.remove.length} spells, ${recordedCount} client files and .arcane.json from the user tier at ${storeRoot}${keepClause(kept.length)}. Continue?`,
       default: false,
     });
     if (!confirmed) {
@@ -352,32 +393,42 @@ async function uninstallUserTier(
     previous: manifest.fanout,
   });
 
-  let removed = 0;
-  for (const file of storeFiles) {
-    try {
-      // The store follows its directory links: only the operator can make
-      // one in a home directory (TODO.md, decided 2026-10-22).
-      await removeWithin(storeRoot, file, { followDirectoryLinks: true });
-      removed++;
-    } catch (err) {
-      console.log(`  ! Skipped ${file}: ${err instanceof Error ? err.message : String(err)}`);
+  const skip = (path: string, err: unknown): void => {
+    console.log(`  ! Skipped ${path}: ${err instanceof Error ? err.message : String(err)}`);
+  };
+  for (const { path, error } of refused) skip(path, error);
+  const remove = async (files: string[]): Promise<number> => {
+    let count = 0;
+    for (const file of files) {
+      try {
+        await removeWithin(storeRoot, file, { followDirectoryLinks: true });
+        count++;
+      } catch (err) {
+        skip(file, err);
+      }
     }
-  }
+    return count;
+  };
+  const removed = await remove(spells.remove);
   await rm(join(storeRoot, ".arcane.json"), { force: true });
-  // The agent roster and its definition files, mirroring the repository
-  // tier's own cleanup: they are written by `spell agents init --user` and
-  // tracked by no component, so nothing else would ever remove them.
-  await rm(join(storeRoot, "agents"), { recursive: true, force: true });
-  await rm(join(storeRoot, "agents.yaml"), { force: true });
-  await removeDirectoryIfEmpty(join(storeRoot, USER_TIER_SPELLS_DIR));
+  // What `spell agents init --user` wrote: listed by no component, so nothing
+  // else would ever remove it.
+  await remove(setup.remove);
+  for (const directory of [...setup.directories, USER_TIER_SPELLS_DIR]) {
+    await removeDirectoryIfEmpty(join(storeRoot, directory));
+  }
   await removeDirectoryIfEmpty(storeRoot);
 
   for (const line of describeFanoutOutcomes(fanout.outcomes)) console.log(`  ${line}`);
   const pruned = fanout.outcomes.filter((o) => o.status === "pruned").length;
-  const kept = fanout.outcomes.filter((o) => o.status === "kept-edited").length;
+  const keptClientFiles = fanout.outcomes.filter((o) => o.status === "kept-edited").length;
   console.log(
     `\n✓ Uninstalled the user tier — ${removed} spells and ${pruned} client files removed${
-      kept > 0 ? `; ${kept} edited client file(s) kept` : ""
+      keptClientFiles > 0 ? `; ${keptClientFiles} edited client file(s) kept` : ""
     }.`,
   );
+  if (kept.length > 0) {
+    console.log(`  ! Kept ${kept.length} item(s) in ${storeRoot}, yours to delete if you do not want them:`);
+    for (const line of describeKept(kept)) console.log(`      ${line}`);
+  }
 }

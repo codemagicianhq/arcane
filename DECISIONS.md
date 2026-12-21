@@ -1967,6 +1967,17 @@ in a CI/CD standards file, not a naming-conventions file.
   presenting a false subsumption would have left `operator identity`/`provider coordinates`/`repository
   lists` looking resolved when nothing in this ADR touches them.
 
+**Amendment (2026-12-21, uninstall), for the operator to accept with the change that carries it:**
+decision 1's rule, never silently discard an edit, binds `spell uninstall` too. A listed file is
+deleted only while it matches its recorded hash. With no record, one of Arcane's own files goes only
+when identical to the packaged one, and a `skipExisting` file never does: an older `update` or
+`--force` could list a file the project wrote. `spell update` now carries a preserved file's hash
+forward. The definitions and roster that `spell agents` writes have no record, so a definition goes
+only when identical to the packaged one and the roster always stays; `.github/agents` follows
+ARC-047's amendment of the same date. Not chosen: git as the witness, as `update --prune` uses it,
+because an edit made before the first commit passes it; and new hash records for the roster and
+definitions, which would let an untouched roster go, left to a later change.
+
 ---
 
 ## ARC-039 — Build-Time Spell Compiler: Generated Client Stubs and Shared Prose Fragments
