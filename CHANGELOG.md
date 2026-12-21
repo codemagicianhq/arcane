@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-21
+
+### Added
+
+- Use `--github-cli` with `spell security refresh-feed prepare` or `spell security prepare-export` to reuse your active github.com login. Export approval remains separate.
+- Weekly checks support individual review of JPEG, GIF and ICO assets alongside PNG. Editing or renaming an image reopens review.
+
+### Fixed
+
+- Dependency checks now recognize npm aliases on optional peers. An absent optional peer no longer blocks the audit. Installed aliases must match the target and version, and advisory checks use the target package.
+
 ## [1.32.8] - 2026-12-21
 
 ### Fixed
