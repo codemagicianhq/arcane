@@ -158,7 +158,44 @@ describe("spell init — a destination already exists", () => {
     VERY_HEAVY_TEST_TIMEOUT,
   );
 
+  it("names the first clashes and counts the rest", async () => {
+    const commands = await fs.readdir(join(ASSETS_DIR, ".claude/commands"));
+    for (const file of commands) await put(`.claude/commands/${file}`);
+
+    await init({ profile: "full" });
+
+    const named = printed(error).match(/already exists/g)!.length;
+    expect(named).toBeLessThan(commands.length);
+    expect(printed(error)).toContain(`and ${commands.length - named} more`);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("refuses a file that appears while the questions are being answered", async () => {
+    vi.mocked(confirm).mockImplementation((async ({ message }: { message: string }) => !message.includes("hub")) as never);
+    vi.mocked(select).mockImplementation((async ({ message }: { message: string }) => {
+      if (message.includes("installation profile")) return "full";
+      await put(COMMAND);
+      return "open";
+    }) as never);
+
+    await init({});
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(printed(error)).toContain(`"${COMMAND}" already exists`);
+    expect(await read(COMMAND)).toBe(MINE);
+    await expect(manifest()).rejects.toThrow();
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
   // File symlinks need a privilege Windows test machines do not have.
+  it.skipIf(process.platform === "win32")("refuses a dangling link where a directory goes", async () => {
+    await fs.symlink("gone", join(dir, ".claude"));
+
+    await init({ profile: "full", force: true });
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(printed(error)).toContain('".claude" is a file');
+    expect(await fs.readdir(dir)).toEqual([".claude"]);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
   it.skipIf(process.platform === "win32").each(["missing.md", "../../shared.md"])(
     "refuses a link where a file goes, and --force replaces it (target: %s)",
     async (target) => {
@@ -262,6 +299,27 @@ describe("spell init — a write fails", () => {
   }, VERY_HEAVY_TEST_TIMEOUT);
 });
 
+describe("spell init — agent setup is cancelled", () => {
+  it.each(["team", "profile"])("finishes the install without it (at the %s question)", async (question) => {
+    const cancel = () => {
+      throw Object.assign(new Error("User force closed the prompt"), { name: "ExitPromptError" });
+    };
+    vi.mocked(confirm).mockImplementation((async ({ message }: { message: string }) =>
+      question === "team" && message.includes("agent team") ? cancel() : !message.includes("hub")) as never);
+    vi.mocked(select).mockImplementation((async ({ message }: { message: string }) => {
+      if (message.includes("installation profile")) return "full";
+      return message.includes("agent profile") ? cancel() : "open";
+    }) as never);
+
+    await init({});
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(await recorded()).toContain(COMMAND);
+    expect(printed(log)).toContain("spell agents init");
+    expect(printed(log)).toContain("Commit the new files: git add");
+  }, VERY_HEAVY_TEST_TIMEOUT);
+});
+
 describe("spell init --force — the project's own files", () => {
   async function seed(): Promise<void> {
     for (const file of OWN_FILES) await put(file);
@@ -296,6 +354,21 @@ describe("spell init --force — the project's own files", () => {
     }
     expect(printed(log)).toContain(`Would overwrite: ${GOVERNANCE}`);
   }, VERY_HEAVY_TEST_TIMEOUT);
+
+  // Root reads any file, and Windows has no mode to set this way.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "keeps a project document it cannot read",
+    async () => {
+      await put("README.md");
+      await fs.chmod(join(dir, "README.md"), 0o000);
+
+      await init({ profile: "lite" });
+
+      expect(exit).not.toHaveBeenCalled();
+      expect(await recorded()).not.toContain("README.md");
+    },
+    VERY_HEAVY_TEST_TIMEOUT,
+  );
 
   // File symlinks need a privilege Windows test machines do not have.
   it.skipIf(process.platform === "win32")(

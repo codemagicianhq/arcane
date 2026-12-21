@@ -39,14 +39,14 @@ function printDryRun(name: string, plan: InstallPlan, options: SpellAddOptions, 
   for (const f of plan.files) {
     if (f.state === "linked") {
       console.log(`  [dry-run] Would refuse: ${f.file} (${describeLink(f, targetDir)})`);
+    } else if (plan.kept.includes(f)) {
+      console.log(`  [dry-run] Would keep: ${f.file} (exists, yours)`);
     } else if (f.state === "missing") {
       console.log(`  [dry-run] Would copy: ${f.file}`);
-    } else if (f.state === "directory" && !(plan.component.skipExisting && !options.force)) {
+    } else if (f.state === "directory") {
       console.log(`  [dry-run] Would refuse: ${f.file} (exists, is a directory) — remove it first`);
     } else if (options.force) {
       console.log(`  [dry-run] Would overwrite: ${f.file} (exists, ${describeExisting(f)})`);
-    } else if (plan.component.skipExisting) {
-      console.log(`  [dry-run] Would keep: ${f.file} (exists, yours, ${describeExisting(f)})`);
     } else if (f.state === "identical") {
       console.log(`  [dry-run] Would adopt: ${f.file} (exists, identical to the packaged file)`);
     } else {
@@ -129,7 +129,9 @@ async function addOne(
   }
 
   const { files, fileHashes } = await executeInstallPlan(plan, targetDir);
-  for (const f of plan.kept) console.log(`  Kept existing (yours): ${f.file}`);
+  for (const f of plan.kept) {
+    console.log(`  Kept existing (yours): ${f.file}${options.force ? " (--force never replaces it)" : ""}`);
+  }
 
   const newComponent: InstalledComponent = {
     name,

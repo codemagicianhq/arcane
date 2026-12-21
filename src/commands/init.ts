@@ -329,15 +329,25 @@ export async function runInit(
         );
         printInfo("Running spell init will add new files to your working tree.");
         console.log();
-        const continueAnyway = await confirm({
-          message: "Continue anyway?",
-          default: true,
-        });
-        if (!continueAnyway) {
-          console.log("\nCancelled. Commit or stash your changes first.");
+        if (process.stdin.isTTY) {
+          const continueAnyway = await confirm({
+            message: "Continue anyway?",
+            default: true,
+          });
+          if (!continueAnyway) {
+            console.log("\nCancelled. Commit or stash your changes first.");
+            return;
+          }
+          console.log();
+        } else if (options.force) {
+          // Nobody to ask, and --force could replace work that git has no copy of.
+          console.error(
+            "  ✗ Init refused: nothing was installed. --force could replace uncommitted changes. " +
+              "Commit or stash them, then run `spell init` again.",
+          );
+          process.exit(1);
           return;
         }
-        console.log();
       }
 
       const rebaseResult = await ensureLocalPullRebase(targetDir);
@@ -630,9 +640,9 @@ export async function runInit(
   }
 
   // ── Step 6: Copy files and write the manifest ──────────────────────────
-  // After every question, so a cancelled prompt has written nothing, and
+  // After the setup questions, so cancelling one has written nothing, and
   // planned again because answering took time. Both writes stand or fall
-  // together.
+  // together. (Agent setup, step 7, adds to a finished install.)
   const installedComponents: InstalledComponent[] = [];
   const kept: string[] = [];
   const leftovers: string[] = [];
@@ -803,14 +813,20 @@ export async function runInit(
   let agentsConfigured = false;
   if (hasAgents && !options.profile) {
     console.log();
-    const setupAgents = await confirm({
-      message: "🤖 Set up your agent team? (names, roles, AI tool configs)",
-      default: true,
-    });
+    try {
+      const setupAgents = await confirm({
+        message: "🤖 Set up your agent team? (names, roles, AI tool configs)",
+        default: true,
+      });
 
-    if (setupAgents) {
-      agentFiles = await runAgentsInit({}, targetDir, assetsDir);
-      agentsConfigured = true;
+      if (setupAgents) {
+        agentFiles = await runAgentsInit({}, targetDir, assetsDir);
+        agentsConfigured = true;
+      }
+    } catch (err) {
+      // Everything else is installed: Ctrl-C here skips the agents, not the next steps.
+      if (!(err instanceof Error && err.name === "ExitPromptError")) throw err;
+      printInfo("Skipped agent setup. The rest of the install is complete.");
     }
   }
 
@@ -855,10 +871,10 @@ export async function runInit(
     if (await fileExists(join(targetDir, ARCANE_HOOKS_DIR, hook))) written.push(`${ARCANE_HOOKS_DIR}/${hook}`);
   }
   try {
-    const { args, ignored } = await stageHint(targetDir, written, !repoNotFound);
-    if (ignored.length > 0) {
-      const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
-      printWarning(`Left out of the command below (Git-ignored): ${ignored.slice(0, 3).join(", ")}${more}.`);
+    const { args, ignored, nested } = await stageHint(targetDir, written, !repoNotFound);
+    for (const [files, why] of [[ignored, "Git-ignored"], [nested, "inside another Git repository, commit them there"]] as const) {
+      const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+      if (files.length > 0) printWarning(`Left out of the command below (${why}): ${files.slice(0, 3).join(", ")}${more}.`);
     }
     if (args.length > 0) printNextStep(step++, `Commit the new files: git add ${args.join(" ")}`);
   } catch {

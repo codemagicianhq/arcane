@@ -154,19 +154,30 @@ describe("spell add — plan, refusal, skipExisting, multiple names", () => {
       expect(installed!.files).toContain(".gitattributes");
     });
 
-    it("overwrites a kept file under --force and records it", async () => {
-      await fs.writeFile(join(tmpDir, ".gitattributes"), MINE);
-      await runAdd(["line-ending-baseline"], { force: true }, tmpDir, ASSETS_DIR, VERSION);
+    // Recording it would be as bad as replacing it: uninstall deletes every
+    // file the manifest lists (ARC-019, amended 2026-12-21).
+    it("keeps the operator's files under --force too, says so, and does not record them", async () => {
+      await fs.writeFile(join(tmpDir, "README.md"), MINE);
+      await fs.mkdir(join(tmpDir, ".arcane/governance"), { recursive: true });
+      await fs.writeFile(join(tmpDir, TESTING), MINE);
+      const log = vi.spyOn(console, "log");
 
-      expect(await fs.readFile(join(tmpDir, ".gitattributes"), "utf8")).not.toBe(MINE);
-      const installed = (await readManifest(tmpDir)).components.find((c) => c.name === "line-ending-baseline");
-      expect(installed!.files).toContain(".gitattributes");
+      // The rerun `add` itself suggests after a clash, with a user-owned component beside it.
+      await runAdd(["testing-standards", "session-continuity"], { force: true }, tmpDir, ASSETS_DIR, VERSION);
+
+      expect(await fs.readFile(join(tmpDir, TESTING), "utf8")).not.toBe(MINE);
+      expect(await fs.readFile(join(tmpDir, "README.md"), "utf8")).toBe(MINE);
+      expect(lines(log)).toContainEqual(expect.stringMatching(/Kept .*README\.md.*--force/));
+      const installed = (await readManifest(tmpDir)).components.find((c) => c.name === "session-continuity");
+      expect(installed!.files).not.toContain("README.md");
+      expect(installed!.fileHashes).not.toHaveProperty("README.md");
+      expect(installed!.files).toContain("TODO.md");
     });
 
-    it("dry-run says Would keep, not Would copy, for a present skipExisting file", async () => {
+    it.each([false, true])("dry-run says Would keep for a present skipExisting file (force: %s)", async (force) => {
       await fs.writeFile(join(tmpDir, ".gitattributes"), MINE);
       const log = vi.spyOn(console, "log");
-      await runAdd(["line-ending-baseline"], { dryRun: true }, tmpDir, ASSETS_DIR, VERSION);
+      await runAdd(["line-ending-baseline"], { dryRun: true, force }, tmpDir, ASSETS_DIR, VERSION);
       const line = lines(log).find((l) => l.includes(".gitattributes"));
       expect(line).toContain("Would keep");
       expect(await fs.readFile(join(tmpDir, ".gitattributes"), "utf8")).toBe(MINE);
