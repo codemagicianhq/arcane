@@ -414,7 +414,23 @@ The `git add` line it prints at the end names what that run wrote or updated, wi
 
 `spell uninstall` deletes an agent file only when it still matches that record, or is identical to what Arcane would write now. It names everything else in `.github/agents`, keeps it, and removes the directory only if that leaves it empty; `--dry-run` lists both. On an install with no record, a file rendered from an earlier definition or version is therefore kept: delete it yourself.
 
-This covers `.github/agents` only. The OpenClaw workspace files are still rewritten on every run (`spell agents sync --no-openclaw` skips them), and `spell uninstall` still removes `.arcane/agents/` and `.arcane/agents.yaml`, your changes to them included.
+The OpenClaw workspace files are not covered: they are still rewritten on every run (`spell agents sync --no-openclaw` skips them).
+
+### What `spell uninstall` removes
+
+`spell uninstall` deletes what Arcane wrote and you have not changed, then `.arcane.json`. It names everything it keeps, and `--dry-run` lists both without deleting anything.
+
+| File | Deleted when |
+| --- | --- |
+| A file `.arcane.json` lists | it still matches the hash recorded for it |
+| `README.md`, `project.md`, `TODO.md`, `DECISIONS.md`, `ai-context/system-prompt-context.md`, `journal/.gitkeep`, `.gitignore`, `.gitattributes` | the same, and never without a recorded hash |
+| `.github/agents/*.agent.md` | it matches its record, or is what the roster renders now |
+| `.arcane/agents/*.yaml` | it is identical to the packaged definition |
+| `.arcane/agents.yaml` | never: it holds your agent names and roles |
+| `.arcane/generated/openclaw-roster.json` | always: every `spell agents sync` rewrites it |
+| `.arcane/hooks/pre-commit` | it is the hook Arcane wrote |
+
+A link is kept. On an install made before Arcane recorded hashes, one of Arcane's own listed files is deleted only when it is identical to the packaged one, so files from an earlier version stay behind. The Arcane section is still removed from `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md`, edits inside its markers included. To reinstall over a standard you edited, move it aside first, or pass `spell init --force`, which replaces it.
 
 ### What `spell update` installs
 
@@ -470,7 +486,7 @@ Working across many Arcane repositories at once? Install the spells a single tim
 spell init --user       # ~/.arcane/spells/<id>.md, plus one Codex/Copilot skill and one Claude Code command per spell in your home directory
 spell status --user     # what the tier holds, and whether any client file is missing or customized
 spell update --user     # after upgrading the CLI
-spell uninstall --user  # removes only what it wrote; an edited client file is kept and named
+spell uninstall --user  # removes what it wrote and you have not changed; names what it keeps
 ```
 
 Codex, VS Code Copilot and Claude Code each discover the user tier from their own home-directory locations (`~/.agents/skills` and `~/.claude/commands`), so no VS Code setting is needed. Governance stays per repository — only spell delivery moves up a level.

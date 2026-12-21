@@ -259,17 +259,17 @@ describe("the store round-trips through loadRoster", () => {
   });
 });
 
-describe("uninstall --user leaves nothing of the agent tier behind", () => {
-  it("removes the roster and the definition files it wrote", async () => {
+describe("uninstall --user and the agent tier", () => {
+  it("removes an unchanged definition and keeps the roster", async () => {
     const storeRoot = await emptyStore();
     const agentsDir = join(agentsBaseDir(storeRoot, "user"), "agents");
     await fs.mkdir(agentsDir, { recursive: true });
     await fs.writeFile(join(storeRoot, "agents.yaml"), "schema_version: 2\n", "utf8");
-    await fs.writeFile(join(agentsDir, "qa-lead.yaml"), "id: qa-lead\n", "utf8");
+    await fs.copyFile(join(ASSETS_DIR, "agents", "qa-lead.yaml"), join(agentsDir, "qa-lead.yaml"));
 
-    await runUninstall({ yes: true, user: true }, storeRoot);
+    await runUninstall({ yes: true, user: true }, storeRoot, ASSETS_DIR);
 
-    await expect(fs.access(join(storeRoot, "agents.yaml"))).rejects.toThrow();
+    await expect(fs.readFile(join(storeRoot, "agents.yaml"), "utf8")).resolves.toBe("schema_version: 2\n");
     await expect(fs.access(agentsDir)).rejects.toThrow();
   });
 });

@@ -1075,7 +1075,10 @@ export async function runUpdate(
 
       if (preserveExisting) {
         // skipExisting keeps its pre-ARC-038 whole-file behavior unchanged --
-        // no hash tracking, no merge machinery (ARC-038 decision 1).
+        // never rewritten, no merge machinery (ARC-038 decision 1). The hash of
+        // what Arcane wrote is carried forward: without it `spell uninstall`
+        // cannot tell an untouched project document from a filled-in one.
+        if (recordedHash !== undefined) fileHashes[file] = recordedHash;
         console.log(`  ${options.dryRun ? "[dry-run] Would preserve" : "Preserved"}: ${file}`);
       } else if (editedByOperator && isClientShimPath(file)) {
         // ARC-045 decision 2 / CS-03: a generated client shim (Copilot

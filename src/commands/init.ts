@@ -6,6 +6,7 @@ import {
   copyFile,
   describeLinkedEscapes,
   fileExists,
+  hashFile,
   findLinkedEscapes,
   listDirectoryFiles,
 } from "../modules/copier.js";
@@ -929,6 +930,41 @@ async function runInitUser(
   );
   console.log();
 
+  // Every destination is looked at before any is written: `uninstall --user`
+  // leaves an edited spell behind, and this must refuse it rather than stop
+  // half-way with no manifest. An identical file is adopted.
+  const adopted = new Set<string>();
+  const clashes: string[] = [];
+  if (!options.force) {
+    for (const component of components) {
+      for (const file of component.files) {
+        const destination = join(storeRoot, file);
+        if (!(await fileExists(destination))) continue;
+        const source = join(assetsDir, component.sourceOverrides?.[file] ?? file);
+        const same = await hashFile(destination).then(
+          async (hash) => hash === (await hashFile(source)),
+          () => false, // a directory, say
+        );
+        if (same) adopted.add(file);
+        else clashes.push(file);
+      }
+    }
+  }
+  if (clashes.length > 0) {
+    const remedy =
+      "Move or rename what is named above, then run `spell init --user` again. " +
+      "Or pass --force to replace it with Arcane's copy.";
+    if (options.dryRun) {
+      for (const file of clashes) printDryRun(`Would refuse: ${storeRoot}/${file} (differs from Arcane's copy)`);
+      printDryRun(`Would refuse the install, writing nothing. ${remedy}`);
+      return;
+    }
+    for (const file of clashes) console.error(`  ✗ "${storeRoot}/${file}" already exists and differs from Arcane's copy.`);
+    console.error(`  ✗ Init refused: nothing was installed. ${remedy}`);
+    process.exit(1);
+    return;
+  }
+
   if (options.dryRun) {
     for (const component of components) {
       for (const file of component.files) printDryRun(`Would copy: ${file}`);
@@ -962,7 +998,10 @@ async function runInitUser(
       const srcPath = join(assetsDir, component.sourceOverrides?.[file] ?? file);
       // The store follows its directory links: only the operator can make
       // one in a home directory (TODO.md, decided 2026-10-22).
-      fileHashes[file] = await copyFile(srcPath, storeRoot, file, { force: options.force, followDirectoryLinks: true });
+      fileHashes[file] = await copyFile(srcPath, storeRoot, file, {
+        force: options.force || adopted.has(file),
+        followDirectoryLinks: true,
+      });
       installedFiles.push(file);
       fileCount++;
     }
