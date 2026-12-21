@@ -453,7 +453,7 @@ describe("runInit — end-to-end git-state wiring (real git)", () => {
 
   /** Runs a scripted full init and returns the `git add` arguments it printed. */
   async function scriptedHint(dir: string): Promise<string[]> {
-    // An uncommitted change makes even a scripted init ask to continue.
+    // From a terminal, an uncommitted change makes even a scripted init ask to continue.
     vi.resetModules();
     vi.doMock("@inquirer/prompts", () => ({ confirm: async () => true, select: vi.fn() }));
     const { runInit } = await import("../src/commands/init.js");
@@ -483,6 +483,47 @@ describe("runInit — end-to-end git-state wiring (real git)", () => {
     // Only what the second run took for the project's own documents is left.
     const left = fixtureGit(dir, ["ls-files", "--others", "--exclude-standard"]).split("\n");
     expect(left).not.toEqual(expect.arrayContaining([expect.stringMatching(/^\.(arcane|agents|claude|github)\//)]));
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it.each([false, true])("does not ask a script about uncommitted changes (force: %s)", async (force) => {
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    const mine = ".arcane/governance/git-conventions.md";
+    await fs.mkdir(join(dir, ".arcane/governance"), { recursive: true });
+    await fs.writeFile(join(dir, mine), "committed");
+    fixtureGit(dir, ["add", mine]);
+    fixtureGit(dir, ["-c", "user.name=Tests", "-c", "user.email=test@example.invalid", "commit", "-m", "seed"]);
+    await fs.writeFile(join(dir, force ? mine : "notes.md"), "not committed");
+    if (!force) await removeFixtureDir(join(dir, mine));
+
+    const confirm = vi.fn(async () => { throw new Error("asked"); });
+    vi.resetModules();
+    vi.doMock("@inquirer/prompts", () => ({ confirm, select: vi.fn() }));
+    const { runInit } = await import("../src/commands/init.js");
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runInit({ profile: "governance-only", force }, dir, join(process.cwd(), "src/assets"), "0.1.0");
+
+      expect(confirm).not.toHaveBeenCalled();
+      const installed = await fs.access(join(dir, ".arcane.json")).then(() => true, () => false);
+      expect(installed).toBe(!force);
+      if (force) {
+        // --force could replace work git has no copy of, so it does not guess.
+        expect(exit).toHaveBeenCalledWith(1);
+        expect(error.mock.calls.flat().join("\n")).toContain("uncommitted");
+        expect(await fs.readFile(join(dir, mine), "utf8")).toBe("not committed");
+      }
+    } finally {
+      for (const spy of [exit, error, log]) spy.mockRestore();
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      vi.doUnmock("@inquirer/prompts");
+      vi.resetModules();
+    }
   }, VERY_HEAVY_TEST_TIMEOUT);
 
   it("does not stage the deletion of a tracked file from a directory init refills", async () => {

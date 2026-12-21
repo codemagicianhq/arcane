@@ -854,6 +854,15 @@ The single-layer model does not yet let an operator override a shipped standard 
 - **Continue mixed dotted and un-dotted references with fallbacks** — rejected because graceful fallback masks missing canonical inputs and makes behavior differ by spell.
 - **Scaffold two complete governance layers** — rejected because duplicated standards create independent update paths and repeat the drift class addressed by ARC-027.
 
+**Amendment (2026-12-21), for the operator to accept with the change that carries it:** decision 2's
+"preserved when present" holds under `--force` as well, and covers every `skipExisting` component, so
+`.gitignore` and `.gitattributes` too. `spell init --force` and `spell add --force` replace Arcane's
+own files only. The rule sits in `planComponentInstall`, which both commands use, so neither can
+override it. Replacing such a file also recorded it as Arcane's, and `spell uninstall` deletes what
+the manifest lists. This reverses the `--force` part of the 1.10.0 install plan
+([D2](features/upstream-intake-wave-2026-09-28/epic-2-install-half/architecture.md)), whose stated
+reason was to match `spell init`.
+
 ---
 
 ## ARC-020 — Canonical Repository Configuration Schema
@@ -3118,6 +3127,17 @@ with whatever is in it. A file goes when it still matches its recorded hash or i
 the roster renders now; everything else is kept and named. The rendered format is not proof here, as
 it is for sync on an install with no record: sync rewrites a file, while this deletes it, and an edit
 made inside the format would be lost. The price is that such an install can keep files Arcane wrote.
+
+**Correction (2026-12-21), for the operator to accept with the change that carries it:** the first
+amendment above treated an unrecorded file "still in the rendered format" as Arcane's. That was a
+guess, and it replaced an edit made inside such a file without saying so. An unrecorded file is now
+Arcane's only when it is byte for byte (line endings aside) what the bundled definition renders, on
+a first roster or a later one. All releases through 1.32.2 render the same stock files, so older
+installs keep regenerating. The cost is a file rendered from a customized definition with no record:
+it is kept and named once that definition changes again, until the operator removes it. So is the
+ready-made `mercurio.agent.md` that releases through 0.22.3 copied in, whose last rule reads
+`[object Object]`, where no later `spell agents sync` has replaced it. This also ends the difference
+the uninstall amendment describes: the rendered format is no longer proof for sync either.
 
 **Amendment (2026-12-21), the operator's choice of three options offered:** the OpenClaw workspace
 files follow the same rule. `spell agents init|sync` write `IDENTITY.md`, `SOUL.md` and `TOOLS.md`

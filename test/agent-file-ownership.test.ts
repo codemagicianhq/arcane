@@ -220,8 +220,12 @@ describe("spell agents sync — Arcane's own files", () => {
   });
 });
 
-describe("spell agents sync — an install made before agent files were recorded", () => {
-  it("regenerates the files in Arcane's format and records them", async () => {
+describe("spell agents sync — a file with no record", () => {
+  /** An edit inside the file, which leaves its layout as Arcane renders it. */
+  const withRule = (content: string) =>
+    content.replace("## Behavioral Rules\n\n", "## Behavioral Rules\n\n- Ours, added by hand\n");
+
+  it("regenerates and records the stock file of an earlier install", async () => {
     await installed();
     await agentsInit();
     await forgetRecord();
@@ -233,7 +237,35 @@ describe("spell agents sync — an install made before agent files were recorded
     expect((await manifest()).agentFiles).toHaveProperty([MERLIN]);
   });
 
-  it("keeps a file that is not in Arcane's format, including one with a section added", async () => {
+  it("keeps an edit made inside a file, and names it", async () => {
+    await installed();
+    await agentsInit();
+    await forgetRecord();
+    const edited = withRule(await read(MERLIN));
+    expect(edited).toContain("- Ours, added by hand");
+    await put(MERLIN, edited);
+
+    await sync();
+    await changeDefinition("Regenerated rule");
+    await sync();
+
+    expect(await read(MERLIN)).toBe(edited);
+    expect(printed()).toContain(`${MERLIN} (Arcane has no record of writing it)`);
+    expect((await manifest()).agentFiles).not.toHaveProperty([MERLIN]);
+  });
+
+  it("keeps an edit made inside a file in a repository with no .arcane.json", async () => {
+    await agentsInit();
+    const edited = withRule(await read(MERLIN));
+    await put(MERLIN, edited);
+
+    await sync();
+
+    expect(await read(MERLIN)).toBe(edited);
+    expect(printed()).toContain(`${MERLIN} (Arcane has no record of writing it)`);
+  });
+
+  it("keeps a file the project wrote, and one with a section added", async () => {
     await installed();
     await agentsInit();
     await forgetRecord();
@@ -247,35 +279,67 @@ describe("spell agents sync — an install made before agent files were recorded
     expect(await read(KELLAR)).toBe(extended);
   });
 
-  it("waits to record until every role renders, so none is stranded", async () => {
+  it("records a customized persona that is up to date, then regenerates it", async () => {
+    await installed();
+    await agentsInit();
+    await changeDefinition("First rule");
+    await sync();
+    await forgetRecord();
+
+    await sync();
+    await changeDefinition("Second rule");
+    await sync();
+
+    expect(await read(MERLIN)).toContain("- Second rule");
+  });
+
+  // The price of never guessing: Arcane wrote this file, and cannot prove it.
+  it("keeps a customized persona that is out of date until it is removed", async () => {
+    await installed();
+    await agentsInit();
+    await changeDefinition("First rule");
+    await sync();
+    await forgetRecord();
+    const earlier = await read(MERLIN);
+    await changeDefinition("Second rule");
+
+    await sync();
+    expect(await read(MERLIN)).toBe(earlier);
+    expect(printed()).toContain(`${MERLIN} (Arcane has no record of writing it)`);
+
+    await fs.unlink(join(dir, MERLIN));
+    await sync();
+    expect(await read(MERLIN)).toContain("- Second rule");
+    expect((await manifest()).agentFiles).toHaveProperty([MERLIN]);
+  });
+
+  it("regenerates a role's stock file after a run that could not load the role", async () => {
     await installed();
     await agentsInit();
     await forgetRecord();
     await changeDefinition("Regenerated rule");
     const definition = await read(DEFINITION);
     await put(DEFINITION, "not: a definition");
-    const bundled = join(home, "assets-without-definitions");
 
-    await runAgentsSync({}, dir, bundled);
-    expect((await manifest()).agentFiles).toBeUndefined();
+    await runAgentsSync({}, dir, join(home, "assets-without-definitions"));
+    expect((await manifest()).agentFiles).not.toHaveProperty([MERLIN]);
 
     process.exitCode = 0;
     await put(DEFINITION, definition);
     await sync();
     expect(await read(MERLIN)).toContain("- Regenerated rule");
-    expect((await manifest()).agentFiles).toHaveProperty([MERLIN]);
   });
 
-  it("adopts nothing while .arcane.json cannot be read", async () => {
+  it("keeps an edit and the manifest while .arcane.json cannot be read", async () => {
     await installed();
     await agentsInit();
-    await changeDefinition("Regenerated rule");
-    const before = await read(MERLIN);
+    const edited = withRule(await read(MERLIN));
+    await put(MERLIN, edited);
     await put(".arcane.json", "<<<<<<< HEAD\n");
 
     await sync();
 
-    expect(await read(MERLIN)).toBe(before);
+    expect(await read(MERLIN)).toBe(edited);
     expect(await read(".arcane.json")).toBe("<<<<<<< HEAD\n");
   });
 });

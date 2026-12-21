@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getComponent } from "../src/modules/registry.js";
+import { getAllComponents, getComponent } from "../src/modules/registry.js";
 import { planComponentInstall, executeInstallPlan, type InstallPlan } from "../src/modules/component-install.js";
 import { removeFixtureDir } from "./helpers/fixture-dir.js";
 
@@ -68,28 +68,50 @@ describe("component install plan — review leftovers", () => {
       expect(component.skipExisting).toBe(true);
       await fs.mkdir(join(tmpDir, component.files[0]), { recursive: true });
 
-      const plan = await planComponentInstall(component, tmpDir, ASSETS_DIR, {});
+      for (const force of [false, true]) {
+        const plan = await planComponentInstall(component, tmpDir, ASSETS_DIR, { force });
 
-      expect(plan.kept.map((f) => f.state)).toEqual(["directory"]);
-      expect(plan.conflicts).toEqual([]);
+        expect(plan.kept.map((f) => f.file)).toEqual(component.files);
+        expect(plan.conflicts).toEqual([]);
+      }
     });
-  });
 
-  // `spell add --force` replaces a file the component marks as the operator's.
-  it.skipIf(process.platform === "win32")(
-    "keeps a dangling link at a skipExisting destination, and --force replaces it",
-    async () => {
+    // Every user-owned component, so one added later is covered too (ARC-019).
+    it.each(getAllComponents().filter((c) => c.skipExisting).map((c) => c.name))(
+      "never plans to write over a file of %s that is present, --force or not",
+      async (name) => {
+        const component = getComponent(name);
+        // One file left out, where there are several: an absent one is still created.
+        const absent = component.files.length > 1 ? [component.files[0]] : [];
+        const present = component.files.slice(absent.length);
+        for (const file of present) {
+          await fs.mkdir(join(tmpDir, file, ".."), { recursive: true });
+          await fs.writeFile(join(tmpDir, file), "mine\n");
+        }
+
+        for (const force of [false, true]) {
+          const plan = await planComponentInstall(component, tmpDir, ASSETS_DIR, { force });
+
+          expect(plan.kept.map((f) => f.file)).toEqual(present);
+          expect(plan.toCopy.map((f) => f.file)).toEqual(absent);
+          expect(plan.conflicts).toEqual([]);
+        }
+      },
+    );
+
+    // File symlinks need a privilege Windows test machines do not have.
+    it.skipIf(process.platform === "win32")("keeps a dangling link at a skipExisting destination, --force or not", async () => {
       const component = getComponent("line-ending-baseline");
       await fs.symlink("gone", join(tmpDir, component.files[0]));
 
-      const plain = await planComponentInstall(component, tmpDir, ASSETS_DIR, {});
-      expect(plain.kept.map((f) => f.file)).toEqual(component.files);
+      for (const force of [false, true]) {
+        const plan = await planComponentInstall(component, tmpDir, ASSETS_DIR, { force });
 
-      const forced = await planComponentInstall(component, tmpDir, ASSETS_DIR, { force: true });
-      await executeInstallPlan(forced, tmpDir);
-      expect((await fs.lstat(join(tmpDir, component.files[0]))).isFile()).toBe(true);
-    },
-  );
+        expect(plan.kept.map((f) => f.file)).toEqual(component.files);
+        expect(plan.toCopy).toEqual([]);
+      }
+    });
+  });
 
   describe("executeInstallPlan is atomic", () => {
     const src = join(ASSETS_DIR, TESTING);

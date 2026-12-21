@@ -1,4 +1,4 @@
-import { lstat, readFile, readlink, rmdir, stat, symlink, writeFile } from "node:fs/promises";
+import { readFile, readlink, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type CopyOptions,
@@ -7,6 +7,7 @@ import {
   fileExists,
   findLinkedEscape,
   hashFile,
+  isLink,
   listDirectoryFiles,
   removeWithin,
 } from "./copier.js";
@@ -15,9 +16,10 @@ import type { RegistryComponent } from "../types.js";
 /**
  * `linked`: a symlink or junction takes the file's directory outside the
  * repository, so the file is never written there, `--force` or not
- * (TODO.md, decided 2026-10-22).
+ * (TODO.md, decided 2026-10-22). `present`: something is there and the file is
+ * the operator's (`skipExisting`), so what it holds is not looked at.
  */
-export type DestinationState = "missing" | "identical" | "differs" | "directory" | "linked";
+export type DestinationState = "missing" | "identical" | "differs" | "directory" | "linked" | "present";
 
 export interface PlannedFile {
   /** Installed path, relative to the repository root. */
@@ -38,23 +40,15 @@ export interface InstallPlan {
   component: RegistryComponent;
   /** Every file the component ships, directories flattened. */
   files: PlannedFile[];
-  /** Files that will be written: absent, identical (adopted), or present under `force`. */
+  /** Files that will be written: absent, identical (adopted), or present and not user-owned under `force`. */
   toCopy: PlannedFile[];
-  /** Present and user-owned (`skipExisting`): left alone, and not recorded. */
+  /** Present and user-owned (`skipExisting`): left alone, `force` or not, and not recorded. */
   kept: PlannedFile[];
   /**
    * Present and not user-owned: refuse unless the caller forces. A directory,
    * or a file under a link that leaves the repository, is always refused.
    */
   conflicts: PlannedFile[];
-}
-
-async function isLink(dest: string): Promise<boolean> {
-  try {
-    return (await lstat(dest)).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 export async function planComponentInstall(
@@ -68,11 +62,10 @@ export async function planComponentInstall(
     const escape = findLinkedEscape(targetDir, dirname(file));
     if (escape !== null) return { file, src, state: "linked", escape };
     const dest = join(targetDir, file);
-    if (!(await fileExists(dest))) {
-      // A link to a missing file is still the operator's when the file is theirs.
-      const ownLink = component.skipExisting && !opts.force && (await isLink(dest));
-      return { file, src, state: ownLink ? "differs" : "missing" };
-    }
+    const exists = await fileExists(dest);
+    // A link to a missing file is the operator's too.
+    if (component.skipExisting) return { file, src, state: exists || (await isLink(dest)) ? "present" : "missing" };
+    if (!exists) return { file, src, state: "missing" };
     if ((await stat(dest)).isDirectory()) return { file, src, state: "directory" };
     const same = (await hashFile(dest)) === (await hashFile(src));
     return { file, src, state: same ? "identical" : "differs" };
@@ -88,13 +81,15 @@ export async function planComponentInstall(
   }
 
   const of = (...states: DestinationState[]) => files.filter((f) => states.includes(f.state));
-  // --force overwrites a file's content; it never deletes a tree, so a directory stays a conflict.
   // Nothing is written under a link that leaves the repository, user-owned or forced.
+  // Ownership comes before `force`, here and so for every caller: a file that is the operator's is
+  // never replaced, nor recorded, since `spell uninstall` deletes what the manifest lists (ARC-019).
+  if (component.skipExisting) {
+    return { component, files, toCopy: of("missing"), kept: of("present"), conflicts: of("linked") };
+  }
+  // --force overwrites a file's content; it never deletes a tree, so a directory stays a conflict.
   if (opts.force) {
     return { component, files, toCopy: of("missing", "identical", "differs"), kept: [], conflicts: of("directory", "linked") };
-  }
-  if (component.skipExisting) {
-    return { component, files, toCopy: of("missing"), kept: of("identical", "differs", "directory"), conflicts: of("linked") };
   }
   return { component, files, toCopy: of("missing", "identical"), kept: [], conflicts: of("differs", "directory", "linked") };
 }
@@ -132,8 +127,7 @@ async function findBlockingFile(targetDir: string, file: string): Promise<string
 
 /**
  * What `spell init` would do with every component of a profile, decided before
- * anything is written. `force` replaces files that differ, never one the
- * operator owns (`skipExisting`): those are kept.
+ * anything is written.
  */
 export async function planProfileInstall(
   components: RegistryComponent[],
@@ -149,9 +143,7 @@ export async function planProfileInstall(
     else clashes.set(path, { path, kind, files: [file] });
   };
   for (const component of components) {
-    const plan = await planComponentInstall(component, targetDir, assetsDir, {
-      force: force && !component.skipExisting,
-    });
+    const plan = await planComponentInstall(component, targetDir, assetsDir, { force });
     plans.push(plan);
     // `linked` is the caller's to refuse, before any of this.
     for (const { file, state } of plan.conflicts) {
@@ -159,7 +151,7 @@ export async function planProfileInstall(
     }
     for (const { file, state } of plan.toCopy) {
       // Writing replaces a link, even a dangling or identical one (#357): that needs --force.
-      if (!force && !component.skipExisting && (await isLink(join(targetDir, file)))) {
+      if (!force && (await isLink(join(targetDir, file)))) {
         clash(file, "link", file);
       } else if (state === "missing") {
         const blocker = await findBlockingFile(targetDir, file);

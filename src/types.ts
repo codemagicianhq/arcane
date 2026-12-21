@@ -223,9 +223,9 @@ export interface RegistryComponent {
    */
   directories?: string[];
   /**
-   * When true, existing files are silently skipped instead of throwing.
-   * Used for user-owned files (TODO.md, DECISIONS.md) that should be
-   * created on first init but never overwritten on re-init or update.
+   * When true, the files are the operator's: created when absent, and never
+   * overwritten once present, by any command, `--force` included (ARC-019).
+   * Used for project documents and ignore rules (TODO.md, .gitignore).
    */
   skipExisting?: boolean;
   /**
@@ -475,13 +475,6 @@ export interface AgentSyncOptions {
   definitionsDir?: string;
   /** The manifest's `agentFiles` record, when it keeps one. */
   recordedAgentFiles?: Record<string, string>;
-  /**
-   * Replace an unrecorded agent file that is in the format Arcane renders.
-   * Set only for a roster that existed before this run and has no record yet,
-   * which is how an install made before the record keeps regenerating. Never
-   * set on a first install: there, only an identical file is Arcane's.
-   */
-  adoptRenderedAgentFiles?: boolean;
 }
 
 export interface AgentInitOptions {

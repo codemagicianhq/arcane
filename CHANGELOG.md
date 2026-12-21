@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.32.7] - 2026-12-21
+## [1.32.8] - 2026-12-21
 
 ### Fixed
 
@@ -23,6 +23,27 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 - A workspace that holds persona files of yours and none still as Arcane wrote them, including the starter files OpenClaw creates in its main workspace, gets no persona until you move or delete them and run `spell agents sync`.
 - Arcane records what it wrote in `~/.openclaw/.arcane-agent-files.json`, shared by every repository. A file from an earlier version that is still exactly what Arcane renders, under this roster's name or one of Arcane's own, is updated and recorded. One you edited or renamed, or one rendered from a customized definition that has changed since, is kept.
+
+## [1.32.7] - 2026-12-21
+
+### Fixed
+
+- `spell add --force` no longer replaces your project documents, `.gitignore` or `.gitattributes`, or records them as Arcane's, which made a later `spell uninstall` delete them. An `.arcane.json` that an earlier `--force` already wrote still lists them.
+- `spell update` no longer replaces a project document that is a link to a missing file.
+- `spell init` no longer needs to read a project document it is going to keep.
+- The `git add` command printed after `spell init` leaves out files inside a submodule or nested clone, and says so. It could stage the submodule's pointer.
+- Cancelling agent setup at the end of `spell init` skips only that step instead of ending in a stack trace.
+- A script that runs `spell init` with uncommitted changes in the repository no longer stops with a stack trace. It continues, or with `--force` refuses with a clean error.
+
+## [1.32.6] - 2026-12-21
+
+### Fixed
+
+- `spell agents sync` no longer erases an edit made inside an agent file it has no record of writing. 1.32.2 replaced such a file when it was still in Arcane's format, on the first run after an update and on every run in a repository with no `.arcane.json`. An unrecorded file is now replaced only when it is exactly the one Arcane ships for that persona; any other is kept and named.
+
+### Changed
+
+- With no record, an agent file you customized through `.arcane/agents/<role>.yaml` is kept and named when that definition has changed since. Delete the file and run `spell agents sync` to regenerate it. The same goes for a `mercurio.agent.md` that a release through 0.22.3 copied in and nothing has regenerated since: its last rule reads `[object Object]`.
 
 ## [1.32.4] - 2026-12-21
 
