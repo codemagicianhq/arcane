@@ -1,10 +1,11 @@
+import type { PrivateOptions } from "./security-private.js";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { runGit } from "./git.js";
 import { resolveRealPath } from "./real-path.js";
 import { discover, locks, toolFiles } from "./security.js";
-import { inspect, save, snapshot } from "./security-check.js";
+import { inspect, save, auditSnapshot } from "./security-check.js";
 import { scanLines } from "./security-text.js";
 
 const scanner = "pr-3";
@@ -12,7 +13,8 @@ const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Scope = "none" | "focused" | "full";
 
-export interface ReadinessOptions {
+export interface ReadinessOptions extends PrivateOptions {
+  feedDigest?: string;
   base: string;
   head: string;
   branch?: string;
@@ -151,8 +153,9 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
       }
     }
     const inventory = await discover(temp);
-    const feed = await snapshot(external(root, options.feed)).catch(() => null);
-    const audit = await inspect(temp, inventory, feed, "daily");
+    const snapshot = await auditSnapshot(root, external(root, options.feed), options).catch(() => null);
+    const feed = snapshot?.feed ?? null;
+    const audit = await inspect(temp, inventory, feed, "daily", snapshot?.coverage);
     if (!feed) blockers.add("missing-or-stale-feed");
     if (inventory.failed || audit.failed) blockers.add("failed-audit");
     if (inventory.unlocked) blockers.add("unlocked");
@@ -163,7 +166,7 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     if (findings.some(f => f.kind === "secret")) blockers.add("secret");
     const scope: Scope = full ? "full" : focused || findings.length || audit.advisories.length ? "focused" : "none";
     const inputs = inventory.inputs.map(i => [i.file.split(sep).join("/"), i.digest]).sort();
-    const context = { scanner, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
+    const context = { scanner, private_digest: snapshot?.coverage?.digest, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
       inputs, scope, model, findings, advisories: audit.advisories, coverage: [...blockers].sort() };
     const binding = hash(context);
     if (scope !== "none") {

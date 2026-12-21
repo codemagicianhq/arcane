@@ -22,3 +22,5 @@ Arcane is a CLI that scaffolds governance files and runs prompt-driven workflows
 ## Supported versions
 
 Arcane is pre-1.0 and ships from `main`. Security fixes land on the latest published version. Please verify a report against the most recent release before filing.
+
+See [Private npm advisory coverage](docs/private-dependency-coverage.md) for offline checks of internal packages.

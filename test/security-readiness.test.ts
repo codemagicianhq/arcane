@@ -201,3 +201,33 @@ it("rejects pre-rebase review in both the local and synthetic merge context", as
   await review(next.binding);
   expect((await readiness(root, { ...opts, mergeCheckout: true })).ready).toBe(true);
 }, VERY_HEAVY_TEST_TIMEOUT);
+
+it("binds private evidence to the reviewed revision and blocks high advisories", async () => {
+  const { createHash } = await import("node:crypto");
+  const locked = { version: "1.0.0", resolved: "https://packages.example.invalid/lib.tgz",
+    integrity: "sha512-" + Buffer.alloc(64).toString("base64") };
+  opts.head = await commit("package-lock.json", JSON.stringify({
+    lockfileVersion: 3, packages: { "": {}, "node_modules/internal": locked },
+  }));
+  expect((await readiness(root, opts)).blockers).toContain("failed-audit");
+  opts.privateFeed = join(dir, "private.json");
+  const proof = "Synthetic private advisory review";
+  const evidenceHash = createHash("sha256").update(proof).digest("hex");
+  const evidencePath = join(dir, evidenceHash + ".evidence");
+  await writeFile(evidencePath, proof);
+  const now = new Date().toISOString();
+  const row = { ...locked, name: "internal", checked_at: now, reviewed_at: now, owner: "team",
+    reviewer: "peer", verdict: "approved", complete: true, source: "register", evidence_sha256: evidenceHash };
+  async function supply(changes: object) {
+    const data = JSON.stringify({ schema: 1, records: [{ ...row, advisories: [], ...changes }] });
+    await writeFile(opts.privateFeed!, data);
+    opts.privateDigest = createHash("sha256").update(data).digest("hex");
+    return readiness(root, opts);
+  }
+  const first = await supply({});
+  expect(first.roots.every(r => r.status === "audited")).toBe(true);
+  expect((await supply({ reviewer: "other" })).binding).not.toBe(first.binding);
+  const result = await supply({ advisories: [{ id: "FIXTURE-1", range: "=1.0.0", severity: "high", fixed: null }] });
+  expect(result.blockers).toContain("blocking-advisory");
+  expect(JSON.stringify(result)).not.toContain("internal");
+}, VERY_HEAVY_TEST_TIMEOUT);
