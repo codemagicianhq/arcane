@@ -33,7 +33,7 @@ import {
   AgentConfigValidationError,
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
-import { syncAgents, type KeptAgentFileReason, type SyncResult } from "./agent-generator.js";
+import { syncAgents, KEPT_AGENT_FILE_REASONS, type SyncResult } from "./agent-generator.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
 import { readManifest, writeManifest, ManifestNotFoundError } from "./manifest.js";
@@ -146,11 +146,6 @@ async function readAgentRecord(
     return err instanceof ManifestNotFoundError ? {} : { recorded: {} };
   }
 }
-
-const KEPT_AGENT_FILE_REASONS: Readonly<Record<KeptAgentFileReason, string>> = {
-  unrecorded: "Arcane has no record of writing it",
-  edited: "edited since Arcane wrote it",
-};
 
 /**
  * Runs `syncAgents` for either tier and finishes what the tier needs.

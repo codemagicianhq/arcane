@@ -18,6 +18,7 @@ vi.mock("@inquirer/prompts", () => ({
 }));
 
 const { runInit } = await import("../src/commands/init.js");
+const { runUninstall } = await import("../src/commands/uninstall.js");
 const { runAgentsInit, runAgentsSync } = await import("../src/modules/agents.js");
 const { select, confirm } = await import("@inquirer/prompts");
 
@@ -56,6 +57,10 @@ async function put(file: string, content: string): Promise<void> {
 const read = (file: string) => fs.readFile(join(dir, file), "utf8");
 const manifest = async () => JSON.parse(await read(".arcane.json")) as ArcaneManifest;
 const printed = () => log.mock.calls.map((call: unknown[]) => call.map(String).join(" ")).join("\n");
+
+const exists = (file: string) => fs.access(join(dir, file)).then(() => true, () => false);
+const uninstall = (options: Parameters<typeof runUninstall>[0] = { yes: true }) =>
+  runUninstall(options, dir, ASSETS_DIR);
 
 const agentsInit = (options: Parameters<typeof runAgentsInit>[0] = {}) =>
   runAgentsInit({ ...ROSTER_SETUP, ...options }, dir, ASSETS_DIR);
@@ -272,5 +277,158 @@ describe("spell agents sync — an install made before agent files were recorded
 
     expect(await read(MERLIN)).toBe(before);
     expect(await read(".arcane.json")).toBe("<<<<<<< HEAD\n");
+  });
+});
+
+describe("spell uninstall — agent files", () => {
+  const REVIEWER = ".github/agents/reviewer.agent.md";
+
+  it("removes what Arcane wrote and keeps a file the project wrote, naming it", async () => {
+    await installed();
+    await put(REVIEWER, MINE);
+    await agentsInit();
+
+    await uninstall();
+
+    expect(await read(REVIEWER)).toBe(MINE);
+    expect(await exists(MERLIN)).toBe(false);
+    expect(await exists(KELLAR)).toBe(false);
+    expect(printed()).toContain(`${REVIEWER} (Arcane has no record of writing it)`);
+    expect(printed()).toContain("4 files removed");
+  });
+
+  it("keeps a file edited since Arcane wrote it, naming it", async () => {
+    await installed();
+    await agentsInit();
+    const edited = `${await read(MERLIN)}\n## Ours\n\nKeep this.\n`;
+    await put(MERLIN, edited);
+
+    await uninstall();
+
+    expect(await read(MERLIN)).toBe(edited);
+    expect(await exists(KELLAR)).toBe(false);
+    expect(printed()).toContain(`${MERLIN} (edited since Arcane wrote it)`);
+  });
+
+  it("removes the directory once nothing of the project's is left in it", async () => {
+    await installed();
+    await agentsInit();
+    await put(MERLIN, (await read(MERLIN)).replaceAll("\n", "\r\n"));
+
+    await uninstall();
+
+    expect(await exists(".github/agents")).toBe(false);
+    expect(printed()).not.toContain("Kept");
+  });
+
+  it("removes an unchanged file whose definition has moved on since", async () => {
+    await installed();
+    await agentsInit();
+    await changeDefinition("Regenerated rule");
+
+    await uninstall();
+
+    expect(await exists(MERLIN)).toBe(false);
+  });
+
+  it("names other files and folders in the directory and leaves them", async () => {
+    await installed();
+    await agentsInit();
+    await put(".github/agents/notes.txt", "mine");
+    await put(".github/agents/drafts/next.agent.md", MINE);
+
+    await uninstall();
+
+    expect(await read(".github/agents/notes.txt")).toBe("mine");
+    expect(await read(".github/agents/drafts/next.agent.md")).toBe(MINE);
+    expect(printed()).toContain(".github/agents/notes.txt");
+    expect(printed()).toContain(".github/agents/drafts/");
+  });
+
+  it("keeps a link, even to a file Arcane wrote", async () => {
+    await installed();
+    await agentsInit();
+    await put("docs/merlin.md", await read(MERLIN));
+    await fs.unlink(join(dir, MERLIN));
+    try {
+      await fs.symlink(join(dir, "docs/merlin.md"), join(dir, MERLIN), "file");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EPERM") return; // Windows without the privilege
+      throw err;
+    }
+
+    await uninstall();
+
+    expect((await fs.lstat(join(dir, MERLIN))).isSymbolicLink()).toBe(true);
+    expect(printed()).toContain(MERLIN);
+  });
+
+  it("deletes nothing through a .github/agents link that leaves the repository", async () => {
+    await installed();
+    await agentsInit();
+    const outside = join(home, "shared-agents");
+    await fs.rename(join(dir, ".github/agents"), outside);
+    await fs.symlink(outside, join(dir, ".github/agents"), "junction");
+
+    await uninstall();
+
+    await expect(fs.access(join(outside, "merlin.agent.md"))).resolves.toBeUndefined();
+    expect(printed()).toContain('! Skipped .github/agents: it is under ".github/agents"');
+  });
+
+  it("lists what it would remove and keep on a dry run, deleting nothing", async () => {
+    await installed();
+    await put(REVIEWER, MINE);
+    await agentsInit();
+
+    await uninstall({ dryRun: true });
+
+    expect(printed()).toContain(`[dry-run] Would remove: ${MERLIN}`);
+    expect(printed()).toContain(`[dry-run] Would keep: ${REVIEWER} (Arcane has no record of writing it)`);
+    expect(printed()).not.toContain(`Would remove: ${REVIEWER}`);
+    expect(await exists(MERLIN)).toBe(true);
+    expect(await exists(".arcane.json")).toBe(true);
+  });
+
+  describe("an install made before agent files were recorded", () => {
+    it("removes only the files identical to what Arcane would write now", async () => {
+      await installed();
+      await agentsInit();
+      await forgetRecord();
+      // Still in Arcane's format, so only its content can tell it was edited.
+      const edited = (await read(MERLIN)).replace("## Behavioral Rules\n", "## Behavioral Rules\n\n- Ours\n");
+      await put(MERLIN, edited);
+      await put(REVIEWER, MINE);
+
+      await uninstall();
+
+      expect(await read(MERLIN)).toBe(edited);
+      expect(await read(REVIEWER)).toBe(MINE);
+      expect(await exists(KELLAR)).toBe(false);
+      expect(printed()).toContain("no record of the agent files Arcane wrote");
+    });
+
+    it("falls back to the packaged definition when the project has none", async () => {
+      await installed();
+      await agentsInit();
+      await forgetRecord();
+      await fs.unlink(join(dir, DEFINITION));
+
+      await uninstall();
+
+      expect(await exists(MERLIN)).toBe(false);
+    });
+
+    it("keeps every file when the roster cannot be read", async () => {
+      await installed();
+      await agentsInit();
+      await forgetRecord();
+      await put(".arcane/agents.yaml", "not: a roster");
+
+      await uninstall();
+
+      expect(await exists(MERLIN)).toBe(true);
+      expect(await exists(KELLAR)).toBe(true);
+    });
   });
 });

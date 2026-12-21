@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.4] - 2026-12-21
+
+### Fixed
+
+- `spell uninstall` no longer deletes the whole `.github/agents` directory, agent files you wrote included. It deletes only the agent files Arcane wrote that are unchanged, names everything it keeps, and removes the directory only when that leaves it empty. `--dry-run` lists both.
+
+### Changed
+
+- On an install with no `agentFiles` record, `spell uninstall` removes only the agent files identical to what Arcane would write now from the repository's roster. A file rendered from an earlier definition or version is kept for you to delete.
+
 ## [1.32.2] - 2026-12-21
 
 ### Fixed
