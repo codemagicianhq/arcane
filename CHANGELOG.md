@@ -13,6 +13,21 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.7] - 2026-12-21
+
+### Fixed
+
+- `spell uninstall` no longer deletes files you have edited. A file `.arcane.json` lists is removed only while it still matches the hash recorded for it, so a `DECISIONS.md`, `TODO.md`, `README.md` or governance standard you filled in or changed stays. It names everything it keeps, on `--dry-run` too.
+- An `.arcane.json` written by an earlier `init --force` or `add --force` may list project documents you had already written. Uninstall now keeps any of them that differs from Arcane's copy, such as one you restored.
+- `spell uninstall`, with or without `--user`, no longer removes your agent roster or your edits to agent definitions. Only definitions identical to the packaged ones go; `agents.yaml` always stays.
+- `spell uninstall --user` keeps an edited spell in the store. `spell init --user` now refuses, naming it and writing nothing, where it used to stop half-way with a stack trace.
+- An edited secrets pre-commit hook is no longer removed.
+- `spell update` now carries forward the recorded hash of a project document it preserves. One update used to drop it.
+
+### Changed
+
+- A listed file with no recorded hash is removed only when it is identical to the packaged file. A project document or ignore file with none is always kept.
+
 ## [1.32.4] - 2026-12-21
 
 ### Fixed
