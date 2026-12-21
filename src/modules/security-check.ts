@@ -1,3 +1,4 @@
+import { artifactKey, validAdvisory, privateCoverage, type PrivateCoverage, type PrivateOptions } from "./security-private.js";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import semver from "semver";
@@ -30,16 +31,20 @@ export async function snapshot(path: string, requiredDigest?: string): Promise<F
   return feed;
 }
 
-function lookup(feed: Feed, name: string, version: string): Package {
-  const entry = Object.hasOwn(feed.packages, name) && feed.packages[name];
+export async function auditSnapshot(root: string, path: string, options: PrivateOptions & { feedDigest?: string }) {
+  const feed = await snapshot(path, options.feedDigest);
+  const coverage = await privateCoverage(root, options, feed);
+  return { feed, coverage };
+}
+
+function lookup(feed: Feed, name: string, version: string, artifact?: Package): Package {
+  const entry = artifact ?? (Object.hasOwn(feed.packages, name) && feed.packages[name]);
   if (!entry || !Array.isArray(entry.advisories) || !Array.isArray(entry.versions)
     || !entry.versions.includes(version) || !entry.versions.every(v => typeof v === "string" && semver.valid(v))) {
     throw new Error("Missing package coverage");
   }
   for (const a of entry.advisories) {
-    if (typeof a.id !== "string" || !a.id || typeof a.range !== "string" || !a.range || !semver.validRange(a.range)
-      || !["low", "moderate", "high", "critical"].includes(a.severity)
-      || (a.fixed !== null && (typeof a.fixed !== "string" || !semver.valid(a.fixed)))) {
+    if (!validAdvisory(a)) {
       throw new Error("Invalid advisory");
     }
   }
@@ -99,7 +104,7 @@ function dependenciesPresent(packages: Record<string, unknown>, path: string, de
   });
 }
 
-export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode) {
+export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode, coverage?: PrivateCoverage) {
   const groups = new Map<string, Hit[]>();
   const upgrades: Upgrade[] = [];
   const roots: { root: string; status: string; packages: number }[] = [];
@@ -113,9 +118,9 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
     if (digest(bytes) !== input.digest) throw new Error("Changed input");
     return JSON.parse(bytes.toString("utf8"));
   }
-  function record(name: string, version: string, dir: string, scope: string) {
+  function record(name: string, version: string, dir: string, scope: string, artifact?: Package) {
     if (!feed) throw new Error("No feed");
-    const entry = lookup(feed, name, version);
+    const entry = lookup(feed, name, version, artifact);
     for (const advisory of entry.advisories) {
       if (!semver.satisfies(version, advisory.range, { includePrerelease: true })) continue;
       const hits = groups.get(advisory.id) ?? [];
@@ -190,7 +195,14 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
             || !dependenciesPresent(lock.packages, path, item.peerDependencies, pkg, item.peerDependenciesMeta)) gaps.add(dir);
           const name = typeof item.name === "string" ? item.name : path.split("node_modules/").pop()!;
           const version = item.version;
-          const entry = record(name, version, dir, item.dev ? "development" : "production");
+          const artifact = coverage?.records.get(artifactKey(name, version, item.resolved, item.integrity));
+          // Legacy locks can omit resolved. An explicit non-npm source must
+          // never inherit coverage from a public name/version match.
+          if (!artifact && item.resolved !== undefined
+            && (typeof item.resolved !== "string" || !item.resolved.startsWith("https://registry.npmjs.org/"))) {
+            throw new Error("Uncovered package source");
+          }
+          const entry = record(name, version, dir, item.dev ? "development" : "production", artifact);
           const range = direct.get(name);
           if (mode === "weekly" && range && path === "node_modules/" + name) {
             const newer = entry.versions.filter(v => semver.gt(v, version));
@@ -225,7 +237,7 @@ export async function save(path: string, data: unknown) {
 
 // The runner supplies a protected repository-specific store and a fresh,
 // approved offline mirror. No repo-controlled registry or scanning commands.
-export async function checkSecurity(cwd: string, mode: Mode, options: {
+export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOptions & {
   feed: string; store: string; home?: string; feedDigest?: string;
   review?: string; reviewDigest?: string;
 }) {
@@ -249,8 +261,9 @@ export async function checkSecurity(cwd: string, mode: Mode, options: {
     }
     await mkdir(store, { recursive: true, mode: 0o700 });
     await save(evidence, { status: "failed" });
-    const feed = await snapshot(feedPath, options.feedDigest).catch(() => null);
-    const audit = await inspect(root, inventory, feed, mode);
+    const snapshot = await auditSnapshot(root, feedPath, options).catch(() => null);
+    const feed = snapshot?.feed ?? null;
+    const audit = await inspect(root, inventory, feed, mode, snapshot?.coverage);
     const text = mode === "weekly" ? await scanText(root, options.review, options.reviewDigest) : null;
     reviewed = text?.reviewed.length ?? 0;
     reviewedAssets = text?.assets.filter(item => item.reviewed).length ?? 0;
@@ -276,7 +289,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: {
     const incomplete = audit.tools.length || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
     const checked_at = new Date().toISOString();
     const report = {
-      mode, revision, checked_at, feed_at: feed?.generated_at ?? null,
+      mode, revision, checked_at, private_digest: snapshot?.coverage?.digest, feed_at: feed?.generated_at ?? null,
       status: incomplete ? "incomplete" : fingerprints.length ? "findings" : "checked",
       inputs: inventory.inputs.map(({ file, digest }) => ({ file, digest })),
       ...audit, failed: failed + inventory.failed, unlocked: inventory.unlocked, text, changes,

@@ -336,6 +336,9 @@ security.command("readiness")
         repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",
         feed: process.env.ARCANE_SECURITY_FEED ?? "",
         store: process.env.ARCANE_SECURITY_STORE ?? "",
+        privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
+        privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
+        feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
         reviews: process.env.ARCANE_SECURITY_REVIEWS,
       });
       console.log(JSON.stringify(result));
@@ -357,6 +360,8 @@ security.command("check <mode>")
     try {
       const { checkSecurity } = await import("./modules/security-check.js");
       const result = await checkSecurity(process.cwd(), mode, {
+        privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
+        privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
         feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
         review: process.env.ARCANE_SECURITY_WEEKLY_REVIEW,
         reviewDigest: process.env.ARCANE_SECURITY_WEEKLY_REVIEW_SHA256,

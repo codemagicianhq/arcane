@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-21
+
+### Added
+
+- Use independently reviewed private npm advisory evidence in daily checks, weekly checks and pull request readiness. Package details stay local.
+
+### Changed
+
+- Locked downloads from outside the public npm registry require matching private evidence, even when a public package has the same name and version.
+
 ## [1.31.0] - 2026-12-19
 
 ### Added

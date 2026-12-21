@@ -1,3 +1,4 @@
+import { VERY_HEAVY_TEST_TIMEOUT } from "./helpers/timeouts.js";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -285,3 +286,63 @@ it("rejects substitution of a still-fresh feed after promotion", async () => {
     expect((await check(mode)).summary.status).toBe("failed");
   }
 });
+
+it("requires pinned independent evidence for the exact private artifact in daily and weekly audits", async () => {
+  const artifact = { version: "1.0.0", resolved: "https://packages.example.invalid/sample.tgz",
+    integrity: "sha512-" + Buffer.alloc(64).toString("base64") };
+  for (const folder of [root, join(root, "nested")]) {
+    const path = join(folder, "package-lock.json");
+    const lock = JSON.parse(await readFile(path, "utf8"));
+    lock.packages["node_modules/sample"] = artifact;
+    await writeFile(path, JSON.stringify(lock));
+  }
+  const privateFeed = join(home, "private.json");
+  const proof = "Synthetic private advisory review";
+  const evidenceHash = createHash("sha256").update(proof).digest("hex");
+  const evidencePath = join(home, evidenceHash + ".evidence");
+  await writeFile(evidencePath, proof);
+  const now = new Date().toISOString();
+  const row = { ...artifact, name: "sample", checked_at: now, reviewed_at: now, owner: "team",
+    reviewer: "peer", verdict: "approved", complete: true, source: "register",
+    evidence_sha256: evidenceHash, advisories: [] };
+  async function supply(records: object[]) {
+    const data = JSON.stringify({ schema: 1, records });
+    await writeFile(privateFeed, data);
+    return { home, feed, store, privateFeed, privateDigest: createHash("sha256").update(data).digest("hex") };
+  }
+  const audit = async (options: Parameters<typeof checkSecurity>[2]) =>
+    (await checkSecurity(root, "daily", options)).summary;
+  expect((await audit({ home, store, feed })).audited).toBe(0);
+  const unrelated = { ...row, name: "elsewhere" };
+  expect((await audit(await supply([unrelated]))).audited).toBe(0);
+  const opts = await supply([row]);
+  expect((await audit(opts)).audited).toBe(0); // public collision
+  await writeFile(feed, JSON.stringify({ generated_at: now, packages: { indirect: { versions, advisories: [] } } }));
+  expect((await audit(opts)).audited).toBe(2);
+  expect((await evidence()).private_digest).toBe(opts.privateDigest);
+  await writeFile(evidencePath, "changed");
+  expect((await audit(opts)).audited).toBe(0);
+  await writeFile(evidencePath, proof);
+  expect((await audit({ ...opts, privateDigest: undefined })).audited).toBe(0);
+  expect((await audit({ ...opts, privateDigest: "0".repeat(64) })).audited).toBe(0);
+  const local = join(root, "untrusted.json");
+  await writeFile(local, await readFile(privateFeed));
+  expect((await audit({ ...opts, privateFeed: local })).audited).toBe(0);
+  expect((await audit(await supply([row, row]))).audited).toBe(0);
+  for (const delta of [{ evidence_sha256: "b".repeat(64) }, { complete: false }, { reviewer: " TEAM " }, { verdict: "pending" },
+    { checked_at: new Date(Date.now() - 86400001).toISOString() }, { source: "" },
+    { reviewed_at: new Date(Date.now() + 86400000).toISOString() }, { version: "1.1.0" },
+    { resolved: artifact.resolved + ".other" }, { integrity: "sha512-" + Buffer.alloc(64, 1).toString("base64") },
+    { advisories: null }, { advisories: [{ ...advisory, range: ">2" }] }]) {
+    expect((await audit(await supply([{ ...row, ...delta }]))).audited).toBe(0);
+  }
+  for (const invalid of [{ id: " " }, { severity: "unknown" }, { fixed: "bad" }]) {
+    const unused = { ...unrelated, advisories: [{ ...advisory, ...invalid }] };
+    expect((await audit(await supply([row, unused]))).audited).toBe(0);
+  }
+  const withHit = await supply([{ ...row, advisories: [advisory] }]);
+  const result = await checkSecurity(root, "weekly", withHit);
+  expect(result.summary).toMatchObject({ audited: 2, advisories: 1 });
+  expect((await evidence("weekly")).advisories[0].hits).toHaveLength(2);
+  expect(fetch).not.toHaveBeenCalled();
+}, VERY_HEAVY_TEST_TIMEOUT);
