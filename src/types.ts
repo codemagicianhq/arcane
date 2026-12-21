@@ -58,6 +58,15 @@ export interface ArcaneManifest {
    */
   fanout?: Record<string, string>;
   /**
+   * Repository tier only: the `.github/agents` files `spell agents init|sync`
+   * wrote, keyed by repository-relative POSIX path with the SHA-256 of the
+   * content -- `fanout`'s rule for the files ARC-047 renders into the
+   * repository. A file whose content no longer matches its entry, or that has
+   * none, is the operator's and is not overwritten (ARC-038). Absent until a
+   * run has rendered agent files; empty when it wrote none of them.
+   */
+  agentFiles?: Record<string, string>;
+  /**
    * Repository tier only (ARC-045 decision 4 / CS-05): where THIS repository
    * gets its spells. Absent means `"repo"` -- the repository carries its own
    * canonical spells and generated client shims, which is what every install
@@ -464,6 +473,15 @@ export interface AgentSyncOptions {
    * from itself, so the store's customized roles travel with it.
    */
   definitionsDir?: string;
+  /** The manifest's `agentFiles` record, when it keeps one. */
+  recordedAgentFiles?: Record<string, string>;
+  /**
+   * Replace an unrecorded agent file that is in the format Arcane renders.
+   * Set only for a roster that existed before this run and has no record yet,
+   * which is how an install made before the record keeps regenerating. Never
+   * set on a first install: there, only an identical file is Arcane's.
+   */
+  adoptRenderedAgentFiles?: boolean;
 }
 
 export interface AgentInitOptions {

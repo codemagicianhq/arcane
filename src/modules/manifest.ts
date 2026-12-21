@@ -270,6 +270,10 @@ export function validateManifestFields(manifest: Partial<ArcaneManifest>, filePa
   if (manifest.fanout !== undefined && !isValidFanoutRecord(manifest.fanout)) {
     throw new ManifestInvalidFieldError(filePath, "fanout", manifest.fanout);
   }
+  // Same shape as `fanout`: relative paths to digests.
+  if (manifest.agentFiles !== undefined && !isValidFanoutRecord(manifest.agentFiles)) {
+    throw new ManifestInvalidFieldError(filePath, "agentFiles", manifest.agentFiles);
+  }
   if (manifest.idea_tags !== undefined && !isValidIdeaTags(manifest.idea_tags)) {
     throw new ManifestInvalidFieldError(filePath, "idea_tags", manifest.idea_tags);
   }

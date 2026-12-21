@@ -3102,6 +3102,16 @@ files at all.
 - ARC-002 is superseded in full. Its context section remains useful history: the `[object Object]`
   serialization bug it describes is the same class ARC-012's parity guard now prevents.
 
+**Amendment (2026-12-21), for the operator to accept with the change that carries it:** the
+repository tier's agent files are now hash-recorded and reconciled under ARC-038's rule, as decision
+5 already does for the user tier. `.arcane.json` gains `agentFiles` (path to SHA-256). `spell agents
+init|sync` write a file that is absent, identical, or still as recorded, and leave every other one in
+place and name it; this ends the unconditional overwrite that destroyed a project's own file at the
+same name. For an install made before the record, a file still in the rendered format is treated as
+Arcane's once, then recorded; a first roster adopts only identical files. It does not extend to the
+OpenClaw workspaces, which several repositories share, or change decision 7: leftovers after an
+opt-out are still only reported.
+
 ---
 
 ## ARC-048 — An Absent `spell_scope` Means `repo`, Permanently; New Repositories May Be Pre-Selected
