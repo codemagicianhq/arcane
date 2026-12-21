@@ -13,6 +13,19 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.1] - 2026-12-21
+
+### Fixed
+
+- `spell init` checks every destination before it writes. A clash now refuses the whole install with a list instead of stopping part-way with a stack trace and no `.arcane.json`, `--dry-run` reports it, and a failed write is undone. A file identical to the packaged one is adopted, so a retry after an interrupted install succeeds.
+- `spell init --force` no longer replaces your project documents, `.gitignore` or `.gitattributes`.
+- The `git add` command printed after `spell init` now works: it names the files the run wrote and leaves out the ones Git ignores.
+
+### Changed
+
+- `spell init` asks its setup questions before it writes files, so a cancelled prompt leaves no files behind.
+- `spell init` without `--force` refuses a symlink where it would write a file, instead of replacing it.
+
 ## [1.32.0] - 2026-12-21
 
 ### Added
