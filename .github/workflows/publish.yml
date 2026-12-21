@@ -1,33 +1,60 @@
 name: Publish
 
-# Publishes arcane-cli to the public npm registry, authenticated via npm OIDC
-# trusted publishing (no stored token). release-drift.yml starts it on the new
-# release tag (workflow_dispatch, since a release created with GITHUB_TOKEN
-# fires no `release` event); a Release published by a person starts it through
-# the `release` trigger. The tag's version should match package.json "version".
-
+# Dispatch from main is the explicit release decision. No push, tag or release triggers.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Approve this exact arcane-cli version (X.Y.Z)'
+        type: string
+        required: true
+      commit:
+        description: 'Approve publication from this full 40-character main commit SHA'
+        type: string
+        required: true
 
 permissions:
   contents: read
-  id-token: write # for npm provenance + OIDC trusted publishing
+
+concurrency:
+  group: arcane-cli-publication
+  cancel-in-progress: false
 
 jobs:
   publish:
-    name: Publish to npm
+    name: Publish approved version
+    if: >-
+      github.repository == 'codemagicianhq/arcane' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      inputs.commit == github.sha
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      APPROVED_VERSION: ${{ inputs.version }}
+      APPROVED_COMMIT: ${{ inputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # Full history, like ci.yml and release-drift.yml. The test suite this
-          # job runs includes show-report's golden parity test, whose version span
-          # and cast derive from git history; the default shallow checkout made it
-          # report spurious drift and failed the v0.34.3 publish (SR-03).
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check publication approval
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ && "$APPROVED_COMMIT" == "$GITHUB_SHA" ]] || { echo "::error::Expected the full approved commit SHA"; exit 1; }
+          [[ "$APPROVED_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Expected a stable X.Y.Z version"; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_COMMIT" ]] || { echo "::error::Checkout differs from approval"; exit 1; }
+          node -e '
+            const p = require("./package.json");
+            if (p.name !== "arcane-cli" || p.version !== process.env.APPROVED_VERSION)
+              throw Error("Approval does not match package.json");
+          '
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -82,6 +109,37 @@ jobs:
           node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({latest: process.argv[2], checkedAt: new Date().toISOString()}))' "$HOME_DIR/.arcane/version-cache.json" "$VERSION"
           (cd "$CONSUMER_DIR" && HOME="$HOME_DIR" "$CLI" status) > "$VERIFY_DIR/status.txt"
           grep -F "Installed: $VERSION  Latest: $VERSION" "$VERIFY_DIR/status.txt"
+
+      - name: Verify release state and create the approved release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="v$APPROVED_VERSION"
+          versions="$(npm view arcane-cli versions --json --registry=https://registry.npmjs.org)"
+          node -e '
+            const versions = JSON.parse(process.argv[1]);
+            const approved = process.env.APPROVED_VERSION;
+            if (!Array.isArray(versions) || !versions.length || versions.includes(approved)) process.exit(1);
+          ' "$versions"
+          latest="$(npm view arcane-cli version --registry=https://registry.npmjs.org)"
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" != "$APPROVED_VERSION" ]] || { echo "::error::Invalid or already current npm version"; exit 1; }
+          [[ "$(printf '%s\n' "$latest" "$APPROVED_VERSION" | sort -V | tail -1)" == "$APPROVED_VERSION" ]] || { echo "::error::Version must exceed npm latest"; exit 1; }
+          existing="$(gh api "$repo/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")"
+          if [[ -n "$existing" ]]; then
+            # Recovery only for a release already created at this exact commit.
+            [[ "$existing" == "$APPROVED_COMMIT" ]] || { echo "::error::Tag belongs to a different commit"; exit 1; }
+            [[ "$(gh api "$repo/releases/tags/$tag" --jq '.draft == false and .prerelease == false')" == true ]] || { echo "::error::Recovery requires an existing public stable release"; exit 1; }
+            node_modules/.bin/tsx scripts/check-changelog.ts
+          else
+            node_modules/.bin/tsx scripts/check-changelog.ts --publishing
+          fi
+          [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$APPROVED_COMMIT" ]] || { echo "::error::main advanced. Review the new commit before dispatching again"; exit 1; }
+          if [[ -z "$existing" ]]; then
+            gh release create "$tag" --target "$APPROVED_COMMIT" --title "$tag" --generate-notes
+          fi
+          [[ "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" == "$APPROVED_COMMIT" ]] || { echo "::error::The release tag differs from the approved SHA"; exit 1; }
 
       - name: Publish to npm (OIDC trusted publishing — no token)
         run: npm publish --provenance --access public

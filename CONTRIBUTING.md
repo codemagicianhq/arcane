@@ -66,6 +66,16 @@ Files registered by `src/modules/registry.ts` under root `.github/`, `.arcane/`,
 5. **Update docs** when you change behavior (README, governance templates, or the relevant spell).
 6. Fill out the PR template so reviewers have context.
 
+## Approving a CLI release
+
+Merging to main runs CI and a read-only release status check when the version or changelog changes. Neither a merge nor publishing a GitHub Release starts an npm upload.
+
+1. Review the current main commit, its passing CI checks, the package version and the changelog. The heading for a new release must use the intended publication date in UTC. If the date changed, correct it through a PR first.
+2. When authorized to publish, open **Actions → Publish → Run workflow**, select **main**, and enter the exact version without a leading v and the full 40-character SHA of that reviewed commit. Running this workflow is the approval for **both** GitHub and npm. There is no additional prompt. This is a separate maintainer action, not a two-person review requirement.
+3. Verify the release tag, npm version, downloadable archive and provenance. If main moves before the release check, review the new revision and submit a fresh approval. Reruns cannot reuse the original approval.
+
+If publication stops after creating a GitHub Release, first check whether npm already accepted the version. Allow time for registry propagation. For an unpublished version, a new dispatch can resume only when the existing stable release tag still matches the approved main commit. Stop on a conflicting tag or changed main and investigate before proceeding. Never move a published tag or retry an accepted version. Use the updated workflow on main, never an older tag or a historical run.
+
 ## Authoring spells
 
 New or changed spells follow the **Spell Authoring Standards** rubric (`spell-authoring-standards.md`). In short: a clear invocation contract, no org-specific coupling, a complete workflow, and an explicit output/acceptance spec. Run the org-token lint before submitting.

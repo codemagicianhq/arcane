@@ -33,9 +33,8 @@ installs. It is the live setting of every existing repository at once.
 
 Flipping it means the next `spell update` in each of them stops managing spell files, and
 `spell update --prune` removes them. The repositories that would be affected did not choose anything
-and are not present at the moment of the change. **Verified:** the release chain from a merged version
-bump to npm is automatic (`release-drift.yml` → GitHub Release → `publish.yml`), so there is no point
-between "the default changed" and "every consumer can pick it up" at which a human looks.
+and are not present at the moment of the change. At the time of this review, merging a version bump automatically published to npm.
+The [manual publication gate](../../CONTRIBUTING.md#approving-a-cli-release) now gives maintainers a chance to review the change before distribution.
 
 ARC-038's guarantee that an edited file is never silently discarded still holds and is not in
 question. The concern is the unedited majority: those are removed correctly, quietly, and everywhere.

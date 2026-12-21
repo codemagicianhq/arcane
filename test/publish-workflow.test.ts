@@ -59,7 +59,7 @@ describe("npm publish workflow", () => {
     expect(workflow).not.toContain("npm install -g npm@latest");
   });
 
-  it("supports manual recovery after a release-triggered publish failure", async () => {
+  it("supports manual recovery after an approved publish failure", async () => {
     const workflow = await fs.readFile(
       join(process.cwd(), ".github", "workflows", "publish.yml"),
       "utf8",
@@ -108,20 +108,138 @@ describe("release drift workflow", () => {
     expect(workflow.on.push.paths).toEqual(expect.arrayContaining(["package.json", "CHANGELOG.md"]));
   });
 
-  it("creates the release and starts publish.yml with the built-in token, holding no stored credential", async () => {
-    const workflow = await fs.readFile(
-      join(process.cwd(), ".github", "workflows", "release-drift.yml"),
-      "utf8",
-    );
+  it.each([
+    ["1.9.0", "Waiting for manual approval"],
+    ["1.10.0", "No pending release"],
+    ["1.11.0", "No pending release"],
+    ["offline", ""],
+  ])("only reports status for npm latest %s", async (latest, expected) => {
+    const workflow = parse(await fs.readFile(".github/workflows/release-drift.yml", "utf8"));
+    const step = workflow.jobs["drift-check"].steps.find((s: { run?: string }) => s.run);
+    const fixture = `
+      set -euo pipefail
+      d="$(mktemp -d)"
+      trap 'rm -rf "$d"' EXIT
+      cd "$d"
+      export GITHUB_STEP_SUMMARY="$d/summary"
+      node() { echo 1.10.0; }
+      npm() { [[ "$1" == view && "$LATEST" != offline ]] || return 9; echo "$LATEST"; }
+      gh() { exit 10; }
+      git() { exit 11; }
+    `;
+    const r = spawnSync("bash", ["-c", fixture + step.run + '\ncat "$GITHUB_STEP_SUMMARY"'], {
+      encoding: "utf8", timeout: 5000,
+      env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, LATEST: latest, GITHUB_SHA: "fixture" },
+    });
+    expect(r.status, r.stderr).toBe(expected ? 0 : 9);
+    if (expected) expect(r.stdout).toContain(expected);
+    else expect(r.stdout).toBe("");
+  });
 
-    // A personal access token here expired silently and left 1.12.0 merged
-    // but unpublished (2026-10-12). The built-in token cannot expire.
-    expect([...new Set(workflow.match(/secrets\.\w+/g))]).toEqual(["secrets.GITHUB_TOKEN"]);
-    expect(workflow).toContain("contents: write");
-    expect(workflow).toContain("actions: write");
-    expect(workflow).toContain('gh release create "${TAG}"');
-    // A release created with GITHUB_TOKEN fires no `release` event, so the job
-    // must start publish.yml itself, on the tag it just created.
-    expect(workflow).toContain('gh workflow run publish.yml --repo "${{ github.repository }}" --ref "${TAG}"');
+  it("has no permission or command to cut a release or dispatch a publisher", async () => {
+    const source = await fs.readFile(".github/workflows/release-drift.yml", "utf8");
+    const workflow = parse(source);
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(source).not.toMatch(/:\s*write\b|secrets\.|gh release|workflow run|npm publish|git push/);
+    expect(workflow.jobs["drift-check"].steps.find((step: { run?: string }) => step.run).run)
+      .toContain("Waiting for manual approval");
+  });
+});
+
+const sha = "a".repeat(40);
+const version = "1.10.0";
+
+// Run the actual shell steps with local stand-ins. No credentials, remote or registry.
+async function exercise(overrides: Record<string, string> = {}) {
+  const workflow = parse(await fs.readFile(".github/workflows/publish.yml", "utf8"));
+  const steps = workflow.jobs.publish.steps as { name: string; run: string }[];
+  const approval = steps.find(s => s.name === "Check publication approval")!;
+  const release = steps.find(s => s.name.startsWith("Verify release state"))!;
+  const fixture = `
+    set -euo pipefail
+    d="$(mktemp -d)"
+    trap 'rm -rf "$d"' EXIT
+    cd "$d"
+    mkdir -p node_modules/.bin
+    printf '{"name":"arcane-cli","version":"1.10.0"}' > package.json
+    printf '#!/bin/bash\\necho "check $*"\\nexit "$CHECK_STATUS"\\n' > node_modules/.bin/tsx
+    chmod +x node_modules/.bin/tsx
+    git() { echo "$HEAD_SHA"; }
+    npm() {
+      [[ "$1" == view ]] || exit 10
+      [[ "$REGISTRY" == ok ]] || exit 11
+      if [[ "$3" == versions ]]; then echo "$VERSIONS"; else echo "$LATEST"; fi
+    }
+    gh() {
+      case "$2" in
+        */matching-refs/*) echo "$EXISTING" ;;
+        */releases/tags/*) echo "$PUBLIC" ;;
+        */ref/heads/main) echo "$MAIN_SHA" ;;
+        */ref/tags/*) echo "$TAG_SHA" ;;
+        create) echo "created $*" ;;
+        *) exit 12 ;;
+      esac
+    }
+  `;
+  return spawnSync("bash", ["-c", [fixture, approval.run, release.run, "echo publish-allowed"].join("\n")], {
+    encoding: "utf8", timeout: 5000,
+    env: {
+      PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, GITHUB_REPOSITORY: "example/repo",
+      GITHUB_SHA: sha, HEAD_SHA: sha, APPROVED_COMMIT: sha, APPROVED_VERSION: version,
+      MAIN_SHA: sha, TAG_SHA: sha, REGISTRY: "ok", VERSIONS: '["1.9.0"]', LATEST: "1.9.0",
+      EXISTING: "", PUBLIC: "true", CHECK_STATUS: "0", ...overrides,
+    },
+  });
+}
+
+describe("explicit release approval", () => {
+  it("only accepts a fresh manual dispatch from main for this repository", async () => {
+    const workflow = parse(await fs.readFile(".github/workflows/publish.yml", "utf8"));
+    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
+    const { inputs } = workflow.on.workflow_dispatch;
+    for (const key of ["version", "commit"]) expect(inputs[key]).toMatchObject({ required: true, type: "string" });
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+    const job = workflow.jobs.publish;
+    expect(job.if).toContain("github.repository == 'codemagicianhq/arcane'");
+    expect(job.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(job.if).toContain("github.ref == 'refs/heads/main'");
+    expect(job.if).toContain("github.run_attempt == '1'");
+    expect(job.if).toContain("inputs.commit == github.sha");
+    const commands = job.steps.map((s: { run?: string }) => s.run).join("\n");
+    expect(commands.indexOf("npm pack")).toBeLessThan(commands.indexOf("gh release create"));
+    expect(commands.indexOf("gh release create")).toBeLessThan(commands.indexOf("npm publish"));
+  });
+
+  it("creates a release at the confirmed SHA after checking the UTC date", async () => {
+    const r = await exercise();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("--publishing\ncreated release create v1.10.0 --target " + sha);
+    expect(r.stdout).toContain("publish-allowed");
+  });
+
+  it("recovers a published GitHub release only at the original commit", async () => {
+    const r = await exercise({ EXISTING: sha });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/created|--publishing/);
+    expect(r.stdout).toContain("publish-allowed");
+  });
+
+  it.each<Record<string, string>>([
+    { APPROVED_VERSION: "" }, { APPROVED_VERSION: "1.10.1" }, { APPROVED_VERSION: "1.10.0; exit 0" },
+    { APPROVED_COMMIT: "a" }, { APPROVED_COMMIT: "b".repeat(40) }, { HEAD_SHA: "different" },
+    { MAIN_SHA: "advanced" }, { EXISTING: "wrong" }, { EXISTING: sha, PUBLIC: "false" },
+    { REGISTRY: "offline" }, { LATEST: "1.11.0" }, { VERSIONS: '["1.10.0"]' },
+    { VERSIONS: "[]" }, { CHECK_STATUS: "1" },
+  ])("stops before release creation for %j", async (env) => {
+    const r = await exercise(env);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).not.toMatch(/created|publish-allowed/);
+  });
+
+  it("stops npm if the resulting tag points elsewhere", async () => {
+    const r = await exercise({ TAG_SHA: "different" });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain("created release");
+    expect(r.stdout).not.toContain("publish-allowed");
   });
 });

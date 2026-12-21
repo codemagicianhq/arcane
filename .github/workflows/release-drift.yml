@@ -1,27 +1,5 @@
 name: Release drift
 
-# Guardrail for npm publish drift.
-#
-# A merge that bumps package.json without a matching GitHub Release and npm
-# publish leaves npm behind silently. Watch both package.json and CHANGELOG.md
-# on main so a changelog correction retries the release check. When the package
-# version is ahead of npm, create a GitHub Release tagged v<version> and start
-# publish.yml on that tag (OIDC trusted publish, no token).
-#
-# No stored credential. Both steps use the job's own GITHUB_TOKEN. GitHub does
-# not let a release created with that token fire publish.yml's
-# `release: published` trigger, but `workflow_dispatch` is the documented
-# exception, so this job starts publish.yml itself. It used a personal access
-# token before, and that token's expiry left 1.12.0 merged but unpublished on
-# 2026-10-12 (HTTP 401 from the Releases API).
-#
-# Safe by construction:
-#   - Only runs on codemagicianhq/arcane (skipped on forks).
-#   - Only creates a release when tag v<version> does not already exist.
-#   - Runs the CI changelog check without installing dependencies, and
-#     requires the new heading to use the current UTC publish date.
-#   - Never modifies package.json; never publishes directly to npm.
-
 on:
   push:
     branches: [main]
@@ -35,100 +13,25 @@ permissions:
 
 jobs:
   drift-check:
-    name: Detect version drift and cut Release
+    name: Report release status
     if: github.repository == 'codemagicianhq/arcane'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # needed to create the GitHub Release + tag
-      actions: write # needed to start publish.yml (workflow_dispatch)
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
-
-      - name: Compare package.json version to npm
-        id: compare
+      - name: Compare package.json with npm without publishing
         run: |
           set -euo pipefail
-
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          echo "package.json version: $PKG_VERSION"
-
-          # Never let a transient npm lookup fail the whole job — default to 0.0.0
-          # so a missing/blocked registry read looks like "npm is behind" and we
-          # still hit the tag-existence guard before touching anything.
-          NPM_VERSION="$(npm view arcane-cli version 2>/dev/null || echo 0.0.0)"
-          echo "npm latest version:   $NPM_VERSION"
-
-          echo "pkg_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
-          echo "npm_version=$NPM_VERSION" >> "$GITHUB_OUTPUT"
-
-          # Semver comparison -- arcane-cli uses simple X.Y.Z versions with no
-          # prerelease tags, so `sort -V` (natural version sort) is safe.
-          # NEEDS_RELEASE is "yes" iff PKG_VERSION strictly exceeds NPM_VERSION.
-          if [ "$PKG_VERSION" = "$NPM_VERSION" ]; then
-            NEEDS_RELEASE="no"
+          version="$(node -p "require('./package.json').version")"
+          latest="$(npm view arcane-cli version --registry=https://registry.npmjs.org)"
+          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$version" =~ $stable && "$latest" =~ $stable ]] || exit 1
+          if [[ "$latest" != "$version" && "$(printf '%s\n' "$latest" "$version" | sort -V | tail -1)" == "$version" ]]; then
+            echo "Waiting for manual approval in Actions → Publish for arcane-cli@$version at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
           else
-            HIGHEST="$(printf '%s\n%s\n' "$PKG_VERSION" "$NPM_VERSION" | sort -V | tail -n1)"
-            if [ "$HIGHEST" = "$PKG_VERSION" ]; then
-              NEEDS_RELEASE="yes"
-            else
-              NEEDS_RELEASE="no"
-            fi
+            echo "No pending release. main is at $version and npm is at $latest." >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "needs_release=$NEEDS_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "needs_release: $NEEDS_RELEASE"
-
-      - name: Report in-sync (no action)
-        if: steps.compare.outputs.needs_release == 'no'
-        run: |
-          echo "✅ package.json (${{ steps.compare.outputs.pkg_version }}) is not ahead of npm (${{ steps.compare.outputs.npm_version }}). Nothing to do."
-
-      - name: Check whether tag already exists
-        if: steps.compare.outputs.needs_release == 'yes'
-        id: tagcheck
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ steps.compare.outputs.pkg_version }}
-        run: |
-          set -euo pipefail
-          if gh api "repos/${{ github.repository }}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
-            echo "⚠️  Tag ${TAG} already exists -- assuming a Release is in flight. Skipping auto-release."
-            echo "If npm is still behind once that run ends, start the publish by hand: gh workflow run publish.yml --ref ${TAG}"
-          else
-            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
-            echo "Tag ${TAG} does not exist yet."
-          fi
-
-      - name: Create GitHub Release
-        if: steps.compare.outputs.needs_release == 'yes' && steps.tagcheck.outputs.tag_exists == 'false'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ steps.compare.outputs.pkg_version }}
-        run: |
-          set -euo pipefail
-          node scripts/check-changelog.ts --publishing
-          echo "Creating Release ${TAG}."
-          gh release create "${TAG}" \
-            --title "${TAG}" \
-            --generate-notes \
-            --target "${GITHUB_SHA}"
-
-      - name: Start publish.yml on the new tag
-        if: steps.compare.outputs.needs_release == 'yes' && steps.tagcheck.outputs.tag_exists == 'false'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ steps.compare.outputs.pkg_version }}
-        run: |
-          set -euo pipefail
-          # The release above came from GITHUB_TOKEN, so it fired no workflow;
-          # workflow_dispatch is the one way that token may start publish.yml.
-          gh workflow run publish.yml --repo "${{ github.repository }}" --ref "${TAG}"
-          echo "Started publish.yml on ${TAG}. If that run fails, rerun it, or: gh workflow run publish.yml --ref ${TAG}"
