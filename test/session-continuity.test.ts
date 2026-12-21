@@ -207,14 +207,12 @@ describe("session-continuity — init scaffolding", () => {
     expect(result).toBe(userContent);
   }, HEAVY_TEST_TIMEOUT);
 
-  it("--force overwrites session-continuity files", async () => {
+  it("--force keeps an existing session-continuity file (ARC-019: install-once)", async () => {
     await fs.writeFile(join(tmpDir, "TODO.md"), "old content");
 
     await runInit({ profile: "lite", force: true }, tmpDir, ASSETS_DIR, PACKAGE_VERSION);
 
-    const result = await fs.readFile(join(tmpDir, "TODO.md"), "utf-8");
-    expect(result).not.toBe("old content");
-    expect(result).toContain("# TODO");
+    await expect(fs.readFile(join(tmpDir, "TODO.md"), "utf-8")).resolves.toBe("old content");
   }, HEAVY_TEST_TIMEOUT);
 });
 

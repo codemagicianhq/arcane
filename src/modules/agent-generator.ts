@@ -231,6 +231,7 @@ ${rows}
 // ─── Sync result ─────────────────────────────────────────────────────────────
 
 export interface SyncResult {
+  repoFiles: string[];
   synced: string[];
   skipped: string[];
   /**
@@ -289,6 +290,7 @@ export async function syncAgents(
   roster: AgentRoster,
   options: AgentSyncOptions = {},
 ): Promise<SyncResult> {
+  const repoFiles: string[] = [];
   const synced: string[] = [];
   const skipped: string[] = [];
   let hasUnresolvedRoles = false;
@@ -417,6 +419,7 @@ export async function syncAgents(
         JSON.stringify(patch, null, 2) + "\n",
         "utf8",
       );
+      repoFiles.push(".arcane/generated/openclaw-roster.json");
     } else {
       console.log(
         "  [dry-run] Would write: .arcane/generated/openclaw-roster.json",
@@ -469,6 +472,7 @@ export async function syncAgents(
         // a name that walks out of the repository is refused here too.
         validateRealTargetFile(targetDir, `.github/agents/${fileName}`);
         await writeFile(join(agentsDir, fileName), content, "utf8");
+        repoFiles.push(`.github/agents/${fileName}`);
       } else {
         console.log(`  [dry-run] Would write: .github/agents/${fileName}`);
       }
@@ -491,13 +495,15 @@ export async function syncAgents(
         copilotSection,
         { force: true, dryRun: options.dryRun },
       );
-      if (copilotMerged)
+      if (copilotMerged) {
         synced.push(".github/copilot-instructions.md (agents section)");
+        if (!options.dryRun) repoFiles.push(".github/copilot-instructions.md");
+      }
     }
   }
 
   if (userTier) {
-    return { synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
+    return { repoFiles, synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
   }
 
   // ── Claude output ────────────────────────────────────────────────────────
@@ -509,7 +515,10 @@ export async function syncAgents(
       claudeSection,
       { force: true, dryRun: options.dryRun },
     );
-    if (claudeMerged) synced.push("CLAUDE.md (agents section)");
+    if (claudeMerged) {
+      synced.push("CLAUDE.md (agents section)");
+      if (!options.dryRun) repoFiles.push("CLAUDE.md");
+    }
   }
 
   // ── Codex output ─────────────────────────────────────────────────────────
@@ -521,8 +530,11 @@ export async function syncAgents(
       codexSection,
       { force: true, dryRun: options.dryRun },
     );
-    if (codexMerged) synced.push("AGENTS.md (agents section)");
+    if (codexMerged) {
+      synced.push("AGENTS.md (agents section)");
+      if (!options.dryRun) repoFiles.push("AGENTS.md");
+    }
   }
 
-  return { synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
+  return { repoFiles, synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
 }

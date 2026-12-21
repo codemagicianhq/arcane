@@ -334,7 +334,173 @@ describe("checkPullRebase (EF-32, doctor)", () => {
   });
 });
 
+/** The printed line as a shell would split it (no path here holds a space). */
+const gitArgs = (line: string) => line.split(" ").map((arg) => arg.replace(/^"(.*)"$/, "$1"));
+
 describe("runInit — end-to-end git-state wiring (real git)", () => {
+  async function interactiveHint(dir: string) {
+    vi.resetModules();
+    // Both: os.homedir() reads USERPROFILE on Windows, and agent setup writes there.
+    const home = await createTempDir();
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    vi.doMock("@inquirer/prompts", () => ({
+      select: async ({ message }: { message: string }) => {
+        if (message.includes("installation profile")) return "full";
+        if (message.includes("agent profile")) return "base";
+        if (message.includes("naming strategy")) return "generic";
+        if (message.includes("contents")) return "standard";
+        if (message.includes("push")) return "open";
+        return "internal";
+      },
+      confirm: async ({ message }: { message: string }) => !message.includes("hub"),
+    }));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const { runInit } = await import("../src/commands/init.js");
+      await runInit({}, dir, join(process.cwd(), "src/assets"), "0.1.0");
+      const output = log.mock.calls.flat().join("\n");
+      return gitArgs(output.match(/Commit the new files: git (add .+)/)![1]);
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+      vi.doUnmock("@inquirer/prompts");
+      vi.resetModules();
+    }
+  }
+
+  it("stages the interactive setup roster and definitions in an existing .arcane", async () => {
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    await fs.mkdir(join(dir, ".arcane"));
+    fixtureGit(dir, await interactiveHint(dir));
+    const staged = fixtureGit(dir, ["ls-files"]).split("\n");
+    expect(staged).toContain(".arcane/agents.yaml");
+    const definitions = await fs.readdir(join(dir, ".arcane/agents"));
+    expect(definitions).toContain("orchestrator.yaml");
+    for (const file of definitions) expect(staged).toContain(`.arcane/agents/${file}`);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("stages interactive setup outputs but leaves a tracked custom agent edit unstaged", async () => {
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    const custom = ".github/agents/custom.agent.md";
+    await fs.mkdir(join(dir, ".github/agents"), { recursive: true });
+    await fs.writeFile(join(dir, custom), "custom");
+    await fs.writeFile(join(dir, "AGENTS.md"), "Existing instructions");
+    fixtureGit(dir, ["add", custom, "AGENTS.md"]);
+    fixtureGit(dir, ["-c", "user.name=Tests", "-c", "user.email=test@example.invalid", "commit", "-m", "seed"]);
+
+    const command = await interactiveHint(dir);
+    const installed = fixtureGit(dir, ["ls-files", "--others"]).split("\n");
+    expect(installed.some((path) => path.startsWith(".github/agents/"))).toBe(true);
+    await fs.appendFile(join(dir, custom), " unrelated edit");
+    fixtureGit(dir, command);
+    expect(fixtureGit(dir, ["diff", "--name-only"])).toBe(custom);
+    expect(fixtureGit(dir, ["diff", "--cached", "--name-only"]).split("\n")).toEqual(
+      [...installed, "AGENTS.md"].sort(),
+    );
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("reports ignored paths and successfully stages only non-ignored files", async () => {
+    const { runInit } = await import("../src/commands/init.js");
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    await fs.writeFile(join(dir, ".gitignore"), ".agents/\n");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runInit({ profile: "full" }, dir, join(process.cwd(), "src/assets"), "0.1.0");
+      const output = log.mock.calls.flat().join("\n");
+      const command = output.match(/Commit the new files: git (add .+)/)![1];
+      const expected = fixtureGit(dir, ["ls-files", "--others", "--exclude-standard"])
+        .split("\n").filter((file) => file !== ".gitignore");
+      expect(expected).toContain(".arcane.json");
+      fixtureGit(dir, gitArgs(command));
+      expect(fixtureGit(dir, ["ls-files"]).split("\n")).toEqual(expected);
+      expect(output).toMatch(/ignored.*\.agents\//i);
+    } finally {
+      log.mockRestore();
+    }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it.each(["full", "governance-only"] as const)("prints a working git add for %s", async (profile) => {
+    const { runInit } = await import("../src/commands/init.js");
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    await fs.writeFile(join(dir, "README.md"), "existing project");
+    await fs.mkdir(join(dir, ".agents/skills"), { recursive: true });
+    await fs.writeFile(join(dir, ".agents/skills/custom.md"), "existing skill");
+    fixtureGit(dir, ["add", "README.md", ".agents/skills/custom.md"]);
+    fixtureGit(dir, ["-c", "user.name=Tests", "-c", "user.email=test@example.invalid", "commit", "-m", "seed"]);
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runInit({ profile }, dir, join(process.cwd(), "src/assets"), "0.1.0");
+      const output = log.mock.calls.flat().join("\n");
+      const command = output.match(/Commit the new files: git (add .+)/)?.[1];
+      expect(command).toBeDefined();
+
+      const installed = fixtureGit(dir, ["ls-files", "--others"]);
+      expect(installed).toContain(".arcane.json");
+      await fs.appendFile(join(dir, "README.md"), " unrelated edit");
+      await fs.appendFile(join(dir, ".agents/skills/custom.md"), " unrelated edit");
+      fixtureGit(dir, gitArgs(command!));
+      expect(fixtureGit(dir, ["diff", "--cached", "--name-only"])).toBe(installed);
+    } finally {
+      log.mockRestore();
+    }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  /** Runs a scripted full init and returns the `git add` arguments it printed. */
+  async function scriptedHint(dir: string): Promise<string[]> {
+    // An uncommitted change makes even a scripted init ask to continue.
+    vi.resetModules();
+    vi.doMock("@inquirer/prompts", () => ({ confirm: async () => true, select: vi.fn() }));
+    const { runInit } = await import("../src/commands/init.js");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runInit({ profile: "full" }, dir, join(process.cwd(), "src/assets"), "0.1.0");
+      const output = log.mock.calls.flat().join("\n");
+      return gitArgs(output.match(/Commit the new files: git (add .+)/)![1]);
+    } finally {
+      log.mockRestore();
+      vi.doUnmock("@inquirer/prompts");
+      vi.resetModules();
+    }
+  }
+
+  it("names directories, not every file, when they hold only Arcane's files", async () => {
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    await scriptedHint(dir);
+    // An interrupted install: the files are there, the manifest is not.
+    await removeFixtureDir(join(dir, ".arcane.json"));
+
+    const command = await scriptedHint(dir);
+    expect(command).toEqual(expect.arrayContaining([".arcane", ".claude/commands", ".agents/skills"]));
+    expect(command.join(" ")).not.toContain("spell-*");
+    fixtureGit(dir, command);
+    // Only what the second run took for the project's own documents is left.
+    const left = fixtureGit(dir, ["ls-files", "--others", "--exclude-standard"]).split("\n");
+    expect(left).not.toEqual(expect.arrayContaining([expect.stringMatching(/^\.(arcane|agents|claude|github)\//)]));
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("does not stage the deletion of a tracked file from a directory init refills", async () => {
+    const dir = await createTempDir();
+    fixtureGit(dir, ["init", "-b", "main"]);
+    const old = ".claude/commands/old.md";
+    await fs.mkdir(join(dir, ".claude/commands"), { recursive: true });
+    await fs.writeFile(join(dir, old), "old command");
+    fixtureGit(dir, ["add", old]);
+    fixtureGit(dir, ["-c", "user.name=Tests", "-c", "user.email=test@example.invalid", "commit", "-m", "seed"]);
+    await removeFixtureDir(join(dir, ".claude"));
+
+    fixtureGit(dir, await scriptedHint(dir));
+
+    expect(fixtureGit(dir, ["diff", "--cached", "--name-only", "--diff-filter=D"])).toBe("");
+    expect(fixtureGit(dir, ["diff", "--name-only", "--diff-filter=D"])).toBe(old);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
   it("corrects an unborn master branch and sets pull.rebase during a real init", async () => {
     vi.resetModules();
     vi.doMock("@inquirer/prompts", () => ({
