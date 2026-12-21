@@ -291,23 +291,23 @@ describe("spell init — handler", () => {
     await fs.mkdir(existing, { recursive: true });
     await fs.writeFile(join(existing, "git-conventions.md"), "old-content");
 
-    // Without force, should throw on existing file
-    await expect(
-      runInit({ profile: "governance-only" }, tmpDir, ASSETS_DIR, PACKAGE_VERSION),
-    ).rejects.toThrow();
-
-    // Clean the manifest so we can re-init
-    await removeFixtureDir(join(tmpDir, ".arcane.json"));
+    // Without force, should refuse the existing file
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runInit({ profile: "governance-only" }, tmpDir, ASSETS_DIR, PACKAGE_VERSION);
+    expect(exit).toHaveBeenCalledWith(1);
+    await expect(fs.access(join(tmpDir, ".arcane.json"))).rejects.toThrow();
+    exit.mockRestore();
+    error.mockRestore();
 
     // With force, should succeed
-    await expect(
-      runInit(
-        { profile: "governance-only", force: true },
-        tmpDir,
-        ASSETS_DIR,
-        PACKAGE_VERSION,
-      ),
-    ).resolves.not.toThrow();
+    await runInit(
+      { profile: "governance-only", force: true },
+      tmpDir,
+      ASSETS_DIR,
+      PACKAGE_VERSION,
+    );
+    expect(await fs.readFile(join(existing, "git-conventions.md"), "utf-8")).not.toBe("old-content");
   });
 
   // TODO.md, decided 2026-10-22: a directory that a link takes outside the

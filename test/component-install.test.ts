@@ -75,6 +75,22 @@ describe("component install plan — review leftovers", () => {
     });
   });
 
+  // `spell add --force` replaces a file the component marks as the operator's.
+  it.skipIf(process.platform === "win32")(
+    "keeps a dangling link at a skipExisting destination, and --force replaces it",
+    async () => {
+      const component = getComponent("line-ending-baseline");
+      await fs.symlink("gone", join(tmpDir, component.files[0]));
+
+      const plain = await planComponentInstall(component, tmpDir, ASSETS_DIR, {});
+      expect(plain.kept.map((f) => f.file)).toEqual(component.files);
+
+      const forced = await planComponentInstall(component, tmpDir, ASSETS_DIR, { force: true });
+      await executeInstallPlan(forced, tmpDir);
+      expect((await fs.lstat(join(tmpDir, component.files[0]))).isFile()).toBe(true);
+    },
+  );
+
   describe("executeInstallPlan is atomic", () => {
     const src = join(ASSETS_DIR, TESTING);
     const planFor = (toCopy: InstallPlan["toCopy"]): InstallPlan => ({
@@ -112,6 +128,63 @@ describe("component install plan — review leftovers", () => {
 
       expect(await fs.readFile(join(tmpDir, "mine.md"), "utf8")).toBe("mine\n");
     });
+
+    it("does not overwrite a file that appeared after the plan was made, and undoes the rest", async () => {
+      await fs.writeFile(join(tmpDir, "late.md"), "mine\n");
+      const plan = planFor([
+        { file: "first/a.md", src, state: "missing" },
+        { file: "late.md", src, state: "missing" },
+      ]);
+
+      await expect(executeInstallPlan(plan, tmpDir)).rejects.toThrow("late.md");
+
+      expect(await fs.readFile(join(tmpDir, "late.md"), "utf8")).toBe("mine\n");
+      await expect(fs.stat(join(tmpDir, "first"))).rejects.toThrow();
+    });
+
+    /** A second entry that cannot be written: its parent is a file. */
+    const failing = async () => {
+      await fs.writeFile(join(tmpDir, "blocked"), "not a directory\n");
+      return { file: "blocked/b.md", src, state: "missing" as const };
+    };
+
+    it("leaves a directory that was already there, empty or not", async () => {
+      await fs.mkdir(join(tmpDir, "mine/empty"), { recursive: true });
+      const plan = planFor([{ file: "mine/empty/new/a.md", src, state: "missing" }, await failing()]);
+
+      await expect(executeInstallPlan(plan, tmpDir)).rejects.toThrow();
+
+      expect(await fs.readdir(join(tmpDir, "mine/empty"))).toEqual([]);
+    });
+
+    // File symlinks need a privilege Windows test machines do not have.
+    it.skipIf(process.platform === "win32").each([
+      { target: "kept.md", state: "differs" as const },
+      { target: "gone.md", state: "missing" as const },
+    ])("puts a replaced link back ($target)", async ({ target, state }) => {
+      await fs.writeFile(join(tmpDir, "kept.md"), "mine\n");
+      await fs.symlink(target, join(tmpDir, "link.md"));
+      const plan = planFor([{ file: "link.md", src, state }, await failing()]);
+
+      await expect(executeInstallPlan(plan, tmpDir)).rejects.toThrow();
+
+      expect(await fs.readlink(join(tmpDir, "link.md"))).toBe(target);
+      expect(await fs.readFile(join(tmpDir, "kept.md"), "utf8")).toBe("mine\n");
+    });
+
+    // Root ignores file modes, and Windows has none to set this way.
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "does not report a file the failing copy never changed",
+      async () => {
+        await fs.writeFile(join(tmpDir, "locked.md"), "mine\n", { mode: 0o444 });
+        const leftovers: string[] = [];
+        const plan = planFor([{ file: "locked.md", src, state: "differs" }]);
+
+        await expect(executeInstallPlan(plan, tmpDir, { leftovers })).rejects.toThrow();
+
+        expect(leftovers).toEqual([]);
+      },
+    );
 
     it("records every file and its hash when nothing fails", async () => {
       const plan = planFor([

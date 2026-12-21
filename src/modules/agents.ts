@@ -33,7 +33,7 @@ import {
   AgentConfigValidationError,
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
-import { syncAgents } from "./agent-generator.js";
+import { syncAgents, type SyncResult } from "./agent-generator.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
 import { readManifest, writeManifest } from "./manifest.js";
@@ -146,7 +146,7 @@ async function performAgentSync(
   assetsDir: string,
   roster: AgentRoster,
   options: AgentSyncOptions,
-): Promise<{ synced: string[]; skipped: string[]; hasUnresolvedRoles: boolean }> {
+): Promise<SyncResult> {
   const scope: InstallScope = options.scope ?? "repo";
   const spellScope = scope === "user" ? undefined : await repoSpellScope(targetDir);
   const result = await syncAgents(targetDir, assetsDir, roster, {
@@ -208,8 +208,8 @@ export async function runAgentsInit(
   options: AgentInitOptions,
   targetDir: string,
   assetsDir: string,
-): Promise<void> {
-  // Check for existing roster
+): Promise<string[]> {
+  const repoFiles: string[] = [];
   const scope: InstallScope = options.scope ?? "repo";
   // Before anything is written: the user tier's roster lives in the store
   // `spell init --user` owns, and its fan-out is recorded in that store's
@@ -223,7 +223,7 @@ export async function runAgentsInit(
       'Agent roster already exists at .arcane/agents.yaml. ' +
       'Run "spell agents sync" to regenerate outputs, or use --force to reinitialize.',
     );
-    return;
+    return repoFiles;
   }
 
   console.log();
@@ -351,6 +351,7 @@ export async function runAgentsInit(
     }
     await mkdir(arcaneDir, { recursive: true });
     await writeFile(join(baseDir, "agents.yaml"), stringify(roster), "utf8");
+    if (scope === "repo") repoFiles.push(".arcane/agents.yaml");
   } else {
     console.log(`  [dry-run] Would write: ${label}/agents.yaml`);
   }
@@ -366,6 +367,7 @@ export async function runAgentsInit(
       if (scope === "repo") validateRealTargetFile(targetDir, `.arcane/agents/${roleId}.yaml`);
       try {
         await copyFile(src, dest);
+        if (scope === "repo") repoFiles.push(`.arcane/agents/${roleId}.yaml`);
       } catch {
         console.warn(`  ! Could not copy definition for "${roleId}" — skipping`);
       }
@@ -378,12 +380,12 @@ export async function runAgentsInit(
     console.log(
       `\n  [dry-run] Would initialize roster with ${selectedRoleIds.length} agents`,
     );
-    return;
+    return repoFiles;
   }
 
   // ── Step 7: Auto-sync all clients ────────────────────────────────────────
   printStep("Syncing agent definitions to all clients...");
-  const { synced, skipped, hasUnresolvedRoles } = await performAgentSync(
+  const { synced, skipped, hasUnresolvedRoles, repoFiles: generated } = await performAgentSync(
     targetDir,
     assetsDir,
     roster,
@@ -410,6 +412,7 @@ export async function runAgentsInit(
     );
     process.exitCode = 1;
   }
+  return [...repoFiles, ...generated];
 }
 
 // ─── spell agents sync ────────────────────────────────────────────────────────

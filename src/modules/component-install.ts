@@ -1,4 +1,4 @@
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, readFile, readlink, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type CopyOptions,
@@ -8,7 +8,6 @@ import {
   findLinkedEscape,
   hashFile,
   listDirectoryFiles,
-  removeEmptyAncestors,
   removeWithin,
 } from "./copier.js";
 import type { RegistryComponent } from "../types.js";
@@ -50,6 +49,14 @@ export interface InstallPlan {
   conflicts: PlannedFile[];
 }
 
+async function isLink(dest: string): Promise<boolean> {
+  try {
+    return (await lstat(dest)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export async function planComponentInstall(
   component: RegistryComponent,
   targetDir: string,
@@ -61,7 +68,11 @@ export async function planComponentInstall(
     const escape = findLinkedEscape(targetDir, dirname(file));
     if (escape !== null) return { file, src, state: "linked", escape };
     const dest = join(targetDir, file);
-    if (!(await fileExists(dest))) return { file, src, state: "missing" };
+    if (!(await fileExists(dest))) {
+      // A link to a missing file is still the operator's when the file is theirs.
+      const ownLink = component.skipExisting && !opts.force && (await isLink(dest));
+      return { file, src, state: ownLink ? "differs" : "missing" };
+    }
     if ((await stat(dest)).isDirectory()) return { file, src, state: "directory" };
     const same = (await hashFile(dest)) === (await hashFile(src));
     return { file, src, state: same ? "identical" : "differs" };
@@ -88,50 +99,176 @@ export async function planComponentInstall(
   return { component, files, toCopy: of("missing", "identical"), kept: [], conflicts: of("differs", "directory", "linked") };
 }
 
+/** Something already in the repository that stops a profile install. */
+export interface Clash {
+  path: string;
+  /**
+   * `differs`: a file with other content. `link`: a symlink where a file goes.
+   * `directory` and `file`: the wrong kind of thing is there.
+   */
+  kind: "differs" | "link" | "directory" | "file";
+  /** The planned files it stops. */
+  files: string[];
+}
+
+export interface ProfilePlan {
+  plans: InstallPlan[];
+  clashes: Clash[];
+}
+
+/** The first directory on the way to `file` that exists as something else. */
+async function findBlockingFile(targetDir: string, file: string): Promise<string | null> {
+  const parts = file.split("/");
+  for (let depth = 1; depth < parts.length; depth++) {
+    const path = parts.slice(0, depth).join("/");
+    try {
+      if (!(await stat(join(targetDir, path))).isDirectory()) return path;
+    } catch {
+      return (await isLink(join(targetDir, path))) ? path : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * What `spell init` would do with every component of a profile, decided before
+ * anything is written. `force` replaces files that differ, never one the
+ * operator owns (`skipExisting`): those are kept.
+ */
+export async function planProfileInstall(
+  components: RegistryComponent[],
+  targetDir: string,
+  assetsDir: string,
+  force: boolean,
+): Promise<ProfilePlan> {
+  const plans: InstallPlan[] = [];
+  const clashes = new Map<string, Clash>();
+  const clash = (path: string, kind: Clash["kind"], file: string) => {
+    const found = clashes.get(path);
+    if (found) found.files.push(file);
+    else clashes.set(path, { path, kind, files: [file] });
+  };
+  for (const component of components) {
+    const plan = await planComponentInstall(component, targetDir, assetsDir, {
+      force: force && !component.skipExisting,
+    });
+    plans.push(plan);
+    // `linked` is the caller's to refuse, before any of this.
+    for (const { file, state } of plan.conflicts) {
+      if (state === "differs" || state === "directory") clash(file, state, file);
+    }
+    for (const { file, state } of plan.toCopy) {
+      // Writing replaces a link, even a dangling or identical one (#357): that needs --force.
+      if (!force && !component.skipExisting && (await isLink(join(targetDir, file)))) {
+        clash(file, "link", file);
+      } else if (state === "missing") {
+        const blocker = await findBlockingFile(targetDir, file);
+        if (blocker !== null) clash(blocker, "file", file);
+      }
+    }
+  }
+  return { plans, clashes: [...clashes.values()] };
+}
+
 export interface InstalledFiles {
   files: string[];
   fileHashes: Record<string, string>;
+  /**
+   * Undoes these writes, for a caller whose own later step fails. Returns the
+   * files that could not be put back.
+   */
+  rollback(): Promise<string[]>;
 }
 
 /**
  * Writes the plan's `toCopy` set and returns what to record in the manifest.
  * A failure part-way undoes the files already written (a created file is
  * removed, an overwritten one gets its previous content back) before the
- * error is rethrown, so nothing is half-installed and unrecorded.
+ * error is rethrown, so nothing is half-installed and unrecorded; a file that
+ * could not be put back is added to `opts.leftovers`. A file planned as
+ * `missing` that has appeared since is a failure, never an overwrite.
  */
 export async function executeInstallPlan(
-  plan: InstallPlan,
+  plan: Pick<InstallPlan, "toCopy">,
   targetDir: string,
-  opts: Pick<CopyOptions, "linkTracked" | "conversions"> = {},
+  opts: Pick<CopyOptions, "linkTracked" | "conversions"> & { leftovers?: string[] } = {},
 ): Promise<InstalledFiles> {
+  const { leftovers, ...copyOptions } = opts;
   const files: string[] = [];
   const fileHashes: Record<string, string> = {};
-  const written: { file: string; previous: Buffer | null }[] = [];
+  const written: Written[] = [];
   try {
     for (const { file, src, state } of plan.toCopy) {
-      const previous = state === "missing" ? null : await readFile(join(targetDir, file));
-      fileHashes[file] = await copyFile(src, targetDir, file, { force: true, ...opts });
-      written.push({ file, previous });
+      const dest = join(targetDir, file);
+      const previous = state === "missing" ? null : await readFile(dest);
+      if (state === "missing" && (await fileExists(dest))) {
+        throw new Error(`"${file}" appeared while installing; it was not overwritten.`);
+      }
+      // Recorded first: a copy that fails after creating the file is undone too.
+      written.push({
+        file,
+        previous,
+        link: await readlink(dest).catch(() => null),
+        created: await missingDirectories(targetDir, file),
+      });
+      fileHashes[file] = await copyFile(src, targetDir, file, { force: true, ...copyOptions });
       files.push(file);
     }
   } catch (err) {
-    await rollback(written, targetDir);
+    const failed = await rollback(written, targetDir);
+    leftovers?.push(...failed);
     throw err;
   }
-  return { files, fileHashes };
+  return { files, fileHashes, rollback: () => rollback(written, targetDir) };
 }
 
-async function rollback(written: { file: string; previous: Buffer | null }[], targetDir: string): Promise<void> {
-  for (const { file, previous } of [...written].reverse()) {
+/** What one write replaced, so that it can be put back. */
+interface Written {
+  file: string;
+  /** Content before the write; null when there was no file. */
+  previous: Buffer | null;
+  /** Where the link that was there pointed; null when it was not a link. */
+  link: string | null;
+  /** Directories the write had to create, outermost first. */
+  created: string[];
+}
+
+/** The directories above `file` that do not exist yet. */
+async function missingDirectories(targetDir: string, file: string): Promise<string[]> {
+  const parts = file.split("/");
+  const missing: string[] = [];
+  for (let depth = 1; depth < parts.length; depth++) {
+    const path = parts.slice(0, depth).join("/");
+    if (!(await fileExists(join(targetDir, path)))) missing.push(path);
+  }
+  return missing;
+}
+
+async function rollback(written: Written[], targetDir: string): Promise<string[]> {
+  const failed: string[] = [];
+  for (const { file, previous, link, created } of [...written].reverse()) {
+    const dest = join(targetDir, file);
     try {
-      if (previous === null) {
-        await removeWithin(targetDir, file);
-        await removeEmptyAncestors(targetDir, file);
+      if (link !== null) {
+        if ((await readlink(dest).catch(() => null)) !== link) {
+          await removeWithin(targetDir, file);
+          await symlink(link, dest);
+        }
+      } else if (previous === null) {
+        if (await fileExists(dest)) await removeWithin(targetDir, file);
       } else {
-        await writeFile(join(targetDir, file), previous);
+        // Untouched when the copy failed before writing, a read-only file say.
+        const current = await readFile(dest).catch(() => null);
+        if (!current?.equals(previous)) await writeFile(dest, previous);
       }
     } catch {
       // Best effort: the error that stopped the install is the one to report.
+      failed.push(file);
+    }
+    // Only the directories this write made, and only while they are empty.
+    for (const directory of [...created].reverse()) {
+      await rmdir(join(targetDir, directory)).catch(() => {});
     }
   }
+  return failed;
 }

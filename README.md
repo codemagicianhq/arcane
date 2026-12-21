@@ -402,6 +402,12 @@ spell add spells-build compliance-standards   # or several, in order
 
 `spell add` takes one or more names. It checks each component's files before writing any of them: if one already exists, it prints one line naming the file and `--force`, exits 1, and writes nothing from that component. With several names it stops at the first failure and says which were added and which were not attempted; a name that is already installed is skipped. A component that keeps your own file (`.gitattributes`, for example) leaves an existing one alone and creates a missing one. `--dry-run` lists each file as identical, differing or missing, or as one that would be kept or refused, and writes nothing.
 
+### `spell init` in a repository that already has files
+
+`spell init` compares every destination before it writes. A file identical to the packaged one is adopted. A file that differs, a symlink where a file goes, or a file or directory in the wrong place refuses the whole install: it names each one, exits 1 and writes no files, and `--dry-run` reports the same. `--force` replaces the files that differ and the links, but never your `README.md`, `project.md`, `TODO.md`, `DECISIONS.md`, `ai-context/system-prompt-context.md`, `.gitignore` or `.gitattributes`: an existing one is always kept. If a write fails part-way, `init` undoes what it wrote.
+
+The `git add` line it prints at the end names what that run wrote or updated, without the files Git ignores. It names a directory, or its `spell-*` files, only when nothing of yours is in there.
+
 ### What `spell update` installs
 
 Beyond refreshing what you have, `spell update` installs two things, and reports each by name ([ARC-052](DECISIONS.md#arc-052--spell-update-installs-the-requires-prerequisites-of-installed-components)):

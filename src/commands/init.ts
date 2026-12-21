@@ -1,14 +1,22 @@
 import { select, confirm, input } from "@inquirer/prompts";
+import { lstat, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import chalk from "chalk";
 import {
   copyFile,
-  copyDirectory,
   describeLinkedEscapes,
   fileExists,
   findLinkedEscapes,
   listDirectoryFiles,
 } from "../modules/copier.js";
+import {
+  executeInstallPlan,
+  planProfileInstall,
+  type Clash,
+  type InstalledFiles,
+  type ProfilePlan,
+} from "../modules/component-install.js";
+import { stageHint } from "../modules/stage-hint.js";
 import {
   readManifest,
   writeManifest,
@@ -159,6 +167,65 @@ function buildProfileDescription(components: RegistryComponent[], profile: Profi
     parts.splice(govIndex >= 0 ? govIndex : parts.length, 0, "🤖 12 Agent Roles");
   }
   return "\n" + parts.join("\n");
+}
+
+// ─── Clashes and failures ────────────────────────────────────────────────────
+
+/** How many clashes a refusal names before pointing at the dry run. */
+const CLASH_LIMIT = 10;
+
+function describeClash({ path, kind }: Clash): string {
+  if (kind === "directory") return `"${path}" is a directory, and Arcane writes a file there.`;
+  if (kind === "file") return `"${path}" is a file, and Arcane needs a directory there.`;
+  if (kind === "link") return `"${path}" is a link, and Arcane writes a regular file there.`;
+  return `"${path}" already exists and differs from Arcane's copy.`;
+}
+
+/** What to do about clashes; `--force` is offered only where it helps. */
+function clashRemedy(clashes: Clash[]): string {
+  return (
+    "Move or rename what is named above, then run `spell init` again." +
+    (clashes.some((c) => c.kind === "differs" || c.kind === "link")
+      ? " Or pass --force to replace the files that differ, and links, with Arcane's copies (your " +
+        "project documents, .gitignore and .gitattributes are never replaced)."
+      : "")
+  );
+}
+
+function refuseClashes(clashes: Clash[]): void {
+  console.error();
+  for (const clash of clashes.slice(0, CLASH_LIMIT)) console.error(`  ✗ ${describeClash(clash)}`);
+  if (clashes.length > CLASH_LIMIT) {
+    console.error(`  ✗ ...and ${clashes.length - CLASH_LIMIT} more (\`spell init --dry-run\` lists every one).`);
+  }
+  console.error(`  ✗ Init refused: nothing was installed. ${clashRemedy(clashes)}`);
+  process.exit(1);
+}
+
+/** A clean error for a failed install, in place of a stack trace. */
+function failInit(err: unknown, leftovers: string[]): void {
+  console.error(`\n  ✗ Init failed: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(
+    leftovers.length === 0
+      ? "  ✗ Nothing was installed. Fix the cause, then run `spell init` again."
+      : `  ✗ These files could not be put back: ${leftovers.join(", ")}. Check them, then run \`spell init\` again.`,
+  );
+  process.exit(1);
+}
+
+function printPlan({ plans, clashes }: ProfilePlan): void {
+  const stopped = new Map(clashes.flatMap((c) => c.files.map((file) => [file, c] as const)));
+  for (const plan of plans) {
+    const kept = new Set(plan.kept.map((f) => f.file));
+    for (const { file, state } of plan.files) {
+      const clash = stopped.get(file);
+      if (clash) printDryRun(`Would refuse: ${file} (${describeClash(clash)})`);
+      else if (kept.has(file)) printDryRun(`Would keep: ${file} (yours)`);
+      else if (state === "missing") printDryRun(`Would copy: ${file}`);
+      else if (state === "identical") printDryRun(`Would adopt: ${file} (identical to Arcane's copy)`);
+      else printDryRun(`Would overwrite: ${file}`);
+    }
+  }
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -370,6 +437,24 @@ export async function runInit(
     return;
   }
 
+  // ── Step 2d: Destinations that are already taken ───────────────────────
+  // Every file is compared with what is there before any is written, so a
+  // clash refuses the whole install instead of stopping part-way with no
+  // manifest. A file identical to Arcane's is adopted; a project document or
+  // ignore file (`skipExisting`) is always kept, --force or not.
+  const planInstall = () => planProfileInstall(components, targetDir, assetsDir, options.force === true);
+  let planned: ProfilePlan;
+  try {
+    planned = await planInstall();
+  } catch (err) {
+    failInit(err, []);
+    return;
+  }
+  if (!options.dryRun && planned.clashes.length > 0) {
+    refuseClashes(planned.clashes);
+    return;
+  }
+
   // ── Step 3: Preview what will be installed ─────────────────────────────
   const groups = categorizeComponents(components);
 
@@ -403,65 +488,9 @@ export async function runInit(
     }
   }
 
-  // ── Step 5: Copy files ─────────────────────────────────────────────────
-  const installedComponents: InstalledComponent[] = [];
-  let fileCount = 0;
-
-  for (const component of components) {
-    const installedFiles: string[] = [];
-    const fileHashes: Record<string, string> = {};
-
-    for (const file of component.files) {
-      const srcPath = join(assetsDir, component.sourceOverrides?.[file] ?? file);
-      if (options.dryRun) {
-        printDryRun(`Would copy: ${file}`);
-      } else {
-        try {
-          fileHashes[file] = await copyFile(srcPath, targetDir, file, { force: options.force });
-        } catch (err) {
-          // skipExisting components silently skip files that already exist
-          if (component.skipExisting && err instanceof Error && err.message.includes("already exists")) {
-            continue;
-          }
-          throw err;
-        }
-      }
-      installedFiles.push(file);
-      fileCount++;
-    }
-
-    for (const dir of component.directories ?? []) {
-      const srcDirPath = join(assetsDir, dir);
-      if (options.dryRun) {
-        printDryRun(`Would copy directory: ${dir}/`);
-      } else {
-        const copied = await copyDirectory(srcDirPath, targetDir, dir, { force: options.force });
-        for (const { path: copiedPath, hash } of copied) {
-          installedFiles.push(copiedPath);
-          fileHashes[copiedPath] = hash;
-        }
-        fileCount += copied.length;
-      }
-    }
-
-    if (!options.dryRun) {
-      installedComponents.push({
-        name: component.name,
-        files: installedFiles,
-        installedVersion: packageVersion,
-        fileHashes,
-      });
-    }
-  }
-
-  // Show compact category summary (not 60 individual file paths)
-  if (!options.dryRun) {
-    for (const group of groups) {
-      printStep(`${group.icon} ${group.count} ${group.label}`);
-    }
-  }
-
+  // ── Step 5: Dry run ────────────────────────────────────────────────────
   if (options.dryRun) {
+    printPlan(planned);
     // Show what agent setup would install
     if (hasAgents) {
       const agentFiles = await import("node:fs").then((fsModule) =>
@@ -474,14 +503,19 @@ export async function runInit(
         printDryRun(`Would copy: .arcane/agents/${f}`);
       }
     }
-    printDryRun(`Would initialize with profile "${profile}" — ${fileCount} files`);
+    if (planned.clashes.length > 0) {
+      printDryRun(`Would refuse the install, writing nothing. ${clashRemedy(planned.clashes)}`);
+      process.exit(1);
+      return;
+    }
+    const planCount = planned.plans.reduce((count, plan) => count + plan.toCopy.length, 0);
+    printDryRun(`Would initialize with profile "${profile}" — ${planCount} files`);
     return;
   }
 
   // ── Step 5a: Hub question ───────────────────────────────────────────────
   // Explicit opt-in only -- never inferred from repo content (a `ventures/`
-  // directory can legitimately exist in a consumer repo too, e.g. one this
-  // very init run just created via a governance-only profile). Written
+  // directory can legitimately exist in a consumer repo too). Written
   // explicitly either way so a future `spell update` retrofit wizard can
   // tell "asked and declined" apart from "predates this feature".
   let role: HubRole | undefined = flags.role;
@@ -595,22 +629,64 @@ export async function runInit(
     })) as PushPolicy;
   }
 
-  // ── Step 6: Write manifest ─────────────────────────────────────────────
-  const manifest: ArcaneManifest = {
-    version: packageVersion,
-    profile,
-    installedAt: new Date().toISOString(),
-    components: installedComponents,
-    ...(spell_scope ? { spell_scope } : {}),
-    ...(role ? { role } : {}),
-    ...(tracking_mode ? { tracking_mode, external_provider } : {}),
-    ...(subject_root !== undefined ? { subject_root } : {}),
-    ...(content_sensitivity ? { content_sensitivity } : {}),
-    ...(push_policy ? { push_policy } : {}),
-  };
-  await writeManifest(targetDir, manifest);
+  // ── Step 6: Copy files and write the manifest ──────────────────────────
+  // After every question, so a cancelled prompt has written nothing, and
+  // planned again because answering took time. Both writes stand or fall
+  // together.
+  const installedComponents: InstalledComponent[] = [];
+  const kept: string[] = [];
+  const leftovers: string[] = [];
+  const manifestFile = join(targetDir, ".arcane.json");
+  let createsManifest = false;
+  let copied: InstalledFiles | undefined;
+  let manifest: ArcaneManifest;
+  try {
+    planned = await planInstall();
+    if (planned.clashes.length > 0) {
+      refuseClashes(planned.clashes);
+      return;
+    }
+    const toCopy = planned.plans.flatMap((plan) => plan.toCopy);
+    copied = await executeInstallPlan({ toCopy }, targetDir, { leftovers });
+    for (const plan of planned.plans) {
+      const files = plan.toCopy.map((f) => f.file);
+      const fileHashes = Object.fromEntries(files.map((file) => [file, copied!.fileHashes[file]]));
+      installedComponents.push({ name: plan.component.name, files, installedVersion: packageVersion, fileHashes });
+      kept.push(...plan.kept.map((f) => f.file));
+    }
+    manifest = {
+      version: packageVersion,
+      profile,
+      installedAt: new Date().toISOString(),
+      components: installedComponents,
+      ...(spell_scope ? { spell_scope } : {}),
+      ...(role ? { role } : {}),
+      ...(tracking_mode ? { tracking_mode, external_provider } : {}),
+      ...(subject_root !== undefined ? { subject_root } : {}),
+      ...(content_sensitivity ? { content_sensitivity } : {}),
+      ...(push_policy ? { push_policy } : {}),
+    };
+    createsManifest = await lstat(manifestFile).then(
+      () => false,
+      () => true,
+    );
+    await writeManifest(targetDir, manifest);
+  } catch (err) {
+    if (createsManifest) await rm(manifestFile, { force: true }).catch(() => leftovers.push(".arcane.json"));
+    leftovers.push(...((await copied?.rollback()) ?? []));
+    failInit(err, leftovers);
+    return;
+  }
 
-  printSuccess(`Initialized with profile "${profile}" — ${fileCount} files installed`);
+  // Show compact category summary (not 60 individual file paths)
+  for (const group of groups) {
+    printStep(`${group.icon} ${group.count} ${group.label}`);
+  }
+  if (kept.length > 0) {
+    printInfo(`Kept your existing files, unchanged${options.force ? " (--force never replaces them)" : ""}: ${kept.join(", ")}`);
+  }
+
+  printSuccess(`Initialized with profile "${profile}" — ${copied.files.length} files installed`);
 
   // A scripted install leaves unflagged questions unset (PRD D-02): say which,
   // and the exact line that answers them.
@@ -624,12 +700,15 @@ export async function runInit(
   // Wrapped: a failure here must not surface as a raw stack trace after
   // "Initialized successfully", leaving a manifest that says "blocked" while
   // the operator believes they are protected.
+  // Names of the hooks now in place, for the commit hint.
+  const hooks: string[] = [];
   if (push_policy === "blocked" || push_policy === "guarded") {
     try {
       if (push_policy === "blocked") {
         const controls = await applyBlockedPushControls(targetDir, {
           emit: (m) => (m.level === "warning" ? printWarning(m.text) : printInfo(m.text)),
         });
+        if (hookInForce(controls.hook)) hooks.push("pre-push");
         // A flag-driven, non-interactive init must not read as success while
         // the recorded block is only partly in force (ARC-034 decision 5).
         if (!hookInForce(controls.hook) || controls.urls.some((u) => u.status === "failed")) {
@@ -664,6 +743,7 @@ export async function runInit(
   if (push_policy !== "blocked") {
     try {
       const hook = await installClosedPrWarningHook(targetDir);
+      if (hook.status === "installed" || hook.status === "already-ours") hooks.push("pre-push");
       if (hook.status === "installed") {
         printInfo("Installed a pre-push hook that warns when the current branch's PR is already closed or merged.");
       }
@@ -690,6 +770,7 @@ export async function runInit(
   // "Initialized successfully".
   try {
     const hook = await installSecretsPrecommitHook(targetDir);
+    if (hook.status === "installed" || hook.status === "already-ours") hooks.push("pre-commit");
     if (hook.status === "installed") {
       printInfo("Installed a pre-commit hook that scans staged content for leaked credentials.");
     } else if (hook.status === "refused-unreadable-config") {
@@ -718,6 +799,7 @@ export async function runInit(
   }
 
   // ── Step 7: Offer agent setup (for full and lite profiles) ─────────────
+  let agentFiles: string[] = [];
   let agentsConfigured = false;
   if (hasAgents && !options.profile) {
     console.log();
@@ -727,7 +809,7 @@ export async function runInit(
     });
 
     if (setupAgents) {
-      await runAgentsInit({}, targetDir, assetsDir);
+      agentFiles = await runAgentsInit({}, targetDir, assetsDir);
       agentsConfigured = true;
     }
   }
@@ -767,10 +849,21 @@ export async function runInit(
         "`git add --renormalize .`). Review and commit that as its own change.",
     );
   }
-  printNextStep(
-    step++,
-    `Commit the new files: git add .arcane .github .claude AGENTS.md CLAUDE.md .arcane.json${wroteGitattributes ? " .gitattributes" : ""}`,
-  );
+  const written = [...installedComponents.flatMap((c) => c.files), ".arcane.json", ...agentFiles];
+  for (const hook of hooks) {
+    // Absent here when targetDir is a subdirectory: hooks sit at the repository root.
+    if (await fileExists(join(targetDir, ARCANE_HOOKS_DIR, hook))) written.push(`${ARCANE_HOOKS_DIR}/${hook}`);
+  }
+  try {
+    const { args, ignored } = await stageHint(targetDir, written, !repoNotFound);
+    if (ignored.length > 0) {
+      const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
+      printWarning(`Left out of the command below (Git-ignored): ${ignored.slice(0, 3).join(", ")}${more}.`);
+    }
+    if (args.length > 0) printNextStep(step++, `Commit the new files: git add ${args.join(" ")}`);
+  } catch {
+    printWarning("Could not work out what to stage. Review `git status` before committing.");
+  }
   console.log();
 }
 
