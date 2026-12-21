@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.3] - 2026-12-21
+
+### Fixed
+
+- `spell add --force` no longer replaces your project documents, `.gitignore` or `.gitattributes`, or records them as Arcane's, which made a later `spell uninstall` delete them. An `.arcane.json` that an earlier `--force` already wrote still lists them.
+- `spell update` no longer replaces a project document that is a link to a missing file.
+- `spell init` no longer needs to read a project document it is going to keep.
+- The `git add` command printed after `spell init` leaves out files inside a submodule or nested clone, and says so. It could stage the submodule's pointer.
+- Cancelling agent setup at the end of `spell init` skips only that step instead of ending in a stack trace.
+- A script that runs `spell init` with uncommitted changes in the repository no longer stops with a stack trace. It continues, or with `--force` refuses with a clean error.
+
 ## [1.32.2] - 2026-12-21
 
 ### Fixed
