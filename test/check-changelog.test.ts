@@ -12,7 +12,7 @@ import {
  * The changelog gate: a version bump without a CHANGELOG.md entry used to
  * reach npm silently, because release-drift.yml cut the Release on the
  * merge and nothing read the changelog. ci.yml now runs this check, and
- * release-drift.yml runs it again before creating a Release.
+ * publish.yml runs it again before creating a Release.
  */
 
 const ROOT_DIR = process.cwd();
@@ -112,8 +112,9 @@ describe("checkChangelog", () => {
     ]);
   });
 
-  it("release-drift.yml runs the shared gate before publishing", async () => {
-    const workflow = await readFile(join(ROOT_DIR, ".github", "workflows", "release-drift.yml"), "utf8");
-    expect(workflow).toMatch(/node scripts\/check-changelog\.ts --publishing\s+echo "Creating Release[^\n]+\s+gh release create/);
+  it("publish.yml runs the shared gate before publishing", async () => {
+    const workflow = await readFile(join(ROOT_DIR, ".github", "workflows", "publish.yml"), "utf8");
+    expect(workflow).toContain("scripts/check-changelog.ts --publishing");
+    expect(workflow.indexOf("--publishing")).toBeLessThan(workflow.indexOf("gh release create"));
   });
 });

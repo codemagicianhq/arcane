@@ -5,14 +5,8 @@
  * CI gate: fails when CHANGELOG.md has no entry for package.json's version,
  * or when the file strays from its own format.
  *
- * release-drift.yml cuts a GitHub Release and starts the npm publish the
- * moment a merge puts package.json ahead of npm. Nothing checked that the
- * release had a changelog entry, so a bump merged without one shipped
- * silently. This gate runs in ci.yml, so the pull request that bumps the
- * version fails before it merges; release-drift.yml runs the same
- * check right before it creates the Release, with the current UTC date as
- * the expected publication date.
- *
+ * CI checks the heading on each PR. The manually dispatched Publish workflow
+ * checks the UTC date again before creating a new GitHub Release.
  * Rules (Keep a Changelog, as this file applies it):
  *   1. Every `## [...]` heading is `## [x.y.z] - YYYY-MM-DD`, or
  *      `## [Unreleased]` for changes merged before the next bump.
