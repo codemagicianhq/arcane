@@ -3112,15 +3112,23 @@ Arcane's once, then recorded; a first roster adopts only identical files. It doe
 OpenClaw workspaces, which several repositories share, or change decision 7: leftovers after an
 opt-out are still only reported.
 
-**Correction (2026-12-21), for the operator to accept with the change that carries it:** the amendment
-above treated an unrecorded file "still in the rendered format" as Arcane's. That was a guess, and it
-replaced an edit made inside such a file without saying so. An unrecorded file is now Arcane's only
-when it is byte for byte (line endings aside) what the bundled definition renders, on a first roster
-or a later one. All releases through 1.32.2 render the same stock files, so older installs keep
-regenerating. The cost is a file rendered from a customized definition with no record: it is kept and
-named once that definition changes again, until the operator removes it. So is the ready-made
-`mercurio.agent.md` that releases through 0.22.3 copied in, whose last rule reads `[object Object]`,
-where no later `spell agents sync` has replaced it.
+**Amendment (2026-12-21, uninstall), for the operator to accept with the change that carries it:**
+`spell uninstall` removes repository agent files one by one, never the `.github/agents` directory
+with whatever is in it. A file goes when it still matches its recorded hash or is identical to what
+the roster renders now; everything else is kept and named. The rendered format is not proof here, as
+it is for sync on an install with no record: sync rewrites a file, while this deletes it, and an edit
+made inside the format would be lost. The price is that such an install can keep files Arcane wrote.
+
+**Correction (2026-12-21), for the operator to accept with the change that carries it:** the first
+amendment above treated an unrecorded file "still in the rendered format" as Arcane's. That was a
+guess, and it replaced an edit made inside such a file without saying so. An unrecorded file is now
+Arcane's only when it is byte for byte (line endings aside) what the bundled definition renders, on
+a first roster or a later one. All releases through 1.32.2 render the same stock files, so older
+installs keep regenerating. The cost is a file rendered from a customized definition with no record:
+it is kept and named once that definition changes again, until the operator removes it. So is the
+ready-made `mercurio.agent.md` that releases through 0.22.3 copied in, whose last rule reads
+`[object Object]`, where no later `spell agents sync` has replaced it. This also ends the difference
+the uninstall amendment describes: the rendered format is no longer proof for sync either.
 
 ---
 

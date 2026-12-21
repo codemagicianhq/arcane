@@ -414,7 +414,9 @@ The `git add` line it prints at the end names what that run wrote or updated, wi
 
 Where there is no record, because the install predates it or the repository has no `.arcane.json`, a file is regenerated only if it is exactly the one Arcane ships for that persona. A persona you had already customized is kept and named when its definition changes again: delete the file and run `spell agents sync` to regenerate it.
 
-This covers `.github/agents` only. The OpenClaw workspace files are still rewritten on every run (`spell agents sync --no-openclaw` skips them), and `spell uninstall` still removes the whole `.github/agents` directory.
+`spell uninstall` deletes an agent file only when it still matches that record, or is identical to what Arcane would write now. It names everything else in `.github/agents`, keeps it, and removes the directory only if that leaves it empty; `--dry-run` lists both. On an install with no record, a file rendered from an earlier definition or version is therefore kept: delete it yourself.
+
+This covers `.github/agents` only. The OpenClaw workspace files are still rewritten on every run (`spell agents sync --no-openclaw` skips them), and `spell uninstall` still removes `.arcane/agents/` and `.arcane/agents.yaml`, your changes to them included.
 
 ### What `spell update` installs
 

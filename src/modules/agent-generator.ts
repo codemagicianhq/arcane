@@ -18,6 +18,7 @@
  * at .arcane/generated/openclaw-roster.json for the user to apply manually.
  */
 
+import type { Dirent } from "node:fs";
 import { writeFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -37,7 +38,7 @@ import {
 
 /** The files `spell agents sync` writes into each OpenClaw workspace. */
 const OPENCLAW_WORKSPACE_FILES = ["IDENTITY.md", "SOUL.md", "TOOLS.md"] as const;
-import { loadAgentDefinition, projectAgentsDir } from "./agent-loader.js";
+import { loadAgentDefinition, loadRoster, projectAgentsDir } from "./agent-loader.js";
 import { userAgentFanoutPath, type FanoutFile } from "./user-tier.js";
 
 // ─── Resolved entry (definition + roster entry joined) ───────────────────────
@@ -46,6 +47,43 @@ interface ResolvedEntry {
   entry: AgentRosterEntry;
   def: AgentDefinition;
   displayName: string;
+}
+
+/** Joins each roster entry to its definition: the project's, else the packaged one. */
+async function resolveRosterEntries(
+  roster: AgentRoster,
+  projectDefs: string,
+  bundledDefs: string | undefined,
+): Promise<{ resolved: ResolvedEntry[]; missing: string[] }> {
+  const resolved: ResolvedEntry[] = [];
+  const missing: string[] = [];
+  for (const entry of roster.roster) {
+    let def: AgentDefinition;
+    try {
+      // Prefer the project's customized version
+      def = await loadAgentDefinition(projectDefs, entry.definition);
+    } catch {
+      try {
+        // Fall back to bundled template
+        if (bundledDefs === undefined) throw new Error("no packaged definitions");
+        def = await loadAgentDefinition(bundledDefs, entry.definition);
+      } catch {
+        missing.push(entry.definition);
+        continue;
+      }
+    }
+    resolved.push({
+      entry,
+      def,
+      displayName: entry.name ?? entry.definition,
+    });
+  }
+  return { resolved, missing };
+}
+
+/** Lowercase, spaces → hyphens (e.g. "QA Lead" → "qa-lead"). */
+function agentSlug(displayName: string): string {
+  return displayName.toLowerCase().replace(/\s+/g, "-");
 }
 
 // ─── Content renderers ───────────────────────────────────────────────────────
@@ -235,8 +273,14 @@ ${rows}
 
 // ─── Existing repository agent files ─────────────────────────────────────────
 
-/** Why `spell agents` left a repository agent file as it was. */
-export type KeptAgentFileReason = "unrecorded" | "edited";
+/** Why `spell agents` or `spell uninstall` left a repository agent file as it was. */
+export type KeptAgentFileReason = "unrecorded" | "edited" | "link";
+
+export const KEPT_AGENT_FILE_REASONS: Readonly<Record<KeptAgentFileReason, string>> = {
+  unrecorded: "Arcane has no record of writing it",
+  edited: "edited since Arcane wrote it",
+  link: "it is a link",
+};
 
 export interface KeptAgentFile {
   /** Repository-relative POSIX path. */
@@ -272,6 +316,90 @@ async function planAgentFile(
   if (recorded !== undefined) return (await fileMatchesHash(target, recorded)) ? "write" : "edited";
   const stockContent = await stock();
   return stockContent !== undefined && existing === hashContent(stockContent) ? "write" : "unrecorded";
+}
+
+// ─── Removing repository agent files ─────────────────────────────────────────
+
+export const REPO_AGENTS_DIR = ".github/agents";
+
+export interface AgentRemovalPlan {
+  /** Repository-relative paths of the agent files that are Arcane's and unchanged. */
+  remove: string[];
+  /** Everything else in the directory. A folder ends in "/". */
+  keep: KeptAgentFile[];
+}
+
+/** True for an agent file in the repository's own `.github/agents`. */
+export function isRepoAgentFile(file: string): boolean {
+  return /^\.github\/agents\/[^/\\]+\.agent\.md$/.test(file);
+}
+
+/** Path → hash of the agent file each rostered persona renders to today. */
+async function renderedAgentHashes(
+  targetDir: string,
+  assetsDir: string | undefined,
+): Promise<Map<string, string>> {
+  let roster: AgentRoster;
+  try {
+    roster = await loadRoster(targetDir, "repo");
+  } catch {
+    return new Map(); // no roster, or one that cannot be read: it proves nothing
+  }
+  const { resolved } = await resolveRosterEntries(
+    roster,
+    projectAgentsDir(targetDir, "repo"),
+    assetsDir === undefined ? undefined : join(assetsDir, "agents"),
+  );
+  return new Map(
+    resolved
+      .filter(({ def }) => def.clients.copilot?.agent_file)
+      .map(({ def, displayName }) => [
+        `${REPO_AGENTS_DIR}/${agentSlug(displayName)}.agent.md`,
+        hashContent(renderCopilotAgent(def, displayName)),
+      ]),
+  );
+}
+
+/**
+ * What `spell uninstall` may delete from `.github/agents`: an `.agent.md` file
+ * that still matches the hash recorded for it, or is identical to what the
+ * roster renders now. Arcane's format alone proves nothing here, because an
+ * edit made inside it would be deleted. So an install with no record keeps a
+ * file rendered from an earlier definition or version.
+ */
+export async function planAgentRemoval(
+  targetDir: string,
+  assetsDir: string | undefined,
+  recorded: Record<string, string>,
+): Promise<AgentRemovalPlan> {
+  const plan: AgentRemovalPlan = { remove: [], keep: [] };
+  let entries: Dirent[];
+  try {
+    entries = await readdir(join(targetDir, REPO_AGENTS_DIR), { withFileTypes: true });
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return plan;
+    throw err;
+  }
+  const rendered = await renderedAgentHashes(targetDir, assetsDir);
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const path = `${REPO_AGENTS_DIR}/${entry.name}`;
+    const record = recorded[path];
+    if (entry.isFile() && entry.name.endsWith(".agent.md")) {
+      const absolute = join(targetDir, path);
+      if (
+        hashContent(await readFile(absolute)) === rendered.get(path) ||
+        (record !== undefined && (await fileMatchesHash(absolute, record)))
+      ) {
+        plan.remove.push(path);
+        continue;
+      }
+    }
+    // A link is the project's own arrangement, whatever it points at.
+    const reason = entry.isSymbolicLink() ? "link" : record === undefined ? "unrecorded" : "edited";
+    plan.keep.push({ path: entry.isDirectory() ? `${path}/` : path, reason });
+  }
+  return plan;
 }
 
 // ─── Sync result ─────────────────────────────────────────────────────────────
@@ -347,7 +475,6 @@ export async function syncAgents(
   const repoFiles: string[] = [];
   const synced: string[] = [];
   const skipped: string[] = [];
-  let hasUnresolvedRoles = false;
   const branchNaming = renderBranchNamingSection(await loadBranchNamingFragment(assetsDir));
 
   // CS-06 / ARC-047. Two independent axes, deliberately not one flag:
@@ -368,28 +495,9 @@ export async function syncAgents(
   const projectDefs = options.definitionsDir ?? projectAgentsDir(targetDir, userTier ? "user" : "repo");
   const bundledDefs = join(assetsDir, "agents");
 
-  const resolved: ResolvedEntry[] = [];
-  for (const entry of roster.roster) {
-    let def: AgentDefinition;
-    try {
-      // Prefer the project's customized version
-      def = await loadAgentDefinition(projectDefs, entry.definition);
-    } catch {
-      try {
-        // Fall back to bundled template
-        def = await loadAgentDefinition(bundledDefs, entry.definition);
-      } catch {
-        skipped.push(`${entry.definition} (definition not found)`);
-        hasUnresolvedRoles = true;
-        continue;
-      }
-    }
-    resolved.push({
-      entry,
-      def,
-      displayName: entry.name ?? entry.definition,
-    });
-  }
+  const { resolved, missing } = await resolveRosterEntries(roster, projectDefs, bundledDefs);
+  skipped.push(...missing.map((definition) => `${definition} (definition not found)`));
+  const hasUnresolvedRoles = missing.length > 0;
 
   // ── OpenClaw output ──────────────────────────────────────────────────────
   // Never at the user tier: OpenClaw workspaces already live under
@@ -502,8 +610,7 @@ export async function syncAgents(
 
     for (const { entry, def, displayName } of resolved) {
       if (!def.clients.copilot?.agent_file) continue;
-      // Slugify: lowercase, spaces → hyphens (e.g. "QA Lead" → "qa-lead.agent.md")
-      const slug = displayName.toLowerCase().replace(/\s+/g, "-");
+      const slug = agentSlug(displayName);
       const fileName = `${slug}.agent.md`;
       const content = userTier
         ? renderUserTierAgent(def, displayName)

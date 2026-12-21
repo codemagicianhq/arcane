@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.32.4] - 2026-12-21
+## [1.32.6] - 2026-12-21
 
 ### Fixed
 
@@ -22,6 +22,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 ### Changed
 
 - With no record, an agent file you customized through `.arcane/agents/<role>.yaml` is kept and named when that definition has changed since. Delete the file and run `spell agents sync` to regenerate it. The same goes for a `mercurio.agent.md` that a release through 0.22.3 copied in and nothing has regenerated since: its last rule reads `[object Object]`.
+
+## [1.32.4] - 2026-12-21
+
+### Fixed
+
+- `spell uninstall` no longer deletes the whole `.github/agents` directory, agent files you wrote included. It deletes only the agent files Arcane wrote that are unchanged, names everything it keeps, and removes the directory only when that leaves it empty. `--dry-run` lists both.
+
+### Changed
+
+- On an install with no `agentFiles` record, `spell uninstall` removes only the agent files identical to what Arcane would write now from the repository's roster. A file rendered from an earlier definition or version is kept for you to delete.
 
 ## [1.32.2] - 2026-12-21
 

@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ArcaneManifest } from "../src/types.js";
+import { hashContent } from "../src/modules/copier.js";
 import { canonicalSpellPath } from "../src/modules/spell-compiler.js";
 import { USER_FANOUT_PATHS, storeSpellPath, syncUserTierFanout } from "../src/modules/user-tier.js";
 import { resolveBuiltCli, BUILT_CLI_SKIP_REASON } from "./helpers/resolve-cli.js";
@@ -264,14 +265,53 @@ describe("spell uninstall — handler", () => {
 
   // ─── Agent sync output cleanup ─────────────────────────────────────────────
 
-  it("removes .github/agents/ directory on uninstall", async () => {
-    await writeManifest(tmpDir, { components: [] });
+  // The ownership rules are covered in agent-file-ownership.test.ts.
+  it("removes recorded agent files, then the emptied .github/agents/ directory", async () => {
+    await writeManifest(tmpDir, {
+      components: [],
+      agentFiles: {
+        ".github/agents/architect.agent.md": hashContent("content"),
+        ".github/agents/qa-lead.agent.md": hashContent("content"),
+      },
+    });
     await seedFile(tmpDir, ".github/agents/architect.agent.md");
     await seedFile(tmpDir, ".github/agents/qa-lead.agent.md");
 
     await runUninstall({ yes: true }, tmpDir);
 
     expect(await fileExists(join(tmpDir, ".github/agents"))).toBe(false);
+  });
+
+  // Older installs track agent files under the retired `agent-files` component.
+  it("holds a component-tracked agent file to the same rule", async () => {
+    const unchanged = ".github/agents/architect.agent.md";
+    const edited = ".github/agents/qa-lead.agent.md";
+    await writeManifest(tmpDir, {
+      components: [
+        {
+          name: "agent-files",
+          files: [unchanged, edited],
+          installedVersion: PACKAGE_VERSION,
+          fileHashes: { [unchanged]: hashContent("content"), [edited]: hashContent("content") },
+        },
+      ],
+    });
+    await seedFile(tmpDir, unchanged);
+    await seedFile(tmpDir, edited, "my own words");
+
+    await runUninstall({ yes: true }, tmpDir);
+
+    expect(await fileExists(join(tmpDir, unchanged))).toBe(false);
+    expect(await fs.readFile(join(tmpDir, edited), "utf8")).toBe("my own words");
+  });
+
+  it("keeps agent files it has no record of writing", async () => {
+    await writeManifest(tmpDir, { components: [] });
+    await seedFile(tmpDir, ".github/agents/reviewer.agent.md");
+
+    await runUninstall({ yes: true }, tmpDir);
+
+    expect(await fileExists(join(tmpDir, ".github/agents/reviewer.agent.md"))).toBe(true);
   });
 
   it("removes .arcane/agents/ directory and agents.yaml on uninstall", async () => {
