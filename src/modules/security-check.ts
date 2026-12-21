@@ -85,14 +85,20 @@ function dependenciesPresent(packages: Record<string, unknown>, path: string, de
   const owner = packages[path];
   if (!object(owner)) return false;
   return Object.entries(deps).every(([name, range]) => {
-    if (typeof range !== "string" || !semver.validRange(range)) return false;
+    if (typeof range !== "string") return false;
+    // npm aliases identify the advisory target separately from the install path.
+    // Validate the spec even when an optional peer is absent.
+    const alias = /^npm:((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@([^@]+)$/.exec(range);
+    const requested = alias ? alias[2] : range;
+    if (!requested.trim() || !semver.validRange(requested)) return false;
     const expected = path ? overrideFor(pkg, path.split("node_modules/").pop()!,
-      String(owner.version), name, range) : range;
+      String(owner.version), name, requested) : requested;
     let parent = path;
     for (;;) {
       const child = packages[(parent ? parent + "/" : "") + "node_modules/" + name];
       if (child !== undefined) {
-        return object(child) && typeof child.version === "string" && semver.satisfies(child.version, expected);
+        return object(child) && (!alias || child.name === alias[1])
+          && typeof child.version === "string" && semver.satisfies(child.version, expected);
       }
       if (!parent) {
         const meta = object(peerMeta) && peerMeta[name];

@@ -49,6 +49,20 @@ async function reviewedKeys(root: string, path?: string, digest?: string): Promi
 
 type Finding = ReturnType<typeof scanLines>[number] & { fingerprint: string };
 
+// Identify candidates for manual review only. A signature never grants an exception.
+function imageKind(file: string, bytes: Buffer): string | undefined {
+  const header = bytes.subarray(0, 8).toString("hex");
+  if (/\.png$/i.test(file) && header === "89504e470d0a1a0a") return "png";
+  if (/\.jpe?g$/i.test(file) && header.startsWith("ffd8ff")
+    && bytes.subarray(-2).toString("hex") === "ffd9") return "jpeg";
+  if (/\.gif$/i.test(file) && /^47494638(37|39)61/.test(header)
+    && bytes.at(-1) === 0x3b) return "gif";
+  if (/\.ico$/i.test(file) && header.startsWith("00000100") && bytes.length >= 22) {
+    const count = bytes.readUInt16LE(4);
+    if (count && 6 + 16 * count <= bytes.length) return "ico";
+  }
+}
+
 export async function scanText(root: string, path?: string, digest?: string) {
   const keys = await reviewedKeys(root, path, digest);
   const findings: Finding[] = [];
@@ -73,9 +87,9 @@ export async function scanText(root: string, path?: string, digest?: string) {
         const bytes = await readFile(path);
         const file = relative(root, path);
         if (bytes.includes(0)) {
-          // Only individually reviewed PNG bytes may leave the text scan scope.
-          if (/\.png$/i.test(file) && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
-            const fingerprint = sha(JSON.stringify(["png", file, sha(bytes)]));
+          const kind = imageKind(file, bytes);
+          if (kind) {
+            const fingerprint = sha(JSON.stringify([kind, file, sha(bytes)]));
             const accepted = keys.has(fingerprint);
             assets.push({ file, fingerprint, reviewed: accepted });
             if (accepted) continue;

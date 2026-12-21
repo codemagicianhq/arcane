@@ -56,6 +56,12 @@ Run `spell security prepare-export` manually in a trusted environment. This is t
 
 The collector supports up to 10,000 unique lowercase public npm names and 500,000 upstream rows. Requests time out after 30 seconds and decoded responses are capped at 32 MiB each. A paginated API cannot guarantee a transactional snapshot. The collector checks for drift and the approver remains responsible for source completeness. The converter also accepts separately prepared mirror exports.
 
+### Reuse a local GitHub CLI login
+
+For interactive collection, use `spell security refresh-feed prepare --github-cli` or `spell security prepare-export --github-cli` with the same approved catalog and protected paths. Use a trusted PATH with GitHub CLI installed. Check `gh auth status --hostname github.com` first and sign in with `gh auth login --hostname github.com` if needed. Unset `ARCANE_SECURITY_GITHUB_TOKEN` when using this option.
+
+The collector requests the active github.com credential from the default GitHub CLI configuration without prompting. It ignores ambient GitHub token and host overrides. The credential stays in memory and is sent only to GitHub GraphQL. A local login may carry broader permissions than a dedicated collector token. Keep using a restricted credential for unattended jobs. Promotion does not accept this flag or need GitHub credentials. Freshness and independent approval requirements still apply.
+
 ### Refresh a trusted feed in two jobs
 
 Use a trusted installation outside the checkout. These commands are inert until invoked. They do not register jobs. Use the same independently approved catalog and catalog SHA-256 in both jobs. Set `ARCANE_SECURITY_INBOX` to an existing protected absolute directory outside the checkout on a filesystem that supports hard links. Keep the live feed in a separate directory writable only by the promoter.
@@ -65,13 +71,13 @@ Use a trusted installation outside the checkout. These commands are inert until 
 3. Run `spell security refresh-feed promote`. It selects only the approved file, verifies its bytes, catalog identity, exact package membership, provenance and freshness, and rejects rollback. Repeating the same approval never extends the source time. Promotion serializes writers with an adjacent lock directory and atomically replaces the feed. After a crash, check that no promoter is running before removing an abandoned lock.
 4. Require promotion success before releasing downstream checks. Mount the resulting feed read-only for the runners. Pass the successful promoter’s protected `feed_sha256` result as `ARCANE_SECURITY_FEED_SHA256` to both daily and weekly checks. Require that value in the job before executing the CLI. If set, a mismatch fails coverage even for an otherwise fresh feed. Legacy runs without this optional pin still rely on protected storage. On any failure, alert the operator and stop the run even if an older feed is still readable. Collect early enough for review before the oldest source reaches 24 hours. Retain or expire candidates under the protected store's retention policy. The GitHub and Azure templates only consume the feed.
 
-### Review recurring weekly flags and PNG assets
+### Review recurring weekly flags and image assets
 
-With no review configured the weekly check remains strict. Inspect the protected `weekly.json` report and the corresponding files at the scanned revision. Review each entry in `text.findings` and `text.assets` individually. Investigate possible credentials and unsafe code before accepting any exception. Confirm that each proposed image really is a non-source asset. Never approve all results automatically.
+With no review configured the weekly check remains strict. Inspect the protected `weekly.json` report and the corresponding files at the scanned revision. Review each entry in `text.findings` and `text.assets` individually. Investigate possible credentials and unsafe code before accepting any exception. Only PNG, JPEG, GIF and ICO files with matching signatures are eligible. Decode each proposed image independently and confirm it is a non-source asset. A signature alone cannot establish this. Never approve all results automatically.
 
 Store only the selected `fingerprint` strings as a JSON array in a protected, repository-specific file outside the checkout. Set `ARCANE_SECURITY_WEEKLY_REVIEW` to its absolute path and `ARCANE_SECURITY_WEEKLY_REVIEW_SHA256` to the independently pinned lowercase SHA-256 of the file bytes. Rerun `spell security check weekly`. Missing halves, malformed arrays and changed review files fail the run. To revoke exceptions remove the corresponding entries, repin and rerun. Neither setting is needed for daily checks.
 
-The weekly command prints separate reviewed counts. Protected evidence retains reviewed findings in `text.reviewed` and PNG decisions in `text.assets`. Fingerprints bind the relative path and full file bytes, plus the line and rule for findings. Changes reopen review. A renamed or edited image loses its exception. Links, oversized files, other binary formats and unreadable inputs remain gaps. Dependency checks and PR readiness do not use weekly exceptions. The notification history alone never clears a finding.
+The weekly command prints separate reviewed counts. Protected evidence retains reviewed findings in `text.reviewed` and image decisions in `text.assets`. Fingerprints bind the relative path and full file bytes, plus the line and rule for findings. Changes reopen review. A renamed or edited image loses its exception. Links, oversized files, other binary formats and unreadable inputs remain gaps. Dependency checks and PR readiness do not use weekly exceptions. The notification history alone never clears a finding.
 
 ### Import an approved offline feed
 
