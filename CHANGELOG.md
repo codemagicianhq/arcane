@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.2] - 2026-12-21
+
+### Fixed
+
+- Agent setup no longer replaces a `.github/agents/<name>.agent.md` that Arcane did not write. `spell init`, `spell agents init` and `spell agents sync` leave it as it is, name it, and leave it out of the printed `git add` line.
+
+### Changed
+
+- `spell agents sync` also keeps your edits to an agent file Arcane wrote, and names the file. Move or delete the file and sync again to take Arcane's version; edit `.arcane/agents/<role>.yaml` to change a persona.
+- `.arcane.json` records the agent files Arcane wrote, under `agentFiles`. The first run on an existing install regenerates the files still in Arcane's format, as before, and records them. An edit made inside one before that first run is replaced, as it was before; a section added at its end keeps the file.
+
 ## [1.32.1] - 2026-12-21
 
 ### Fixed

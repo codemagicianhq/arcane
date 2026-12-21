@@ -28,7 +28,12 @@ import type {
   AgentSyncOptions,
 } from "../types.js";
 import { mergeIntoFile } from "./merger.js";
-import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
+import {
+  fileMatchesHash,
+  hashContent,
+  validateRealTargetDirectory,
+  validateRealTargetFile,
+} from "./copier.js";
 
 /** The files `spell agents sync` writes into each OpenClaw workspace. */
 const OPENCLAW_WORKSPACE_FILES = ["IDENTITY.md", "SOUL.md", "TOOLS.md"] as const;
@@ -228,6 +233,58 @@ ${rows}
 `;
 }
 
+// ─── Existing repository agent files ─────────────────────────────────────────
+
+/** Why `spell agents` left a repository agent file as it was. */
+export type KeptAgentFileReason = "unrecorded" | "edited";
+
+export interface KeptAgentFile {
+  /** Repository-relative POSIX path. */
+  path: string;
+  reason: KeptAgentFileReason;
+}
+
+/**
+ * True when `content` has the layout `renderCopilotAgent` writes for this
+ * persona, ending at its Tools block. It is how an install made before the
+ * `agentFiles` record is recognized; the role text is not compared, so a file
+ * rendered from an earlier definition still counts.
+ */
+function isRenderedAgent(content: string, name: string): boolean {
+  const text = content.replace(/\r\n?/g, "\n");
+  return (
+    text.startsWith(`---\nname: ${name}\ndescription: `) &&
+    text.includes("\n## Role\n") &&
+    text.includes("\n## Behavioral Rules\n") &&
+    /\n## Tools\n\n\*\*Allowed:\*\*[^\n]*\n\*\*Denied:\*\*[^\n]*\n*$/.test(text)
+  );
+}
+
+/**
+ * What to do with the repository agent file at `target`, under ARC-038 as the
+ * user tier applies it to its fan-out: write what is absent or still as Arcane
+ * wrote it, leave everything else.
+ */
+async function planAgentFile(
+  target: string,
+  content: string,
+  name: string,
+  recorded: string | undefined,
+  adoptRendered: boolean,
+): Promise<"write" | "unchanged" | KeptAgentFileReason> {
+  let existing: string;
+  try {
+    existing = await readFile(target, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "write";
+    throw err;
+  }
+  // Identical to what would be written: nothing to lose by calling it ours.
+  if (hashContent(existing) === hashContent(content)) return "unchanged";
+  if (recorded !== undefined) return (await fileMatchesHash(target, recorded)) ? "write" : "edited";
+  return adoptRendered && isRenderedAgent(existing, name) ? "write" : "unrecorded";
+}
+
 // ─── Sync result ─────────────────────────────────────────────────────────────
 
 export interface SyncResult {
@@ -255,6 +312,14 @@ export interface SyncResult {
    * they are named for the operator to remove, never removed here.
    */
   unmanagedAgentFiles: string[];
+  /** Repository agent files left as they were: not written by Arcane, or edited since. */
+  keptAgentFiles: KeptAgentFile[];
+  /**
+   * The manifest's `agentFiles` record as it should now read. Undefined when
+   * this run wrote no repository agent files (dry run, user tier, opted out,
+   * `--no-copilot`), so the caller leaves the record alone.
+   */
+  agentFileHashes?: Record<string, string>;
 }
 
 // ─── Main sync function ───────────────────────────────────────────────────────
@@ -304,6 +369,8 @@ export async function syncAgents(
   const repoOptedOut = !userTier && options.spellScope === "user";
   const userAgentFiles: FanoutFile[] = [];
   const unmanagedAgentFiles: string[] = [];
+  const keptAgentFiles: KeptAgentFile[] = [];
+  let agentFileHashes: Record<string, string> | undefined;
 
   // ── Load all definitions ──────────────────────────────────────────────────
   // When the roster came from the user tier, its definition files come with
@@ -442,6 +509,8 @@ export async function syncAgents(
       await mkdir(repoOptedOut ? join(targetDir, ".github") : agentsDir, { recursive: true });
     }
 
+    const hashes = { ...options.recordedAgentFiles };
+
     for (const { def, displayName } of resolved) {
       if (!def.clients.copilot?.agent_file) continue;
       // Slugify: lowercase, spaces → hyphens (e.g. "QA Lead" → "qa-lead.agent.md")
@@ -467,17 +536,36 @@ export async function syncAgents(
       // picker entry beside the tier's, not replace it.
       if (repoOptedOut) continue;
 
-      if (!options.dryRun) {
-        // The file name comes from the roster, which is repository content:
-        // a name that walks out of the repository is refused here too.
-        validateRealTargetFile(targetDir, `.github/agents/${fileName}`);
-        await writeFile(join(agentsDir, fileName), content, "utf8");
-        repoFiles.push(`.github/agents/${fileName}`);
-      } else {
-        console.log(`  [dry-run] Would write: .github/agents/${fileName}`);
+      const agentFile = `.github/agents/${fileName}`;
+      // The file name comes from the roster, which is repository content: a
+      // name that walks out of the repository is refused before it is read.
+      if (!options.dryRun) validateRealTargetFile(targetDir, agentFile);
+      const plan = await planAgentFile(
+        join(agentsDir, fileName),
+        content,
+        displayName,
+        hashes[agentFile],
+        options.adoptRenderedAgentFiles === true,
+      );
+      if (plan === "unrecorded" || plan === "edited") {
+        keptAgentFiles.push({ path: agentFile, reason: plan });
+        continue;
       }
-      synced.push(`.github/agents/${fileName}`);
+
+      if (!options.dryRun) {
+        if (plan === "write") await writeFile(join(agentsDir, fileName), content, "utf8");
+        hashes[agentFile] = hashContent(content);
+        repoFiles.push(agentFile);
+      } else if (plan === "write") {
+        console.log(`  [dry-run] Would write: ${agentFile}`);
+      }
+      synced.push(agentFile);
     }
+
+    // An adopting run that could not render every role keeps no record, so the
+    // next run still recognizes the file of the role it missed.
+    const missedAdoption = options.adoptRenderedAgentFiles === true && hasUnresolvedRoles;
+    if (!userTier && !repoOptedOut && !options.dryRun && !missedAdoption) agentFileHashes = hashes;
 
     if (repoOptedOut) {
       unmanagedAgentFiles.push(...(await existingAgentFiles(agentsDir)));
@@ -502,9 +590,18 @@ export async function syncAgents(
     }
   }
 
-  if (userTier) {
-    return { repoFiles, synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
-  }
+  const result = (): SyncResult => ({
+    repoFiles,
+    synced,
+    skipped,
+    hasUnresolvedRoles,
+    userAgentFiles,
+    unmanagedAgentFiles,
+    keptAgentFiles,
+    ...(agentFileHashes === undefined ? {} : { agentFileHashes }),
+  });
+
+  if (userTier) return result();
 
   // ── Claude output ────────────────────────────────────────────────────────
   if (options.claude !== false) {
@@ -536,5 +633,5 @@ export async function syncAgents(
     }
   }
 
-  return { repoFiles, synced, skipped, hasUnresolvedRoles, userAgentFiles, unmanagedAgentFiles };
+  return result();
 }

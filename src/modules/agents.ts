@@ -33,10 +33,10 @@ import {
   AgentConfigValidationError,
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
-import { syncAgents, type SyncResult } from "./agent-generator.js";
+import { syncAgents, type KeptAgentFileReason, type SyncResult } from "./agent-generator.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
-import { readManifest, writeManifest } from "./manifest.js";
+import { readManifest, writeManifest, ManifestNotFoundError } from "./manifest.js";
 import {
   effectiveSpellScope,
   describeFanoutOutcomes,
@@ -132,9 +132,31 @@ async function repoSpellScope(targetDir: string): Promise<InstallScope> {
 }
 
 /**
+ * This repository's manifest and the record it keeps of the agent files Arcane
+ * wrote. No record is `undefined`; a manifest that cannot be read is an empty
+ * one, so nothing unknown is replaced on the strength of its format.
+ */
+async function readAgentRecord(
+  targetDir: string,
+): Promise<{ manifest?: ArcaneManifest; recorded?: Record<string, string> }> {
+  try {
+    const manifest = await readManifest(targetDir);
+    return { manifest, recorded: manifest.agentFiles };
+  } catch (err) {
+    return err instanceof ManifestNotFoundError ? {} : { recorded: {} };
+  }
+}
+
+const KEPT_AGENT_FILE_REASONS: Readonly<Record<KeptAgentFileReason, string>> = {
+  unrecorded: "Arcane has no record of writing it",
+  edited: "edited since Arcane wrote it",
+};
+
+/**
  * Runs `syncAgents` for either tier and finishes what the tier needs.
  *
- * A repository run is unchanged. A user-tier run gets its rendered agent
+ * A repository run records the agent files it wrote in the manifest and names
+ * the ones it left alone. A user-tier run gets its rendered agent
  * files reconciled through the same fan-out machinery CS-04 built for spells
  * -- hash-recorded in the store manifest, so an operator's edit to one of
  * them is recognized and never overwritten or deleted -- scoped to the agent
@@ -146,14 +168,35 @@ async function performAgentSync(
   assetsDir: string,
   roster: AgentRoster,
   options: AgentSyncOptions,
+  /** False only while `spell agents init` is creating this tier's first roster. */
+  rosterExisted: boolean,
 ): Promise<SyncResult> {
   const scope: InstallScope = options.scope ?? "repo";
   const spellScope = scope === "user" ? undefined : await repoSpellScope(targetDir);
+  const { manifest: repoManifest, recorded } = scope === "user" ? {} : await readAgentRecord(targetDir);
   const result = await syncAgents(targetDir, assetsDir, roster, {
     ...options,
     scope,
     ...(spellScope === undefined ? {} : { spellScope }),
+    ...(recorded === undefined ? {} : { recordedAgentFiles: recorded }),
+    adoptRenderedAgentFiles: recorded === undefined && rosterExisted,
   });
+
+  const hashes = result.agentFileHashes;
+  if (repoManifest && hashes && JSON.stringify(repoManifest.agentFiles) !== JSON.stringify(hashes)) {
+    await writeManifest(targetDir, { ...repoManifest, agentFiles: hashes });
+  }
+
+  if (result.keptAgentFiles.length > 0) {
+    const verb = options.dryRun ? "Would leave" : "Left";
+    console.log(`\n  ! ${verb} ${result.keptAgentFiles.length} agent file(s) alone:\n`);
+    for (const { path, reason } of result.keptAgentFiles) {
+      console.log(`      ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
+    }
+    console.log(
+      "\n    To take Arcane's version of one, move or delete it, then run `spell agents sync`.\n",
+    );
+  }
 
   if (scope === "user") {
     const manifest = await requireUserStore(targetDir);
@@ -216,9 +259,11 @@ export async function runAgentsInit(
   // manifest. Checking after the roster is written would leave a half-built
   // tier behind on the way to the same error.
   if (scope === "user") await requireUserStore(targetDir);
+  // Asked before the roster is written: see performAgentSync.
+  const rosterExisted = await rosterExists(targetDir, scope);
   const baseDir = agentsBaseDir(targetDir, scope);
   const label = scope === "user" ? "~/.arcane" : ".arcane";
-  if (!options.force && (await rosterExists(targetDir, scope))) {
+  if (!options.force && rosterExisted) {
     console.log(
       'Agent roster already exists at .arcane/agents.yaml. ' +
       'Run "spell agents sync" to regenerate outputs, or use --force to reinitialize.',
@@ -390,6 +435,7 @@ export async function runAgentsInit(
     assetsDir,
     roster,
     { dryRun: false, scope },
+    rosterExisted,
   );
 
   printSuccess("Agent roster initialized");
@@ -459,6 +505,7 @@ export async function runAgentsSync(
     assetsDir,
     roster,
     { ...options, scope, ...(definitionsDir === undefined ? {} : { definitionsDir }) },
+    true,
   );
 
   if (options.dryRun) {
