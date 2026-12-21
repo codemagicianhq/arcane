@@ -62,6 +62,8 @@ const program = new Command();
  * at the per-user tier (`~/.arcane`) instead of the current repository. One
  * description string, so the four commands describe the same thing.
  */
+const FORCE_DESCRIPTION = "Replace files that differ from Arcane's; never your project documents or ignore files";
+
 const USER_FLAG_DESCRIPTION =
   "Operate on the per-user tier at ~/.arcane — spells shared by every repository on this machine, fanned out to ~/.agents/skills (Codex, Copilot) and ~/.claude/commands (Claude Code)";
 
@@ -141,7 +143,7 @@ withManifestFlags(
     .command("init")
     .description("Scaffold Arcane framework files into the current repository")
     .option("--profile <profile>", "Profile: full | lite | methodology | docs | governance-only")
-    .option("--force", "Replace files that differ from Arcane's; never your project documents or ignore files")
+    .option("--force", FORCE_DESCRIPTION)
     .option("--dry-run", "Preview what would be installed without making changes")
     .option("--user", USER_FLAG_DESCRIPTION),
 )
@@ -165,7 +167,7 @@ withManifestFlags(
 program
   .command("add <components...>")
   .description("Add one or more components to an existing Arcane installation, in order; stops at the first failure")
-  .option("--force", "Overwrite existing files without error")
+  .option("--force", FORCE_DESCRIPTION)
   .option("--dry-run", "Preview what would be added without making changes")
   .action(
     async (

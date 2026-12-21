@@ -10,6 +10,7 @@ import {
   findLinkedEscape,
   findLinkedEscapes,
   hashFile,
+  isLink,
   listDirectoryFiles,
   managedPathLinkShape,
   removeEmptyAncestors,
@@ -1018,7 +1019,8 @@ export async function runUpdate(
     for (const file of component.files) {
       const srcPath = join(assetsDir, component.sourceOverrides?.[file] ?? file);
       const targetExists = await fileExists(join(targetDir, file));
-      const preserveExisting = Boolean(component.skipExisting) && targetExists;
+      const preserveExisting =
+        Boolean(component.skipExisting) && (targetExists || (await isLink(join(targetDir, file))));
       const recordedHash = installed.fileHashes?.[file];
 
       // initOnly: update never creates these. Their appearance alone changes
