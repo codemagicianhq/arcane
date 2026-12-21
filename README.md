@@ -414,7 +414,9 @@ The `git add` line it prints at the end names what that run wrote or updated, wi
 
 `spell uninstall` deletes an agent file only when it still matches that record, or is identical to what Arcane would write now. It names everything else in `.github/agents`, keeps it, and removes the directory only if that leaves it empty; `--dry-run` lists both. On an install with no record, a file rendered from an earlier definition or version is therefore kept: delete it yourself.
 
-This covers `.github/agents` only. The OpenClaw workspace files are still rewritten on every run (`spell agents sync --no-openclaw` skips them), and `spell uninstall` still removes `.arcane/agents/` and `.arcane/agents.yaml`, your changes to them included.
+The OpenClaw workspace files (`IDENTITY.md`, `SOUL.md` and `TOOLS.md` under `~/.openclaw`) are protected the same way. They are outside Git and shared by all your repositories, so their record is `~/.openclaw/.arcane-agent-files.json`, and a file still exactly as Arcane renders it, under one of Arcane's names, is updated with or without it. A workspace where a persona file is not Arcane's and none is still as Arcane wrote it gets none of the three: this includes the starter files OpenClaw creates in its main workspace. Move or delete them and run `spell agents sync`. `spell agents sync --no-openclaw` skips the workspaces.
+
+`spell uninstall` still removes `.arcane/agents/` and `.arcane/agents.yaml`, your changes to them included.
 
 ### What `spell update` installs
 

@@ -36,9 +36,8 @@ import {
   validateRealTargetFile,
 } from "./copier.js";
 
-/** The files `spell agents sync` writes into each OpenClaw workspace. */
-const OPENCLAW_WORKSPACE_FILES = ["IDENTITY.md", "SOUL.md", "TOOLS.md"] as const;
 import { loadAgentDefinition, loadRoster, projectAgentsDir } from "./agent-loader.js";
+import { syncOpenClawWorkspaces } from "./openclaw-files.js";
 import { userAgentFanoutPath, type FanoutFile } from "./user-tier.js";
 
 // ─── Resolved entry (definition + roster entry joined) ───────────────────────
@@ -87,53 +86,6 @@ function agentSlug(displayName: string): string {
 }
 
 // ─── Content renderers ───────────────────────────────────────────────────────
-
-function renderIdentity(def: AgentDefinition, name: string): string {
-  const mottosLine =
-    def.persona.catchphrases && def.persona.catchphrases.length > 0
-      ? `\n## Mottos\n\n${def.persona.catchphrases.map((c) => `- "${c}"`).join("\n")}\n`
-      : "";
-  return `# ${name} — ${def.role}
-
-## Role
-
-${def.persona.description.trim()}
-
-## Category
-
-${def.category}
-${mottosLine}`;
-}
-
-function renderSoul(def: AgentDefinition, name: string): string {
-  const rules = def.persona.behavioral_rules.map((r) => `- ${r}`).join("\n");
-  return `# ${name} — Behavioral Directives
-
-## Rules
-
-${rules}
-
-## Autonomy
-
-- **Default Power Level:** ${def.autonomy.default_power_level}
-- **Exec Allowed:** ${def.autonomy.exec_allowed ? "Yes" : "No"}
-`;
-}
-
-function renderTools(def: AgentDefinition, name: string): string {
-  const allowed = def.tools.allowed.map((t) => `- \`${t}\``).join("\n");
-  const denied = def.tools.denied.map((t) => `- \`${t}\``).join("\n");
-  return `# ${name} — Tool Capabilities
-
-## Allowed
-
-${allowed}
-
-## Denied
-
-${denied}
-`;
-}
 
 /**
  * The user tier's agent file. Same body as the repository tier's, one field
@@ -283,7 +235,7 @@ export const KEPT_AGENT_FILE_REASONS: Readonly<Record<KeptAgentFileReason, strin
 };
 
 export interface KeptAgentFile {
-  /** Repository-relative POSIX path. */
+  /** POSIX path: repository-relative, or under the roster's OpenClaw root (`~/...`). */
   path: string;
   reason: KeptAgentFileReason;
 }
@@ -440,8 +392,10 @@ export interface SyncResult {
    * they are named for the operator to remove, never removed here.
    */
   unmanagedAgentFiles: string[];
-  /** Repository agent files left as they were: not written by Arcane, or edited since. */
+  /** Agent files left as they were: not written by Arcane, or edited since. */
   keptAgentFiles: KeptAgentFile[];
+  /** OpenClaw workspaces that got no persona because nothing they hold is as Arcane wrote it. */
+  heldWorkspaces: string[];
   /**
    * The manifest's `agentFiles` record as it should now read. Undefined when
    * this run wrote no repository agent files (dry run, user tier, opted out,
@@ -497,6 +451,7 @@ export async function syncAgents(
   const userAgentFiles: FanoutFile[] = [];
   const unmanagedAgentFiles: string[] = [];
   const keptAgentFiles: KeptAgentFile[] = [];
+  const heldWorkspaces: string[] = [];
   let agentFileHashes: Record<string, string> | undefined;
 
   // ── Load all definitions ──────────────────────────────────────────────────
@@ -520,52 +475,19 @@ export async function syncAgents(
       homedir(),
     );
 
-    for (const { entry, def, displayName } of resolved) {
-      if (!def.clients.openclaw) continue;
-
-      const workspaceName =
-        entry.id === "main" ? "workspace" : `workspace-${entry.id}`;
-      const workspaceDir = join(openclawRoot, workspaceName);
-
-      // The roster restricts workspace_root and the id when it loads; a link
-      // inside the OpenClaw home is checked here, before anything is created
-      // (TODO.md, "writers outside `copier.ts` follow a symlink at the file
-      // itself").
-      if (!options.dryRun) {
-        validateRealTargetDirectory(openclawRoot, workspaceName);
-        for (const file of OPENCLAW_WORKSPACE_FILES) {
-          validateRealTargetFile(openclawRoot, `${workspaceName}/${file}`);
-        }
-      }
-
-      try {
-        if (!options.dryRun) {
-          await mkdir(workspaceDir, { recursive: true });
-          await writeFile(
-            join(workspaceDir, "IDENTITY.md"),
-            renderIdentity(def, displayName),
-            "utf8",
-          );
-          await writeFile(
-            join(workspaceDir, "SOUL.md"),
-            renderSoul(def, displayName),
-            "utf8",
-          );
-          await writeFile(
-            join(workspaceDir, "TOOLS.md"),
-            renderTools(def, displayName),
-            "utf8",
-          );
-        } else {
-          console.log(`  [dry-run] Would write: ${workspaceDir}/IDENTITY.md`);
-          console.log(`  [dry-run] Would write: ${workspaceDir}/SOUL.md`);
-          console.log(`  [dry-run] Would write: ${workspaceDir}/TOOLS.md`);
-        }
-        synced.push(`openclaw:${entry.id}:IDENTITY+SOUL+TOOLS`);
-      } catch {
-        skipped.push(`openclaw:${entry.id} (workspace not accessible)`);
-      }
-    }
+    const workspaces = await syncOpenClawWorkspaces({
+      root: openclawRoot,
+      displayRoot: roster.openclaw.workspace_root,
+      agents: resolved
+        .filter(({ def }) => def.clients.openclaw)
+        .map(({ entry, def, displayName }) => ({ id: entry.id, name: displayName, def })),
+      assetsDir,
+      dryRun: options.dryRun,
+    });
+    synced.push(...workspaces.synced);
+    skipped.push(...workspaces.skipped);
+    keptAgentFiles.push(...workspaces.kept);
+    heldWorkspaces.push(...workspaces.heldWorkspaces);
 
     // Generate openclaw-roster.json patch — never modifies openclaw.json directly
     const patch = {
@@ -705,6 +627,7 @@ export async function syncAgents(
     userAgentFiles,
     unmanagedAgentFiles,
     keptAgentFiles,
+    heldWorkspaces,
     ...(agentFileHashes === undefined ? {} : { agentFileHashes }),
   });
 

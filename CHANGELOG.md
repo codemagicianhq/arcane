@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.32.7] - 2026-12-21
+
+### Fixed
+
+- Agent setup no longer replaces an OpenClaw `IDENTITY.md`, `SOUL.md` or `TOOLS.md` that Arcane did not write, or one you have edited. These files are in your home directory, outside Git, so an overwrite could not be undone. `spell agents init` and `spell agents sync` leave such a file as it is and name it.
+
+### Changed
+
+- A workspace that holds persona files of yours and none still as Arcane wrote them, including the starter files OpenClaw creates in its main workspace, gets no persona until you move or delete them and run `spell agents sync`.
+- Arcane records what it wrote in `~/.openclaw/.arcane-agent-files.json`, shared by every repository. A file from an earlier version that is still exactly what Arcane renders, under this roster's name or one of Arcane's own, is updated and recorded. One you edited or renamed, or one rendered from a customized definition that has changed since, is kept.
+
 ## [1.32.4] - 2026-12-21
 
 ### Fixed
