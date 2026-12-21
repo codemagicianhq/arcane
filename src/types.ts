@@ -223,9 +223,9 @@ export interface RegistryComponent {
    */
   directories?: string[];
   /**
-   * When true, existing files are silently skipped instead of throwing.
-   * Used for user-owned files (TODO.md, DECISIONS.md) that should be
-   * created on first init but never overwritten on re-init or update.
+   * When true, the files are the operator's: created when absent, and never
+   * overwritten once present, by any command, `--force` included (ARC-019).
+   * Used for project documents and ignore rules (TODO.md, .gitignore).
    */
   skipExisting?: boolean;
   /**

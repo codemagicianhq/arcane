@@ -312,6 +312,15 @@ export async function ensureDir(dirPath: string): Promise<void> {
   await mkdir(dirPath, { recursive: true });
 }
 
+/** Whether the path itself is a symlink, dangling or not. */
+export async function isLink(path: string): Promise<boolean> {
+  try {
+    return (await lstat(path)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export async function fileExists(filePath: string): Promise<boolean> {
   try {
     await access(filePath);

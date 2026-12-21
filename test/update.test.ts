@@ -860,6 +860,20 @@ describe("spell update — handler", () => {
     await expect(fs.access(join(tmpDir, ".gitattributes"))).rejects.toThrow();
   });
 
+  // File symlinks need a privilege Windows test machines do not have.
+  it.skipIf(process.platform === "win32")("keeps a user-owned file that is a link to a missing file", async () => {
+    await writeManifest(tmpDir, {
+      version: OLD_VERSION,
+      components: [{ name: "session-continuity", files: [], installedVersion: OLD_VERSION }],
+    });
+    await fs.symlink("docs/readme.md", join(tmpDir, "README.md"));
+
+    await runUpdate({}, tmpDir, ASSETS_DIR, PACKAGE_VERSION);
+
+    expect(await fs.readlink(join(tmpDir, "README.md"))).toBe("docs/readme.md");
+    expect(JSON.stringify(await readManifestFile(tmpDir))).not.toContain("README.md");
+  });
+
   it("backfills a missing continuity file during update", async () => {
     await runInit({ profile: "lite" }, tmpDir, ASSETS_DIR, PACKAGE_VERSION);
     await removeFixtureDir(join(tmpDir, "TODO.md"));
