@@ -241,38 +241,45 @@ const security = program.command("security").description("Inspect local security
 
 security.command("refresh-feed <stage>")
   .description("Prepare a fresh candidate or promote an independently approved digest")
-  .action(async (stage: string) => {
+  .option("--github-cli", "Use the active gh login for github.com during collection")
+  .action(async (stage: string, options: { githubCli?: boolean }) => {
+    const { collectorToken, CollectorAuthError } = await import("./modules/security-auth.js");
     try {
+      if (options.githubCli && stage !== "prepare") throw new Error("Collection only");
       const { refreshFeed } = await import("./modules/security-refresh.js");
       const result = await refreshFeed(process.cwd(), stage, {
         inbox: process.env.ARCANE_SECURITY_INBOX ?? "",
         digest: process.env.ARCANE_SECURITY_CATALOG_SHA256 ?? "",
         catalog: process.env.ARCANE_SECURITY_CATALOG ?? "",
-        token: process.env.ARCANE_SECURITY_GITHUB_TOKEN ?? "",
+        token: collectorToken(Boolean(options.githubCli), process.env.ARCANE_SECURITY_GITHUB_TOKEN),
         approved: process.env.ARCANE_SECURITY_EXPORT_SHA256 ?? "",
         feed: process.env.ARCANE_SECURITY_FEED ?? "",
       });
       console.log(JSON.stringify(result));
-    } catch {
-      console.error("Refresh failed. Check stage, trusted paths, catalog, approval and freshness. Stop downstream checks.");
+    } catch (error) {
+      if (error instanceof CollectorAuthError) console.error(error.message);
+      else console.error("Refresh failed. Check stage, trusted paths, catalog, approval and freshness. Stop downstream checks.");
       process.exitCode = 1;
     }
   });
 
 security.command("prepare-export")
   .description("Prepare a local advisory export for independent approval from an approved public catalog")
-  .action(async () => {
+  .option("--github-cli", "Use the active gh login for github.com during collection")
+  .action(async (options: { githubCli?: boolean }) => {
+    const { collectorToken, CollectorAuthError } = await import("./modules/security-auth.js");
     try {
       const { prepareExport } = await import("./modules/security-export.js");
       const result = await prepareExport(process.cwd(), {
         catalog: process.env.ARCANE_SECURITY_CATALOG ?? "",
         digest: process.env.ARCANE_SECURITY_CATALOG_SHA256 ?? "",
         destination: process.env.ARCANE_SECURITY_EXPORT ?? "",
-        token: process.env.ARCANE_SECURITY_GITHUB_TOKEN ?? "",
+        token: collectorToken(Boolean(options.githubCli), process.env.ARCANE_SECURITY_GITHUB_TOKEN),
       });
       console.log(JSON.stringify(result));
-    } catch {
-      console.error("Export preparation failed. Verify catalog approval, protected paths, credentials and source coverage.");
+    } catch (error) {
+      if (error instanceof CollectorAuthError) console.error(error.message);
+      else console.error("Export preparation failed. Verify catalog approval, protected paths, credentials and source coverage.");
       process.exitCode = 1;
     }
   });
@@ -373,7 +380,7 @@ security.command("check <mode>")
       console.log(securityLine(result.summary));
       if (result.changed) console.log(`New or changed findings: ${result.changed}. Review protected evidence.`);
       if (mode === "weekly") {
-        console.log(`Reviewed separately: ${result.reviewed} flags, ${result.reviewedAssets} PNG assets.`);
+        console.log(`Reviewed separately: ${result.reviewed} flags, ${result.reviewedAssets} image assets.`);
         console.log(`Direct upgrades: ${result.compatible} compatible, ${result.major} major. Text files: ${result.textChecked} checked, ${result.textSkipped} excluded.`);
       }
       if (result.summary.status !== "checked") process.exitCode = 1;
