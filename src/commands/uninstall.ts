@@ -1,7 +1,20 @@
 import { rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { confirm } from "@inquirer/prompts";
-import { LinkedDirectoryError, fileExists, removeWithin, validateRealTargetPath } from "../modules/copier.js";
+import {
+  LinkedDirectoryError,
+  fileExists,
+  removeWithin,
+  validateRealTargetDirectory,
+  validateRealTargetPath,
+} from "../modules/copier.js";
+import {
+  KEPT_AGENT_FILE_REASONS,
+  REPO_AGENTS_DIR,
+  isRepoAgentFile,
+  planAgentRemoval,
+  type AgentRemovalPlan,
+} from "../modules/agent-generator.js";
 import {
   readManifest,
   ManifestNotFoundError,
@@ -23,16 +36,19 @@ import type { ArcaneManifest } from "../types.js";
  * Runs the `spell uninstall` command.
  *
  * Deletes every file tracked in .arcane.json then removes .arcane.json itself.
- * Prompts for confirmation unless --yes is passed.
+ * In .github/agents it deletes only Arcane's unchanged agent files and names
+ * the rest. Prompts for confirmation unless --yes is passed.
  *
  * @param options.yes  Skip confirmation prompt
  * @param options.dryRun  Preview what would be removed without deleting files
  * @param options.user  Uninstall the per-user tier at ~/.arcane instead (CS-04)
  * @param targetDir  Directory containing the Arcane installation
+ * @param assetsDir  Packaged assets, for a role the project has no definition of
  */
 export async function runUninstall(
   options: { yes?: boolean; dryRun?: boolean; user?: boolean },
   targetDir: string,
+  assetsDir?: string,
 ): Promise<void> {
   // Read existing manifest
   let manifest;
@@ -100,9 +116,29 @@ export async function runUninstall(
     return; // guard: process.exit is mocked in tests
   }
 
+  // A project keeps agent files of its own in .github/agents, so only what is
+  // provably Arcane's comes out of it (ARC-038). Planned before anything is
+  // deleted, while the roster and definitions are still on disk. Agent files an
+  // older install tracks under a component (the retired `agent-files`) come out
+  // under the same rule, not as tracked files.
+  const agentRecord: Record<string, string> = Object.assign(
+    {},
+    ...manifest.components.map((c) => c.fileHashes),
+    manifest.agentFiles,
+  );
+  let agents: AgentRemovalPlan = { remove: [], keep: [] };
+  let agentsLink: LinkedDirectoryError | undefined;
+  try {
+    validateRealTargetDirectory(targetDir, REPO_AGENTS_DIR);
+    agents = await planAgentRemoval(targetDir, assetsDir, agentRecord);
+  } catch (err) {
+    if (!(err instanceof LinkedDirectoryError)) throw err;
+    if (await fileExists(join(targetDir, REPO_AGENTS_DIR))) agentsLink = err;
+  }
+
   // Count total tracked files
-  const allFiles = manifest.components.flatMap((c) => c.files);
-  const totalFiles = allFiles.length;
+  const allFiles = manifest.components.flatMap((c) => c.files).filter((f) => !isRepoAgentFile(f));
+  const totalFiles = allFiles.length + agents.remove.length;
 
   // Dry-run: print what would be removed without deleting
   if (options.dryRun) {
@@ -110,7 +146,13 @@ export async function runUninstall(
       console.log(`[dry-run] Would remove: ${file}`);
     }
     console.log(`[dry-run] Would remove: .arcane.json`);
-    console.log(`[dry-run] Would remove: .github/agents/ (directory)`);
+    for (const file of agents.remove) console.log(`[dry-run] Would remove: ${file}`);
+    for (const { path, reason } of agents.keep) {
+      console.log(`[dry-run] Would keep: ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
+    }
+    if (agentsLink) {
+      console.log(`[dry-run] Would skip ${REPO_AGENTS_DIR}: ${skipReason(agentsLink, targetDir)}`);
+    }
     console.log(`[dry-run] Would remove: .arcane/agents/ (directory)`);
     console.log(`[dry-run] Would remove: .arcane/generated/ (directory)`);
     console.log(`[dry-run] Would remove: .arcane/agents.yaml`);
@@ -146,14 +188,12 @@ export async function runUninstall(
     if (err instanceof LinkedDirectoryError) leftBehindLinks++;
     console.log(`  ! Skipped ${path}: ${skipReason(err, targetDir)}`);
   };
-  for (const component of manifest.components) {
-    for (const file of component.files) {
-      try {
-        await removeWithin(targetDir, file);
-        removed++;
-      } catch (err) {
-        skip(file, err);
-      }
+  for (const file of allFiles) {
+    try {
+      await removeWithin(targetDir, file);
+      removed++;
+    } catch (err) {
+      skip(file, err);
     }
   }
 
@@ -161,13 +201,25 @@ export async function runUninstall(
   await rm(join(targetDir, ".arcane.json"), { force: true });
 
   // ── Clean up agent sync outputs (not tracked in manifest) ──────────────
+  // Arcane's agent files, one by one, and then their directory if that
+  // emptied it.
+  for (const file of agents.remove) {
+    try {
+      await removeWithin(targetDir, file);
+      removed++;
+    } catch (err) {
+      skip(file, err);
+    }
+  }
+  if (agentsLink) skip(REPO_AGENTS_DIR, agentsLink);
+  else await removeDirectoryIfEmpty(join(targetDir, REPO_AGENTS_DIR));
+
   // Directories created by agent init/sync, and the roster file. The
   // directories go recursively, so each is checked first: under a linked
   // .arcane or .github, `rm -r` empties the directory the link points at
   // (TODO.md, decided 2026-10-22). Skipped and named only when something is
   // there to delete.
   const agentOutputs = [
-    ".github/agents",
     ".arcane/agents",
     ".arcane/generated",
     ".arcane/agents.yaml",
@@ -212,6 +264,18 @@ export async function runUninstall(
   }
 
   console.log(`\n✓ Uninstalled — ${removed} files removed.`);
+  if (agents.keep.length > 0) {
+    console.log(`  ! Kept ${agents.keep.length} item(s) in ${REPO_AGENTS_DIR}:`);
+    for (const { path, reason } of agents.keep) {
+      console.log(`      ${path} (${KEPT_AGENT_FILE_REASONS[reason]})`);
+    }
+    if (manifest.agentFiles === undefined && Object.keys(agentRecord).every((f) => !isRepoAgentFile(f))) {
+      console.log(
+        "    This install had no record of the agent files Arcane wrote, so only files identical\n" +
+          "    to what it would write now were removed. Delete any others you do not want.",
+      );
+    }
+  }
   if (leftBehindLinks > 0) {
     console.log(
       `  ! Left ${leftBehindLinks} path(s) where a link outside "${resolve(targetDir)}" points (named above): ` +

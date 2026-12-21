@@ -448,7 +448,7 @@ program
   .option("--dry-run", "Preview what would be removed without deleting files")
   .option("--user", USER_FLAG_DESCRIPTION)
   .action(async (opts: { yes?: boolean; dryRun?: boolean; user?: boolean }) => {
-    await runUninstall({ yes: opts.yes, dryRun: opts.dryRun, user: opts.user }, targetDirFor(opts));
+    await runUninstall({ yes: opts.yes, dryRun: opts.dryRun, user: opts.user }, targetDirFor(opts), ASSETS_DIR);
   });
 
 program

@@ -3121,6 +3121,13 @@ Arcane's once, then recorded; a first roster adopts only identical files. It doe
 OpenClaw workspaces, which several repositories share, or change decision 7: leftovers after an
 opt-out are still only reported.
 
+**Amendment (2026-12-21, uninstall), for the operator to accept with the change that carries it:**
+`spell uninstall` removes repository agent files one by one, never the `.github/agents` directory
+with whatever is in it. A file goes when it still matches its recorded hash or is identical to what
+the roster renders now; everything else is kept and named. The rendered format is not proof here, as
+it is for sync on an install with no record: sync rewrites a file, while this deletes it, and an edit
+made inside the format would be lost. The price is that such an install can keep files Arcane wrote.
+
 ---
 
 ## ARC-048 — An Absent `spell_scope` Means `repo`, Permanently; New Repositories May Be Pre-Selected
