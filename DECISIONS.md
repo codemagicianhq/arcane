@@ -3112,6 +3112,16 @@ Arcane's once, then recorded; a first roster adopts only identical files. It doe
 OpenClaw workspaces, which several repositories share, or change decision 7: leftovers after an
 opt-out are still only reported.
 
+**Correction (2026-12-21), for the operator to accept with the change that carries it:** the amendment
+above treated an unrecorded file "still in the rendered format" as Arcane's. That was a guess, and it
+replaced an edit made inside such a file without saying so. An unrecorded file is now Arcane's only
+when it is byte for byte (line endings aside) what the bundled definition renders, on a first roster
+or a later one. All releases through 1.32.2 render the same stock files, so older installs keep
+regenerating. The cost is a file rendered from a customized definition with no record: it is kept and
+named once that definition changes again, until the operator removes it. So is the ready-made
+`mercurio.agent.md` that releases through 0.22.3 copied in, whose last rule reads `[object Object]`,
+where no later `spell agents sync` has replaced it.
+
 ---
 
 ## ARC-048 — An Absent `spell_scope` Means `repo`, Permanently; New Repositories May Be Pre-Selected

@@ -475,13 +475,6 @@ export interface AgentSyncOptions {
   definitionsDir?: string;
   /** The manifest's `agentFiles` record, when it keeps one. */
   recordedAgentFiles?: Record<string, string>;
-  /**
-   * Replace an unrecorded agent file that is in the format Arcane renders.
-   * Set only for a roster that existed before this run and has no record yet,
-   * which is how an install made before the record keeps regenerating. Never
-   * set on a first install: there, only an identical file is Arcane's.
-   */
-  adoptRenderedAgentFiles?: boolean;
 }
 
 export interface AgentInitOptions {
