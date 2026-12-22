@@ -23,8 +23,10 @@ AI agents can write your code; the Arcane framework gives them the discipline to
 [![GitHub stars](https://img.shields.io/github/stars/codemagicianhq/arcane?style=flat-square&color=6f9fd8)](https://github.com/codemagicianhq/arcane/stargazers)
 
 ```bash
-npm install -g arcane-cli   #  then:  spell init
+npm install -g arcane-cli   #  then:  spell init --profile full
 ```
+
+[One real change](#one-real-change) · [Full quickstart](#full-quickstart) · [Who it's for](#who-arcane-is-for) · [How we build Arcane](#how-we-build-arcane) · [The Spell Loop](#the-spell-loop) · [What's in the box](#whats-in-the-box) · [Commands and profiles](#quick-start)
 
 </div>
 
@@ -55,6 +57,82 @@ edits and break on ignored folders. The agent fixed all three, each with a faili
 
 Turning it into a pull request turned up more cases where it still failed. Those were fixed too, and
 the fix shipped in 1.33.1: [the pull request](https://github.com/codemagicianhq/arcane/pull/514).
+
+<div align="center">
+<img src="./assets/evidence/git-add-fix.png" width="800" alt="Terminal output of the same two tests run twice. On 1.32.0 both fail because git reports that a pathspec did not match any files. On 1.33.1 both pass.">
+</div>
+
+<sub>The same two tests before and after the fix. The image is drawn from the recorded output of a real run, and the commands in it reproduce the run in a clone after <code>npm ci</code>.</sub>
+
+---
+
+### Full quickstart
+
+Try Arcane on one small change, a bug or a feature you can describe in two sentences, in a repository
+you already work in. You need git, Node.js 20 or later, and an AI coding tool, signed in: Claude Code,
+GitHub Copilot in VS Code or Codex. Commit or set aside your own work, then:
+
+```bash
+git switch -c try-arcane
+npm install -g arcane-cli
+spell init --profile full
+git add -A
+git commit -m "chore: add Arcane"
+```
+
+This adds Arcane's standards and spells to your repository as plain files, for all three tools. A spell
+is a written set of instructions for one job, such as fixing a bug or reviewing a change, that your AI
+coding tool follows when you type its name. An existing `README.md`, `TODO.md` or `.gitignore` is kept.
+If another file is in the way, nothing is installed and `init` names the file.
+
+1. Open the repository in your AI coding tool and check that it sees the spells: type `/spell-status` in
+   Claude Code or Copilot chat, or `$spell-status` in Codex. The other spells are typed the same way.
+2. For a bug, run `spell-bug` and say what you did, what you expected and what happened. For a small
+   feature, run `spell-plan`, `spell-architect`, `spell-implement`, then `spell-test`.
+3. Read the diff before you approve a commit.
+4. Start a new chat and run `spell-review`. If it saves no report, ask it to save one under `features/`.
+
+**Try the workflow:** the [quickstart](https://arcaneai.net/docs/tutorials/quickstart) walks through the
+install and your first spell. For the whole loop,
+[your first Spell Loop](https://arcaneai.net/docs/tutorials/first-spell-loop) goes from a feature
+description to an open pull request on a new practice project.
+
+To back out before merging, switch to your own branch. If `git config core.hooksPath` then ends in
+`.arcane/hooks`, run `git config --unset core.hooksPath`.
+
+---
+
+### Who Arcane is for
+
+Developers using Claude Code, GitHub Copilot or Codex who want a change's plan, test results and review
+to stay in the repository, not only in a chat window. When the work runs through the spells, your AI
+coding tool writes them there, and closes a session with a journal entry and a handoff that the next
+session reads first.
+
+You may not need it if:
+
+- you are writing a throwaway script;
+- you want a tool that runs agents for you. Arcane does not run agents or call a model. Your AI coding
+  tool does the work.
+
+---
+
+### How we build Arcane
+
+Arcane is built with Arcane. Two places to check:
+
+- **Why a decision was made.**
+  [ARC-058: README demos are generated from the built CLI](DECISIONS.md#arc-058--readme-demos-are-generated-from-the-built-cli-as-animated-svg).
+  The hand-recorded demos had fallen behind, showing 33 spells when there were 43. You can read what was
+  chosen, what was rejected and why, and find the check that enforces it in
+  [the CI workflow](.github/workflows/ci.yml) (`check:demos`).
+- **What was tested before a release.** Version
+  [1.24.0](https://github.com/codemagicianhq/arcane/releases/tag/v1.24.0): the
+  [acceptance criteria](features/arcane-issues-478-485/PRD.md), the
+  [run record](features/arcane-issues-478-485/run.md) and the
+  [local review](features/arcane-issues-478-485/assessments/review-2026-11-18.md). They record that the
+  packed build was installed and tried, that 3,158 tests passed with six skipped, and what was not
+  exercised.
 
 ---
 
