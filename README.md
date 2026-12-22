@@ -46,6 +46,18 @@ npm install -g arcane-cli   #  then:  spell init
 
 ---
 
+### One real change
+
+Arcane's own installer printed a `git add` command that failed on a fresh repository, so nothing got
+staged. We asked the agent to fix it with `spell-bug`. It wrote a test that failed first, then made the
+change. A review in a new session asked for changes: the command could miss files, stage unrelated
+edits and break on ignored folders. The agent fixed all three, each with a failing test first.
+
+Turning it into a pull request turned up more cases where it still failed. Those were fixed too, and
+the fix shipped in 1.33.1: [the pull request](https://github.com/codemagicianhq/arcane/pull/514).
+
+---
+
 ### See it in action
 
 <details>
