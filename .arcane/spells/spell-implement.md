@@ -101,19 +101,12 @@ all three orchestrating spells contain this shared preflight. No settings mutate
 Related: [[.arcane/governance/agent-policies]].
 <!-- fragment:unattended-run-preflight:end -->
 
-0. **Sync workspace** — before any code changes, ensure the workspace is current:
-   ```bash
-   git fetch --prune origin
-   git checkout main && git pull --ff-only
-   ```
-   If `pull --ff-only` fails, halt and report — manual rebase is needed.
-
-   **In a linked worktree, do not run the `checkout main` line** (ARC-028 R1/R8). It fails with `fatal: 'main' is already used by worktree at '<path>'` when another working tree holds `main`, and the halt instruction above only covers a `pull` failure — so an agent that runs it there has no branch to take. Sync the remote-tracking ref instead, which is all this step actually needs:
+0. **Sync workspace** — before any code changes, fetch the latest and stay on the branch you are on:
    ```bash
    git fetch --prune origin        # origin/main is now current
-   git rebase origin/main          # or branch from origin/main directly in step 1
    ```
-   Check with `git rev-parse --path-format=absolute --git-common-dir` vs `--git-dir`: equal means primary checkout, different means linked worktree. `--path-format=absolute` is required — without it the two differ from any subdirectory and every primary checkout looks like a worktree.
+   - **On `main`:** run `git pull --ff-only`. If it fails, halt and report — manual rebase is needed.
+   - **On any other branch, in the primary checkout or a linked worktree (ARC-028 R2/R3):** do not switch to `main`. Until this branch is merged, `main` can lack the feature's `features/` files, or Arcane itself, and step 1 finds the feature folder from the current branch. If a story needs newer work from `main`, run `git rebase origin/main`.
 
 1. **Load stories.json** — locate the feature folder from the current branch:
    ```bash
