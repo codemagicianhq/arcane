@@ -3,7 +3,7 @@ title: Arcane Framework — Architecture Decision Records
 audience: both
 status: active
 tags: [decisions, ARC, framework, arcane]
-last_updated: 2026-12-12
+last_updated: 2026-12-23
 ---
 
 # Arcane Framework — Architecture Decision Records (ARC)
@@ -3609,6 +3609,13 @@ The two lists differ in kind. A newly available component is a preference: nothi
 - **Keep the job advisory:** a red check that can be merged over guards nothing at the moment it matters.
 - **A monitor that reacts to failures (the desktop app's Auto-fix):** it acts after a failure lands on a pull request; the operator asked for prevention at the root rather than repair after the fact.
 - **The full suite on macOS instead:** broader, but it lengthens every pull request, and its macOS-only flakiness is unmeasured; the six files cover the failure that was seen.
+
+**Amendment (2026-12-23):** accepted by the operator on 2026-12-23. The job runs on `macos-26-intel` instead of `macos-latest`. Its name, its tests and the ruleset are unchanged.
+
+- **Why:** GitHub cancelled jobs that no runner had picked up after 15 minutes. From 2026-12-16 to 2026-12-23 at least nine CI runs lost a macOS job this way, and in five of them it was this job. GitHub's notice on the jobs names its arm64 Macs: "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+- **What stays covered:** the `/var` -> `/private/var` symlink is the same on Intel. `Sign-in tests (macos-latest)` still runs on arm64 and is still not required.
+- **Cost:** `macos-latest` moves to new macOS versions by itself and this label does not. macOS 26 is Apple's last release for Intel Macs, so the job has to move back to arm64 before GitHub retires the label.
+- **Rejected:** making the check optional, for the reason above; and skipping it when only documents change, which would not help a pull request that changes code.
 
 ---
 
