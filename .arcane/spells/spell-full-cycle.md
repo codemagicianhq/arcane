@@ -223,19 +223,12 @@ Proceed automatically to Phase 3.
 
 Execute the `spell-implement` workflow:
 
-0. **Sync workspace** — before any code changes, ensure the workspace is current:
-   ```bash
-   git fetch --prune origin
-   git checkout main && git pull --ff-only
-   ```
-   If `pull --ff-only` fails, halt and report — manual rebase is needed.
-
-   **In a linked worktree, do not run the `checkout main` line** (ARC-028 R1/R8). It fails with `fatal: 'main' is already used by worktree at '<path>'` when another working tree holds `main`, and the halt instruction above only covers a `pull` failure — so an agent that runs it there has no branch to take. This matters especially here: the R4 rule below sends genuinely disjoint epics into parallel worktrees, so this pipeline reaches that state by design. Sync the remote-tracking ref instead:
+0. **Sync workspace** — before any code changes, fetch the latest and stay on the branch you are on:
    ```bash
    git fetch --prune origin        # origin/main is now current
    ```
-   and branch from `origin/main` in step 1. Check which primitive you are in with `git rev-parse --path-format=absolute --git-common-dir` vs `--git-dir` — equal means primary checkout. `--path-format=absolute` is required, or every primary checkout looks like a worktree from any subdirectory.
-1. Create the topic branch from `stories.json.branchName` (the autonomous roster-agent form of the branch-naming rule in `git-conventions.md` → Branch Naming).
+   Do not switch to `main`, in the primary checkout or a linked worktree: step 1 branches without it, and until the current branch is merged, `main` can lack the feature's plan, or Arcane itself.
+1. Create the topic branch from `stories.json.branchName` (the autonomous roster-agent form of the branch-naming rule in `git-conventions.md` → Branch Naming); if you are already on it, stay. Start it from `origin/main`, except when the current branch has Arcane (`.arcane/`), this feature's committed plan or other commits it builds on, and `origin/main` does not. Then start it from the current branch, and name that base in the ship report, because the pull request will carry those commits too.
 2. Loop:
    a. Pick the next story where `passes: false`, ordered by priority.
    b. Implement the story — minimum code to satisfy acceptance criteria.

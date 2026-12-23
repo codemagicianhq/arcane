@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.33.2] - 2026-12-23
+
+### Fixed
+
+- `spell-implement` and `spell-full-cycle` no longer tell the agent to check out `main` before it starts. When Arcane was installed on a branch that is not merged yet, that step took Arcane, its spells and any committed plan out of the working tree. Both now fetch and stay on the current branch.
+
+### Changed
+
+- `spell-implement` pulls only when you are on `main`. On any other branch, linked worktrees included, it rebases onto `origin/main` only when a story needs newer work from there.
+- `spell-full-cycle` starts its topic branch from `origin/main`, or from the current branch when only that one has Arcane, the feature's committed plan or other commits it builds on. The ship report then names that base.
+
 ## [1.33.1] - 2026-12-21
 
 ### Fixed
