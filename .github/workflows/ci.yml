@@ -199,9 +199,14 @@ jobs:
   # suites that reach the same mismatch another way (lifecycle's bare mkdtemp,
   # resolve-cli's require.resolve), and the two suites that failed most that
   # day (init-git-state, push-safety).
+  #
+  # It runs on an Intel Mac because GitHub cancels a job that gets no runner
+  # within 15 minutes, and its arm64 Macs ran short in December 2026 (ARC-056,
+  # amended 2026-12-23). The symlink is the same on both. The name is the one
+  # the ruleset on `main` requires, so it stays as it is.
   fixtures-macos:
     name: Fixture tests (macos-latest)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
