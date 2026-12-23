@@ -90,7 +90,9 @@ If another file is in the way, nothing is installed and `init` names the file.
 2. For a bug, run `spell-bug` and say what you did, what you expected and what happened. For a small
    feature, run `spell-plan`, `spell-architect`, `spell-implement`, then `spell-test`.
 3. Read the diff before you approve a commit.
-4. Start a new chat and run `spell-review`. If it saves no report, ask it to save one under `features/`.
+4. Once the change is committed, start a new chat and run `spell-review the commits after "chore: add Arcane"`.
+   Naming the commits keeps the files Arcane installed out of the review, and you don't need a pull
+   request. If it saves no report, ask it to save one under `features/`.
 
 **Try the workflow:** the [quickstart](https://arcaneai.net/docs/tutorials/quickstart) walks through the
 install and your first spell. For the whole loop,
