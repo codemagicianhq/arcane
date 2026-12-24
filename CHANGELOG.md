@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-24
+
+### Added
+
+- Daily, weekly and PR security checks can verify reviewed Node MCP launchers against an adjacent npm lockfile and the offline advisory feed. Changes to the launcher invalidate cached coverage.
+
 ## [1.33.2] - 2026-12-23
 
 ### Fixed
