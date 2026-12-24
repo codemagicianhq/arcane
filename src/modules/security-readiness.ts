@@ -1,3 +1,4 @@
+import { launcherPaths, readMcpPolicy, type McpOptions } from "./security-mcp.js";
 import type { PrivateOptions } from "./security-private.js";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -8,12 +9,12 @@ import { discover, locks, toolFiles } from "./security.js";
 import { inspect, save, auditSnapshot } from "./security-check.js";
 import { scanLines } from "./security-text.js";
 
-const scanner = "pr-3";
+const scanner = "pr-4";
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Scope = "none" | "focused" | "full";
 
-export interface ReadinessOptions extends PrivateOptions {
+export interface ReadinessOptions extends PrivateOptions, McpOptions {
   feedDigest?: string;
   base: string;
   head: string;
@@ -142,8 +143,19 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
   await mkdir(store, { recursive: true, mode: 0o700 });
   const temp = await mkdtemp(join(store, "inventory-"));
   try {
+    const launchers = new Set<string>();
+    for (const file of toolFiles) {
+      if (tree.files.has(file)) {
+        try {
+          for (const path of launcherPaths(await tree.read(file))) launchers.add(path);
+        } catch {
+          blockers.add("unreadable-input");
+        }
+      }
+    }
     for (const file of tree.files.keys()) {
-      if (!["package.json", ...locks, ...toolFiles].includes(basename(file)) || file.split("/").includes("node_modules")) continue;
+      if (file.split("/").includes("node_modules")) continue;
+      if (!launchers.has(file) && !["package.json", ...locks, ...toolFiles].includes(basename(file))) continue;
       try {
         const dest = join(temp, file);
         await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
@@ -155,18 +167,19 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     const inventory = await discover(temp);
     const snapshot = await auditSnapshot(root, external(root, options.feed), options).catch(() => null);
     const feed = snapshot?.feed ?? null;
-    const audit = await inspect(temp, inventory, feed, "daily", snapshot?.coverage);
+    const rules = await readMcpPolicy(root, options);
+    const audit = await inspect(temp, inventory, feed, "daily", snapshot?.coverage, rules);
     if (!feed) blockers.add("missing-or-stale-feed");
     if (inventory.failed || audit.failed) blockers.add("failed-audit");
     if (inventory.unlocked) blockers.add("unlocked");
     if (inventory.skipped > audit.audited + audit.failed) blockers.add("skipped");
-    if (audit.tools.length) blockers.add("tool-coverage");
+    if (audit.toolGaps) blockers.add("tool-coverage");
     if (!inventory.roots) blockers.add("missing-root-coverage");
     if (audit.advisories.some(a => a.hits.some(h => ["high", "critical"].includes(h.severity)))) blockers.add("blocking-advisory");
     if (findings.some(f => f.kind === "secret")) blockers.add("secret");
     const scope: Scope = full ? "full" : focused || findings.length || audit.advisories.length ? "focused" : "none";
     const inputs = inventory.inputs.map(i => [i.file.split(sep).join("/"), i.digest]).sort();
-    const context = { scanner, private_digest: snapshot?.coverage?.digest, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
+    const context = { scanner, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
       inputs, scope, model, findings, advisories: audit.advisories, coverage: [...blockers].sort() };
     const binding = hash(context);
     if (scope !== "none") {

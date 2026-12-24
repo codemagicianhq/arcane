@@ -5,7 +5,7 @@ export function securityTemplate(provider: "github" | "azure"): string {
   const daily = "17 4 * * *";
   const weekly = "47 5 * * 1";
   const paths = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock",
-    "pnpm-lock.yaml", "bun.lock", "bun.lockb", ".mcp.json", "mcp.json"].map(file => "**/" + file);
+    "pnpm-lock.yaml", "bun.lock", "bun.lockb", ".mcp.json", "mcp.json", "*.mjs"].map(file => "**/" + file);
   const command = (mode: string) => "spell security check " + mode;
   if (provider === "github") {
     return stringify({

@@ -44,6 +44,25 @@ For MCP configuration in .mcp.json or mcp.json, pinned and unpinned npx specifie
 
 The runner groups advisories by identifier across roots and records affected versions and scope. Daily and weekly runs share a protected fingerprint list to suppress repeated dependency notices. A daily run retains the last weekly code and secret fingerprints. Changes to severity, affected scope or fixes produce a new notice. The CLI prints counts only. A nonzero exit indicates findings or incomplete coverage even on repeats. No external messages are sent. A local refresh replaces the last cached summary for this checkout. Hosted evidence is not automatically transferred to developer machines.
 
+### Review a locked MCP launcher
+
+A repository-root `.mcp.json` or `mcp.json` can name a Node server with `"command": "node"` and `"args": ["tools/example/launch.mjs"]`. Review the configuration, environment, arguments and launcher independently. Confirm that it runs only the intended local package binary, without downloads, alternate entry points or unreviewed helpers. The scanner never runs the launcher or verifies the installed files.
+
+Set `ARCANE_SECURITY_MCP_POLICY` to the canonical absolute path of a protected JSON file outside the checkout. Pin its lowercase SHA-256 in `ARCANE_SECURITY_MCP_POLICY_SHA256` through trusted runner settings. Keep both independent of the change under review. Use one rule per server and replace the placeholders with lowercase SHA-256 hashes of the exact file bytes.
+
+```json
+[{
+  "config": ".mcp.json", "server": "sample", "launcher": "tools/example/launch.mjs",
+  "package": "@example/server", "bin": "example-tool", "entry": "lib/start.js",
+  "configSha256": "<configuration hash>", "launcherSha256": "<launcher hash>",
+  "manifestSha256": "<adjacent package.json hash>", "lockSha256": "<adjacent package-lock.json hash>"
+}]
+```
+
+The protected report marks a match as `locked` when the adjacent manifest pins the exact dependency, the npm v3 lock agrees on the version and binary, and all entries use canonical public npm tarballs with SHA-512 integrity metadata. Only a successful dependency audit of that root changes the tool to `audited`. Advisories still count. Missing approvals, changed files and incomplete dependency evidence leave a gap. Invalid policy paths or digest mismatches fail the check.
+
+Daily and weekly runs use checkout bytes. PR readiness uses committed bytes and binds the policy digest to the review. Review any changed inputs before updating the pins. Rerun after a policy change because startup displays cached evidence without reading the external policy.
+
 ### Prepare an export for independent approval
 
 Run `spell security prepare-export` manually in a trusted environment. This is the networked step. Existing inventory, daily, weekly and readiness checks remain offline. No schedule or feed is installed. Use a trusted CLI build and a protected directory outside any checkout. Keep exports, credentials, catalog files and their digests out of version control and public logs.

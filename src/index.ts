@@ -345,6 +345,8 @@ security.command("readiness")
         repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",
         feed: process.env.ARCANE_SECURITY_FEED ?? "",
         store: process.env.ARCANE_SECURITY_STORE ?? "",
+        mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
+        mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
         privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
         privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
         feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
@@ -369,6 +371,8 @@ security.command("check <mode>")
     try {
       const { checkSecurity } = await import("./modules/security-check.js");
       const result = await checkSecurity(process.cwd(), mode, {
+        mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
+        mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
         privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
         privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
         feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
@@ -385,7 +389,7 @@ security.command("check <mode>")
       }
       if (result.summary.status !== "checked") process.exitCode = 1;
     } catch {
-      console.error("Security check failed. Verify Git, protected feed, store and weekly review settings.");
+      console.error("Security check failed. Verify Git, protected feed, store, MCP policy and weekly review settings.");
       process.exitCode = 1;
     }
   });

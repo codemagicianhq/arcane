@@ -3,12 +3,13 @@ import { lstat, mkdir, readFile, readdir, rename, writeFile } from "node:fs/prom
 import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { resolveRealPath } from "./real-path.js";
+import { launcherPaths } from "./security-mcp.js";
 import { runGit } from "./git.js";
 
 export const locks = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"];
 export const toolFiles = [".mcp.json", "mcp.json"];
 const manifest = "package.json";
-const version = "node-inventory-4";
+const version = "node-inventory-5";
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
 interface Input {
@@ -68,17 +69,21 @@ async function stamp(file: string, directory = false): Promise<string> {
 // invoke a package manager, or follow links into another project.
 export async function discover(root: string): Promise<Inventory> {
   const result: Inventory = { roots: 0, skipped: 0, unlocked: 0, failed: 0, inputs: [], directories: [], invalidRoots: [] };
+  const launchers = new Set<string>();
   async function visit(dir: string): Promise<void> {
     result.directories.push({ file: relative(root, dir), stamp: await stamp(dir, true) });
     const entries = await readdir(dir, { withFileTypes: true });
     const files = entries.filter(e => e.name === manifest || locks.includes(e.name));
-    for (const entry of entries.filter(e => toolFiles.includes(e.name))) {
+    for (const entry of entries.filter(e => toolFiles.includes(e.name) || launchers.has(join(dir, e.name)))) {
       const path = join(dir, entry.name);
       try {
         const before = await stamp(path);
         const bytes = await readFile(path);
         if (before !== await stamp(path)) throw new Error("Changed during inventory");
         result.inputs.push({ file: relative(root, path), digest: hash(bytes), stamp: before });
+        if (dir === root) {
+          for (const file of launcherPaths(bytes.toString("utf8"))) launchers.add(join(root, file));
+        }
       } catch {
         result.failed++;
       }

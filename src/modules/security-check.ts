@@ -4,7 +4,8 @@ import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import semver from "semver";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { resolveRealPath } from "./real-path.js";
-import { identity, readSecurity, refreshInventory, toolFiles, type Inventory } from "./security.js";
+import { launcherPath, matchesLockedTool, readMcpPolicy, type McpOptions, type ToolEvidence } from "./security-mcp.js";
+import { locks as lockNames, identity, readSecurity, refreshInventory, toolFiles, type Inventory } from "./security.js";
 import { scanText } from "./security-text.js";
 
 type Mode = "daily" | "weekly";
@@ -110,19 +111,22 @@ function dependenciesPresent(packages: Record<string, unknown>, path: string, de
   });
 }
 
-export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode, coverage?: PrivateCoverage) {
+export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode, coverage?: PrivateCoverage, rules: unknown[] = []) {
   const groups = new Map<string, Hit[]>();
   const upgrades: Upgrade[] = [];
   const roots: { root: string; status: string; packages: number }[] = [];
   let audited = 0;
   let failed = 0;
   const gaps = new Set<string>();
-  async function load(input: Inventory["inputs"][number]) {
+  async function verifiedBytes(input: Inventory["inputs"][number]) {
     const path = join(root, input.file);
     if (resolveRealPath(path) !== path || !(await lstat(path)).isFile()) throw new Error("Changed input");
     const bytes = await readFile(path);
     if (digest(bytes) !== input.digest) throw new Error("Changed input");
-    return JSON.parse(bytes.toString("utf8"));
+    return bytes;
+  }
+  async function load(input: Inventory["inputs"][number]) {
+    return JSON.parse((await verifiedBytes(input)).toString("utf8"));
   }
   function record(name: string, version: string, dir: string, scope: string, artifact?: Package) {
     if (!feed) throw new Error("No feed");
@@ -138,15 +142,37 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
   }
   // Even pinned npx commands lack a locked transitive graph. Treat an
   // approved resolution as an estimate, never as audited checkout evidence.
-  const tools: { file: string; status: string; pinned?: boolean }[] = [];
+  const tools: ToolEvidence[] = [];
   for (const input of inventory.inputs.filter(i => toolFiles.includes(basename(i.file)))) {
     try {
       const config = await load(input);
       const servers = config.mcpServers ?? config.servers;
-      if (!object(servers)) throw new Error("Invalid tool configuration");
-      for (const server of Object.values(servers)) {
-        const tool: (typeof tools)[number] = { file: input.file, status: "unresolved" };
+      if (!object(servers) || (Object.hasOwn(config, "mcpServers") && Object.hasOwn(config, "servers"))) {
+        throw new Error("Invalid tool configuration");
+      }
+      for (const [id, server] of Object.entries(servers)) {
+        const tool: ToolEvidence = { file: input.file, status: "unresolved" };
         tools.push(tool);
+        const launcher = launcherPath(server);
+        if (launcher && dirname(input.file) === "." && rules.length) {
+          const file = launcher.split("/").join(sep);
+          const dir = dirname(file);
+          const find = (path: string) => inventory.inputs.find(i => i.file === path);
+          const script = find(file);
+          const manifest = find(join(dir, "package.json"));
+          const lock = find(join(dir, "package-lock.json"));
+          if (!script || !manifest || !lock || inventory.invalidRoots.includes(dir)) continue;
+          await verifiedBytes(script);
+          if (matchesLockedTool(rules, {
+            config: input.file, server: id, launcher, launcherSha256: script.digest, configSha256: input.digest,
+            manifestSha256: manifest.digest, lockSha256: lock.digest,
+          }, await load(manifest), await load(lock))) {
+            tool.status = "locked";
+            tool.pinned = true;
+            tool.root = dir;
+          }
+          continue;
+        }
         if (!object(server) || server.command !== "npx" || !Array.isArray(server.args)) continue;
         const spec = server.args.find(arg => arg !== "-y" && arg !== "--yes");
         if (typeof spec !== "string" || spec.startsWith("-")) continue;
@@ -167,7 +193,7 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
   for (const manifest of inventory.inputs.filter(i => basename(i.file) === "package.json")) {
     const dir = dirname(manifest.file);
     if (inventory.invalidRoots.includes(dir)) continue;
-    const locks = inventory.inputs.filter(i => dirname(i.file) === dir && i !== manifest && !toolFiles.includes(basename(i.file)));
+    const locks = inventory.inputs.filter(i => dirname(i.file) === dir && lockNames.includes(basename(i.file)));
     const result = { root: dir, status: "skipped", packages: 0 };
     roots.push(result);
     if (!locks.length) { result.status = "unlocked"; continue; }
@@ -229,10 +255,16 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
       failed++;
     }
   }
+  for (const tool of tools) {
+    if (tool.status === "locked" && roots.some(r => r.root === tool.root && r.status === "audited")) {
+      tool.status = "audited";
+    }
+  }
+  const toolGaps = tools.filter(t => t.status !== "audited").length;
   const advisories = Array.from(groups, ([id, hits]) => ({
     id, hits: hits.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
   }));
-  return { roots, tools, audited, failed, advisories, upgrades };
+  return { roots, tools, toolGaps, audited, failed, advisories, upgrades };
 }
 
 export async function save(path: string, data: unknown) {
@@ -243,7 +275,7 @@ export async function save(path: string, data: unknown) {
 
 // The runner supplies a protected repository-specific store and a fresh,
 // approved offline mirror. No repo-controlled registry or scanning commands.
-export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOptions & {
+export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOptions & McpOptions & {
   feed: string; store: string; home?: string; feedDigest?: string;
   review?: string; reviewDigest?: string;
 }) {
@@ -269,7 +301,8 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
     await save(evidence, { status: "failed" });
     const snapshot = await auditSnapshot(root, feedPath, options).catch(() => null);
     const feed = snapshot?.feed ?? null;
-    const audit = await inspect(root, inventory, feed, mode, snapshot?.coverage);
+    const rules = await readMcpPolicy(root, options);
+    const audit = await inspect(root, inventory, feed, mode, snapshot?.coverage, rules);
     const text = mode === "weekly" ? await scanText(root, options.review, options.reviewDigest) : null;
     reviewed = text?.reviewed.length ?? 0;
     reviewedAssets = text?.assets.filter(item => item.reviewed).length ?? 0;
@@ -292,10 +325,10 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
     });
     const changes = fingerprints.filter(key => !previous.has(key));
     changed = changes.length;
-    const incomplete = audit.tools.length || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
+    const incomplete = audit.toolGaps || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
     const checked_at = new Date().toISOString();
     const report = {
-      mode, revision, checked_at, private_digest: snapshot?.coverage?.digest, feed_at: feed?.generated_at ?? null,
+      mode, revision, checked_at, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, feed_at: feed?.generated_at ?? null,
       status: incomplete ? "incomplete" : fingerprints.length ? "findings" : "checked",
       inputs: inventory.inputs.map(({ file, digest }) => ({ file, digest })),
       ...audit, failed: failed + inventory.failed, unlocked: inventory.unlocked, text, changes,
@@ -305,7 +338,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
     const retained = [...previous].filter(key => incomplete || (mode === "daily" && key.startsWith("text:")));
     await save(baseline, [...new Set([...retained, ...fingerprints])]);
     return {
-      mode, checked_at, tool_gaps: audit.tools.length, excluded: textSkipped, audited: audit.audited,
+      mode, checked_at, tool_gaps: audit.toolGaps, excluded: textSkipped, audited: audit.audited,
       failed, attempted: audit.audited + audit.failed, report_hash: digest(JSON.stringify(report)),
       advisories: audit.advisories.length,
       code: text?.findings.filter(f => f.kind === "code").length ?? 0,
