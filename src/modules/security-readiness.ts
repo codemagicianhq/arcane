@@ -9,7 +9,7 @@ import { discover, locks, toolFiles } from "./security.js";
 import { inspect, save, auditSnapshot } from "./security-check.js";
 import { scanLines } from "./security-text.js";
 
-const scanner = "pr-4";
+const scanner = "pr-5";
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Scope = "none" | "focused" | "full";

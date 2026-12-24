@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.34.1] - 2026-12-24
+
+### Fixed
+
+- Weekly security checks and PR readiness now recognize complete Azure Pipelines token variable references such as `$(System.AccessToken)`. Literal credentials and mixed values still trigger alerts, and pipeline changes still require full review.
+
 ## [1.34.0] - 2026-12-24
 
 ### Added

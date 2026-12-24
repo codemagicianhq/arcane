@@ -18,12 +18,18 @@ const rules = [
 export function scanLines(file: string, content: string) {
   const findings: { kind: "secret" | "code"; id: string; file: string; line: number }[] = [];
   const code = /\.(?:[cm]?[jt]sx?|py|html?|vue|svelte)$/i.test(file);
+  const azurePipeline = /(?:^|[\\/])azure-pipelines(?:-[a-z0-9_-]+)?\.ya?ml$/i.test(file);
   const lines = content.split("\n");
   for (const [index, line] of lines.entries()) {
+    // Only a complete Azure variable mapping is a reference. Keep scanning
+    // the same line for provider-specific credentials and every other rule.
+    const tokenMacro = azurePipeline && /^[ \t]*[A-Z0-9_]*TOKEN[A-Z0-9_]*:[ \t]*\$\(/.test(line);
+    const variableMapping = tokenMacro && /^[ \t]*[A-Z_][A-Z0-9_]*:[ \t]*\$\([A-Za-z_][A-Za-z0-9_.]*\)[ \t]*\r?$/.test(line);
     let secret = false;
     for (const rule of rules) {
       if (rule.kind === "secret" && secret) continue;
-      if ((code || rule.kind === "secret") && rule.pattern.test(line)) {
+      if (variableMapping && rule.id === "generic-token") continue;
+      if ((code || rule.kind === "secret") && (rule.pattern.test(line) || (tokenMacro && rule.id === "generic-token"))) {
         if (rule.kind === "secret") secret = true;
         findings.push({ kind: rule.kind, id: rule.id, file, line: index + 1 });
       }

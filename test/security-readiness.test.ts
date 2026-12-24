@@ -6,6 +6,7 @@ import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
 import { HEAVY_TEST_TIMEOUT, VERY_HEAVY_TEST_TIMEOUT } from "./helpers/timeouts.js";
 import { runGit } from "./helpers/git-fixture.js";
 import { readiness, type ReadinessOptions } from "../src/modules/security-readiness.js";
+import { scanLines } from "../src/modules/security-text.js";
 import { readinessTemplate } from "../src/modules/security-template.js";
 
 let dir: string;
@@ -231,3 +232,37 @@ it("binds private evidence to the reviewed revision and blocks high advisories",
   expect(result.blockers).toContain("blocking-advisory");
   expect(JSON.stringify(result)).not.toContain("internal");
 }, VERY_HEAVY_TEST_TIMEOUT);
+
+it("recognizes a whole Azure token variable while retaining the full pipeline review", async () => {
+  const key = "EXAMPLE_" + "TOKEN";
+  const mapping = key + ": $(DEPLOY_KEY)";
+  opts.head = await commit("azure-pipelines.yml", "env:\r\n  " + mapping + "\r\n");
+  const result = await readiness(root, opts);
+  expect(result).toMatchObject({ findings: 0, ready: false, blockers: ["review-required"], scope: "full" });
+  await review(result.binding, "full");
+  expect((await readiness(root, opts)).ready).toBe(true);
+  for (const value of ["example-value", "$(DEPLOY_KEY)extra", "$(not a macro)", "$(DEPLOY_KEY) # " + key + ": example-value"]) {
+    opts.head = await commit("azure-pipelines.yml", key + ": " + value);
+    expect((await readiness(root, opts)).blockers).toContain("secret");
+  }
+  opts.head = await commit("azure-pipelines.yml", mapping);
+  opts.head = await commit("settings.yaml", mapping);
+  expect((await readiness(root, opts)).blockers).toContain("secret");
+}, VERY_HEAVY_TEST_TIMEOUT);
+
+it("limits Azure macro handling to whole token mappings in pipeline files", () => {
+  const key = "SYSTEM_" + "ACCESSTOKEN";
+  const ref = key + ": $(System.AccessToken)";
+  for (const file of ["azure-pipelines.yml", "ci/azure-pipelines-sync.yaml"]) {
+    expect(scanLines(file, "  " + ref + "\r\n")).toEqual([]);
+    for (const value of ["$(A)tail", "$(A)$(B)", "$(1)", "$(A", "example-value"]) {
+      expect(scanLines(file, key + ": " + value)).toMatchObject([{ kind: "secret" }]);
+    }
+    const embedded = "ghp_" + "x".repeat(36);
+    expect(scanLines(file, key + ": $(" + embedded + ")")).toMatchObject([{ kind: "secret" }]);
+    expect(scanLines(file, ref + "\n" + key + ": example-value")).toMatchObject([{ line: 2 }]);
+  }
+  for (const file of ["settings.yaml", "not-azure-pipelines.yml", "azure-pipelines.yml.txt"]) {
+    expect(scanLines(file, ref)).toMatchObject([{ kind: "secret" }]);
+  }
+});
