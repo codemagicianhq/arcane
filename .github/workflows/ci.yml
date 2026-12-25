@@ -194,8 +194,17 @@ jobs:
       - name: Build the CLI for the presence tests
         run: npm run build
 
-      - name: Test the presence channel on this OS (PC-02, PC-06, PC-14)
-        run: npm test -- test/presence-store.test.ts test/presence-lifecycle.test.ts test/presence-timing.test.ts --testTimeout=60000
+      - name: Test the presence channel on this OS (PC-02, PC-06)
+        run: npm test -- test/presence-store.test.ts test/presence-lifecycle.test.ts --testTimeout=60000
+
+      # Not on the Intel Mac (ARC-060 decision 11, amended 2026-12-25): the
+      # hosted Intel runner measured p95 1949 ms and then 634 ms against the
+      # 1 s limit on pull request 537, where the arm64 runner had measured
+      # 251 ms. Ubuntu and Windows still enforce the limit; macOS is measured
+      # on a developer machine. test/ci-macos-runners.test.ts holds this.
+      - name: Test the presence latency budget on this OS (PC-14)
+        if: ${{ !endsWith(matrix.os, '-intel') }}
+        run: npm test -- test/presence-timing.test.ts --testTimeout=60000
 
   # The full suite above runs only on Linux, whose temp directory is a real
   # path. macOS's is not -- /var/folders/... sits under the /var ->

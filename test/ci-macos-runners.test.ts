@@ -45,3 +45,37 @@ describe("macOS runners in ci.yml (ARC-056)", () => {
     expect(macJobs).toBe(2);
   });
 });
+
+/**
+ * ARC-060 decision 11, amended 2026-12-25: the hosted Intel Mac missed the
+ * 1 s latency limit on its first run (p95 1949 ms), so a job that can land on
+ * one must not run the timing test there.
+ */
+describe("the presence latency test in ci.yml (ARC-060 decision 11)", () => {
+  interface Step {
+    run?: string;
+    if?: string;
+  }
+
+  it("is excluded from every job that can run on an Intel Mac, and still runs somewhere", async () => {
+    const workflow = parse(await fs.readFile(join(process.cwd(), ".github", "workflows", "ci.yml"), "utf8")) as {
+      jobs: Record<string, Job & { steps?: Step[] }>;
+    };
+    const unguarded: string[] = [];
+    let guarded = 0;
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      const labels = [...strings(job["runs-on"]), ...strings(job.strategy?.matrix)];
+      const intel = labels.some((label) => /^macos-.*-intel$/.test(label));
+      const others = labels.some((label) => !label.includes("${{") && !/^macos-.*-intel$/.test(label));
+      for (const step of job.steps ?? []) {
+        if (!step.run?.includes("presence-timing.test.ts")) continue;
+        if (!intel) continue;
+        if (step.if?.includes("!endsWith(matrix.os, '-intel')") && others) guarded += 1;
+        else unguarded.push(id);
+      }
+    }
+    expect(unguarded).toEqual([]);
+    // The exclusion must leave the test running on the job's other runners.
+    expect(guarded).toBe(1);
+  });
+});
