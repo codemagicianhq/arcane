@@ -94,3 +94,11 @@
 ### What to watch for
 - The Ref column makes the table about 100 columns wide.
 
+## Iteration 13 — ID-13 — 2026-12-25T09:37Z
+### What was done
+- CHANGELOG 1.36.0 entry completed, README roster paragraph and state example, PRD implementation_status in-progress, ARC-059 status line and decision 5 amendment drafted for the operator
+### What was learned
+- ARC-059 decision 5 as written contradicted decision 7 for hand-edited ids; the amendment records the operator's choice
+### What to watch for
+- The amendment is a draft until the operator accepts it; PRD acceptance checkboxes are ticked in review, not here
+

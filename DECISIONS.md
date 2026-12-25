@@ -3711,7 +3711,7 @@ The two lists differ in kind. A newly available component is a preference: nothi
 ## ARC-059 — Agent Identity: Opaque Typed References, Roster v3 by Write Path Only, and a Neutral Identity Export
 
 **Date:** 2026-11-04
-**Status:** Accepted — operator, 2026-11-04, as written. Drafted 2026-11-04 from the operator's agent-identity decision of 2026-09-22 (a private record; this is its framework half, sanitized per ARC-031) together with [features/agent-identity/PRD.md](features/agent-identity/PRD.md), whose four open questions the operator decided on 2026-11-04 and which are folded in below. Nothing here is built yet; the implementing pull request cites this record.
+**Status:** Accepted — operator, 2026-11-04, as written. Drafted 2026-11-04 from the operator's agent-identity decision of 2026-09-22 (a private record; this is its framework half, sanitized per ARC-031) together with [features/agent-identity/PRD.md](features/agent-identity/PRD.md), whose four open questions the operator decided on 2026-11-04 and which are folded in below. Implemented in 1.36.0 on `sessions/2026-12-25-agent-identity` (`features/agent-identity/architecture.md`, stories ID-01 to ID-13), with one amendment to decision 5, below; not shipped until that pull request merges.
 **Related:** [ARC-044](#arc-044--client-architecture-files-first-state-contract-and-a-local-presence-channel) (the state contract decision 9 extends by addition; its decision 2, the presence channel, consumes decision 10's descriptor), [ARC-045](#arc-045--one-spell-source-thin-client-shims-and-a-user-level-install-tier) / [ARC-047](#arc-047--agents-are-roster-rendered-not-registry-distributed-and-get-a-user-tier) (the user tier and the roster precedence decision 8 keeps), [ARC-003](#arc-003--agent-persona-schema-v2-and-operations-comms-persona-replacement) (persona schema v2, whose roster this versions to 3), [ARC-031](#arc-031--fictional-venture-names-for-examples-and-a-repository-wide-privacy-gate) / [ARC-037](#arc-037--secret-and-org-leak-detection-pre-commit-scan-plus-repository-wide-ci-backstop) (the scanners decision 12 amends, and the privacy posture of this record), [ARC-057](#arc-057--managed-paths-stay-inside-the-target-directory-by-real-path) (every roster write), [ARC-023](#arc-023--normative-controls-require-inline-enforcement-contracts) (the enforcement lines)
 **Design:** [features/agent-identity/PRD.md](features/agent-identity/PRD.md) (AI-01 to AI-16); the state export it extends is [features/state-export/PRD.md](features/state-export/PRD.md) ST-12
 
@@ -3736,6 +3736,20 @@ The two lists differ in kind. A newly available component is a preference: nothi
 11. **`Persona-Ref:`.** `git-conventions.md`'s Required Commit Trailers gain `Persona-Ref` (Conditional): the acting persona's reference, present whenever `Persona` is present and the roster entry carries one; omitted on a v2 roster; never guessed. `spell-commit-work` carries the same rule. Enforcement: explicitly advisory prose (ARC-023), as for every trailer beside it.
 12. **Scanners ignore well-formed references.** The denylist scan behind `spell ward` and the org-token lint strips every `arcane:<type>:<uuid>` substring from a line before matching, as it already strips `{PLACEHOLDER}` tokens, so a denylist term that occurs by chance inside a reference's hex is never a finding; the same term outside a reference still is, and a malformed reference gets no exemption. References will sit in rosters, trailers and exports everywhere, and a scanner that could be tripped by hex would be switched off.
 13. **Naming convention.** `naming-conventions.md`'s Assignment Rules change from "one persona name per agent, globally unique across all projects" to: unique persona names are recommended for clarity and are never identity; identity is the reference; two independent rosters may both have a Merlin, and they are two agents unless one is explicitly shared. The root copy and its `src/assets` source change together.
+
+**Amendment (2026-12-25), for the operator to accept with the change that carries it:** decision 5
+says the migration "sets `slug` to the v2 `id`". Read against the tree, that would break decision 7's
+promise that a migrated roster renders the same paths: the Copilot and user-tier agent files were
+never named from `id`; they were named from the display name's slug (`agentSlug(entry.name)` in
+`src/modules/agent-generator.ts` before this change), and only the OpenClaw workspace was named from
+`id`. The two differ whenever an operator edited `id` by hand, and always for the orchestrator. The
+operator chose on 2026-12-25 (architecture D2, option A): on migration `slug` is the display name's
+slug, and the v2 `id` is kept as `{ value: <id>, context: "openclaw" }` whenever it differs from that
+slug, not only when it is `main`. Two further refusals follow from decision 7 and are added to
+decision 4's hard errors: two entries that would share an OpenClaw workspace name, and (an
+implementation choice the operator has been told of and has not ruled on) a v2 entry whose
+display name does not make a valid slug (a name with a dot or an accent, for example), which is
+refused with the entry named instead of having its file renamed silently.
 
 **Reasoning:**
 

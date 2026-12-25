@@ -183,9 +183,9 @@
         "README names the reference and the v3 fields"
       ],
       "priority": 13,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "check:changelog, check:version-bump --staged, check:self-host-parity, check:stale-claims, check:demos, check:spell-catalog, check:adr-references, check:citations, check:followups all exit 0; lint and both typechecks clean; full suite 3573 passed, 1 failed (test/presence-client.test.ts EPERM case, failing on main before this branch), 10 skipped"
     }
   ]
 }

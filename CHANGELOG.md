@@ -17,8 +17,21 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ### Added
 
-- Agent identity (ARC-059). Each of the twelve bundled role definitions now carries a `template_ref`, an `arcane:template:<uuid>` reference of its own, and a definition file may carry one too.
-- The roster loader reads `schema_version: 3`, in which every entry has a `ref`, a `slug`, `aliases` and a `binding`. Versions 1 and 2 load as before.
+- Agent identity (ARC-059). Every agent in a roster now has a reference, `arcane:agent:<uuid>`, that is minted once and never changes. Names stay labels: a rename no longer moves an agent's files, and two agents can no longer silently overwrite each other.
+- Roster `schema_version: 3`. Each entry carries `ref`, `slug` (the key every output file is named from), `aliases`, `derived_from` and `binding`. Versions 1 and 2 load as before. A version 3 roster with a duplicate reference, slug or OpenClaw workspace name, a malformed reference, an unknown alias context or an unknown binding is refused, and the message names the entries.
+- `spell agents init` writes a version 3 roster. It records which bundled role definition each agent came from, with the `sha256` of the file it copied.
+- `spell agents sync` migrates a version 2 roster in place before it renders. It keeps your comments and key order, prints what it minted, and writes the same agent files with the same content as before the migration. `--dry-run` shows the rewritten roster and writes nothing. A roster whose slugs or OpenClaw workspace names would collide is refused with the entries named, and nothing is written. Read-only commands (`spell agents list`, `spell state --json`, presence reports) never migrate and never mint.
+- On migration an agent's `slug` is its display name's slug, the same key its files were always named from. The version 2 `id` is kept as an `openclaw` alias whenever it differs.
+- Each of the twelve bundled role definitions carries a `template_ref`, an `arcane:template:<uuid>` reference of its own, and a definition file of yours may carry one too.
+- `spell agents list` shows `Slug` and `Ref` columns. On a version 2 roster they are blank and one line names the command that migrates it.
+- State export schema `1.1.0`, by addition only. Each agent gains `ref`, `slug`, `aliases`, `derived_from` and `binding` (`null`, or `[]` for `aliases`, on a version 2 roster), `agents.schema` can now be `roster-v3`, and the document gains a top-level `capabilities` descriptor, `{ "observe": true, "actions": [] }` for this export.
+- A `Persona-Ref` commit trailer (Conditional) in `git-conventions.md` and `spell-commit-work`: the acting persona's reference, present whenever `Persona` is present and the roster entry has one.
+
+### Changed
+
+- `naming-conventions.md`: unique persona names are recommended for clarity and are never identity. Two independent rosters may both have a Merlin, and they are two agents.
+- `spell ward` and the org-token lint ignore a well-formed reference when they match denylist terms, so a term that occurs by chance in a reference's hex is not a finding. The same term outside a reference still is, and a malformed reference gets no exemption.
+- The presence channel reads agent profiles through the same roster resolution as every other command, so a report on a version 3 roster carries the agent's own slug and reference.
 
 ## [1.35.1] - 2026-12-25
 
