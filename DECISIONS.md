@@ -3623,7 +3623,7 @@ The two lists differ in kind. A newly available component is a preference: nothi
 - **Why:** the 2026-12-23 amendment moved only this record's job. From its merge (2026-12-23T19:37Z) to 2026-12-25T04:52Z, `Sign-in tests (macos-latest)` was cancelled in 7 of 18 CI runs (8 of 21 job attempts), each time with no runner assigned and GitHub's annotation "The job was not acquired by Runner of type hosted even after multiple attempts". A cancelled job fails the run, so `main` showed a failed CI run for commits whose tests had not failed. Over the same runs the fixture job on `macos-26-intel` was never cancelled and waited at most 151 seconds for a machine; one of its 20 jobs failed because the runner lost contact with GitHub.
 - **What is given up:** no CI job runs on an arm64 Mac. The six sign-in files, the state snapshot test and the three presence files are JavaScript run by Node against mock fixtures; `test/credential-store.keychain.test.ts`, the one test that loads the native `@napi-rs/keyring` binary, is skipped in CI and was never in this job. The real keychain on an arm64 Mac stays a manual check, as it was.
 - **Guard:** `test/ci-macos-runners.test.ts` fails if a job in `ci.yml` names an arm64 macOS label. Moving back to arm64 means changing that test in the same pull request.
-- **Cost:** the same as above, for a second job. The presence latency figures recorded for `macos-latest` were measured on arm64; the Intel runner's are in the job's log.
+- **Cost:** the same as above, for a second job. The presence latency figures recorded for `macos-latest` were measured on arm64; the Intel runner's are in the job's log. Those figures failed the 1 s limit on the first run, which this amendment did not test for before it was proposed; [ARC-060](#arc-060--the-presence-channel-one-package-behind-spell-presence-a-loopback-contract-checkout-keyed-sessions-and-a-prompt-driven-reporting-convention) decision 11 was amended the same day to take the latency test off this leg.
 - **Rejected:** `continue-on-error` on the arm64 leg, which would also hide a real test failure there; and keeping an arm64 leg beside the Intel one, which keeps the cancelled runs.
 
 ---
@@ -3821,6 +3821,15 @@ The two lists differ in kind. A newly available component is a preference: nothi
 - A file readable without a prompt, with the ADR-007-style SecretRef as the override, is what non-interactive readers on three platforms need; a loopback capability is not the remote credential ARC-054's keychain rule was written for.
 - Memory-only state is the literal form of "reconstructable, never authoritative"; a journal would be the second store ARC-044 rejected.
 - Loopback with no bind option, and Tailscale Serve as the only remote path, is the posture the hub's gateway already runs and the hub's threat model already describes; this record adds nothing to that surface.
+
+**Amendment (2026-12-25):** accepted by the operator on 2026-12-25, choosing "Drop it from the Intel Mac leg" among three options put to them after [PR #537](https://github.com/codemagicianhq/arcane/pull/537). It amends decision 11 and changes nothing else.
+
+- **Decision 11, amended:** the 1 s limit is enforced in CI on the Ubuntu and Windows runners. The macOS leg of the sign-in job runs on `macos-26-intel` ([ARC-056](#arc-056--the-macos-fixture-job-is-a-required-check), amended 2026-12-25) and no longer runs `test/presence-timing.test.ts`. On macOS the 500 ms limit is checked wherever the suite runs on a developer machine.
+- **Why:** on #537 the Intel runner measured median 601 ms and p95 1949 ms, which failed, then median 420 ms and p95 634 ms on the one re-run, which passed. The arm64 runner's recorded figure was median 194 ms and p95 251 ms. Two samples, one over the limit, on a machine no user of the product has: the test would fail `main` at random and say nothing about the budget.
+- **What is given up:** no CI job checks the budget on macOS. A latency regression that shows only on macOS is caught on a developer's Mac or not at all.
+- **Guard:** `test/ci-macos-runners.test.ts` fails if a job that can run on an Intel Mac runs the timing test without excluding it.
+- **Rejected:** a higher limit for the Intel runner (2.5 s was offered), which would rest on two samples and guard a number nobody chose; and leaving the test in place and counting failures.
+- **Returns when** the macOS leg moves back to arm64, which ARC-056 already requires before GitHub retires the Intel label.
 
 **Consequences:**
 
