@@ -117,9 +117,9 @@
         "The leak scan passes over every fixture"
       ],
       "priority": 8,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/state-*.test.ts: 128 pass with the built CLI; four snapshots re-written with only added keys (ref, slug, aliases, derived_from, binding null or []; capabilities) and schema_version 1.1.0; new roster-v3 snapshot; schema test rejects an action outside open, resume, instruct; leak scan passes on all five fixtures."
     },
     {
       "id": "ID-09",

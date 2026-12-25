@@ -263,3 +263,50 @@ export async function buildSelfHostedFixture(parent: string): Promise<string> {
   await withUpstream(dir, join(parent, "self-hosted-remote"), { ahead: 2, behind: 1, originUrl: "https://github.com/overshore/orbit.git" });
   return dir;
 }
+
+const V3_ROSTER = [
+  "schema_version: 3",
+  "naming_strategy: arcanos",
+  "agent_profile: base",
+  "openclaw:",
+  "  enabled: false",
+  "  workspace_root: ~/.openclaw/never-written",
+  "roster:",
+  "  - ref: arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+  "    slug: kellar",
+  "    name: Kellar",
+  "    epithet: the Maestro",
+  "    definition: orchestrator",
+  "    derived_from:",
+  "      template: arcane:template:019a3f2c-7b1e-7b2a-8f10-1a2b3c4d5e6f",
+  "      revision: sha256:4c2e0c8d5a9f3b1e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706",
+  "    aliases:",
+  "      - value: main",
+  "        context: openclaw",
+  "    binding: owned",
+  "  - ref: arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e",
+  "    slug: merlin",
+  "    name: Merlin",
+  "    definition: architecture-lead",
+  "    aliases: []",
+  "    binding: owned",
+  "",
+].join("\n");
+
+/**
+ * A consumer whose roster is version 3 (agent-identity AI-06): one entry with
+ * template lineage and an `openclaw` alias, one with neither, and one
+ * definition file present so one revision is a hash and the other is null.
+ */
+export async function buildRosterV3Fixture(parent: string): Promise<string> {
+  const dir = join(parent, "roster-v3");
+  await mkdir(dir);
+  initRepo(dir);
+  await commitFiles(dir, "test: seed roster v3", {
+    ".arcane.json": `${JSON.stringify(CONSUMER_MANIFEST, null, 2)}\n`,
+    "DECISIONS.md": DECISIONS_ADR,
+    ".arcane/agents.yaml": V3_ROSTER,
+    ".arcane/agents/architecture-lead.yaml": "id: architecture-lead\nrole: Architecture Lead\ncategory: engineering\n",
+  });
+  return dir;
+}

@@ -6,10 +6,11 @@
  * `origin` and `definition_revision`, the hash of the role definition file,
  * both read from `resolveRoster` (ARC-059 decision 8), never computed here.
  *
- * Entries keep today's roster v2 fields under `schema: "roster-v2"`. The v3
- * fields (`ref`, `slug`, `aliases`, `derived_from`, `binding`) wait for the
- * agent-identity decision record and are added additively by its own
- * feature, never here.
+ * `schema` says which roster shape is on disk. Under `roster-v3` each entry
+ * carries its own `ref`, `slug`, `aliases`, `derived_from` and `binding`;
+ * under `roster-v2` those keys are null (`aliases`: []), because the export
+ * never mints (state schema 1.1.0, ARC-059 decision 9). `id` keeps its
+ * meaning in both: the OpenClaw agent id.
  *
  * A missing roster is null. A malformed roster propagates
  * `AgentConfigValidationError`: the command prints the loader's message and
@@ -54,13 +55,18 @@ export async function collectAgents(targetDir: string, options: CollectAgentsOpt
       epithet: entry.epithet ?? null,
       origin,
       definition_revision,
+      ref: entry.ref ?? null,
+      slug: entry.slug ?? null,
+      aliases: (entry.aliases ?? []).map((alias) => ({ value: alias.value, context: alias.context })),
+      derived_from: entry.derived_from ? { template: entry.derived_from.template, revision: entry.derived_from.revision } : null,
+      binding: entry.binding ?? null,
       ...(entry.accent && { accent: { primary: entry.accent.primary, secondary: entry.accent.secondary } }),
     });
   }
 
   return {
     agents: {
-      schema: "roster-v2",
+      schema: resolved.roster.schema_version >= 3 ? "roster-v3" : "roster-v2",
       naming_strategy: resolved.roster.naming_strategy,
       agent_profile: resolved.roster.agent_profile,
       entries,

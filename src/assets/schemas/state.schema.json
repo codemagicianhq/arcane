@@ -17,13 +17,14 @@
     "registry",
     "features",
     "agents",
+    "capabilities",
     "warnings"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-      "description": "Semantic version of this document's shape. 1.0.0 at first release."
+      "description": "Semantic version of this document's shape. 1.0.0 at first release; 1.1.0 added the agent identity fields and `capabilities` (ARC-059)."
     },
     "generated_at": {
       "type": "string",
@@ -106,6 +107,20 @@
         "tool_gaps": { "type": "integer", "minimum": 0 },
         "excluded": { "type": "integer", "minimum": 0 }
       }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observe", "actions"],
+      "properties": {
+        "observe": { "type": "boolean", "description": "The source reports state or presence." },
+        "actions": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["open", "resume", "instruct"] },
+          "description": "The actions this source accepts. A client renders a control only for a declared action. The vocabulary is extended by decision record."
+        }
+      },
+      "description": "What a client may do with this source (ARC-059 decision 10). The state export declares { observe: true, actions: [] }."
     },
     "warnings": {
       "type": "array",
@@ -343,7 +358,7 @@
       "additionalProperties": false,
       "required": ["schema", "naming_strategy", "agent_profile", "entries"],
       "properties": {
-        "schema": { "type": "string", "const": "roster-v2", "description": "The roster shape exported. roster-v3 fields arrive additively with the agent-identity decision record." },
+        "schema": { "type": "string", "enum": ["roster-v2", "roster-v3"], "description": "The roster shape on disk. Under roster-v3 every entry carries its own ref, slug, aliases, derived_from and binding; under roster-v2 those are null (aliases: []), because the export never mints (ARC-059 decision 9)." },
         "naming_strategy": { "type": "string" },
         "agent_profile": { "type": "string" },
         "entries": {
@@ -351,14 +366,45 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["definition", "name", "id", "epithet", "origin", "definition_revision"],
+            "required": ["definition", "name", "id", "epithet", "origin", "definition_revision", "ref", "slug", "aliases", "derived_from", "binding"],
             "properties": {
               "definition": { "type": "string" },
               "name": { "type": ["string", "null"] },
-              "id": { "type": "string" },
+              "id": { "type": "string", "description": "The OpenClaw agent id: the v2 `id`, or on roster-v3 the entry's openclaw alias, else its slug." },
               "epithet": { "type": ["string", "null"] },
               "origin": { "type": "string", "enum": ["repo", "user"] },
               "definition_revision": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$", "description": "Hash of the role definition file; null with a warning when the file is missing." },
+              "ref": { "type": ["string", "null"], "pattern": "^arcane:agent:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "description": "The agent's reference: opaque, compared and never read. Null on roster-v2." },
+              "slug": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "The stable key the agent's output files are named from. Null on roster-v2." },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["value", "context"],
+                  "properties": {
+                    "value": { "type": "string" },
+                    "context": { "type": "string", "enum": ["openclaw", "slug"], "description": "openclaw: a harness id. slug: a former slug." }
+                  }
+                },
+                "description": "Context-qualified aliases, never identities. Empty on roster-v2."
+              },
+              "derived_from": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["template", "revision"],
+                    "properties": {
+                      "template": { "type": "string", "pattern": "^arcane:template:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+                      "revision": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$", "description": "The template revision the entry was installed from; null when it was not recorded." }
+                    }
+                  },
+                  { "type": "null" }
+                ],
+                "description": "Template lineage. Null on roster-v2 and for an entry installed from no template."
+              },
+              "binding": { "type": ["string", "null"], "enum": ["owned", "shared", null], "description": "Null on roster-v2." },
               "accent": {
                 "type": "object",
                 "additionalProperties": false,
@@ -377,7 +423,7 @@
   },
   "examples": [
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "generated_at": "2026-11-04T12:00:00.000Z",
       "generator": { "name": "arcane-cli", "version": "1.17.0" },
       "repository": { "root": "/home/dev/ordovica", "scope": "repo", "role": "consumer", "profile": "full" },
@@ -410,6 +456,7 @@
       "registry": null,
       "features": [{ "slug": "survey", "title": "PRD: Site survey", "status": "accepted", "implementation_status": "in-progress", "tracking": { "tracking_mode": "internal", "external_provider": null, "adoWorkItemId": null, "githubIssueId": null }, "path": "features/survey/PRD.md" }],
       "agents": null,
+      "capabilities": { "observe": true, "actions": [] },
       "warnings": []
     }
   ]

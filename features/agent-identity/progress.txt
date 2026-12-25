@@ -54,3 +54,11 @@
 ### What to watch for
 - If the v2 rendering path changes, the in-suite baseline changes with it; re-run the by-hand comparison against a released tag.
 
+## Iteration 8 — ID-08 — 2026-12-25T09:25Z
+### What was done
+- State schema 1.1.0: agents.schema is an enum, entries carry the identity keys, capabilities is a required top-level key before warnings; README states the current version.
+### What was learned
+- The built-CLI tests read dist, so a stale build fails them; rebuild before running test/state-command.test.ts.
+### What to watch for
+- Any further envelope key must be added to STATE_SHAPE in schema order or the key-order walker fails.
+

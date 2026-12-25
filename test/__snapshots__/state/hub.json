@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "generated_at": "2026-11-04T12:00:00.000Z",
   "generator": {
     "name": "arcane-cli",
@@ -200,7 +200,12 @@
         "id": "merlin",
         "epithet": "the Archmage",
         "origin": "repo",
-        "definition_revision": "sha256:938afaa6938c24bf9e2a3d16cae3e89075172f5f3d6ebda16e4695f783c2358e"
+        "definition_revision": "sha256:938afaa6938c24bf9e2a3d16cae3e89075172f5f3d6ebda16e4695f783c2358e",
+        "ref": null,
+        "slug": null,
+        "aliases": [],
+        "derived_from": null,
+        "binding": null
       },
       {
         "definition": "qa-lead",
@@ -208,7 +213,12 @@
         "id": "lince",
         "epithet": null,
         "origin": "repo",
-        "definition_revision": null
+        "definition_revision": null,
+        "ref": null,
+        "slug": null,
+        "aliases": [],
+        "derived_from": null,
+        "binding": null
       }
     ]
   },
@@ -219,6 +229,10 @@
     "skipped": 0,
     "unlocked": 0,
     "failed": 0
+  },
+  "capabilities": {
+    "observe": true,
+    "actions": []
   },
   "warnings": [
     "agents: the definition file for \"qa-lead\" (lince) is missing from its definitions directory; definition_revision is null"

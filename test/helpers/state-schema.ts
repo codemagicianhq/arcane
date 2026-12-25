@@ -61,6 +61,7 @@ export function minimalDocument(): StateDocument {
     registry: null,
     features: null,
     agents: null,
+    capabilities: { observe: true, actions: [] },
     warnings: [],
   };
 }

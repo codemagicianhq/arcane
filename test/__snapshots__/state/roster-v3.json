@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.1.0",
+  "generated_at": "2026-11-04T12:00:00.000Z",
+  "generator": {
+    "name": "arcane-cli",
+    "version": "1.17.0"
+  },
+  "repository": {
+    "root": "<root>",
+    "scope": "repo",
+    "role": "consumer",
+    "profile": "lite"
+  },
+  "versions": {
+    "files": "1.17.0",
+    "cli": "1.17.0",
+    "latest": null,
+    "drift": {
+      "files_behind_cli": false,
+      "cli_behind_latest": null
+    },
+    "components": [
+      {
+        "name": "agent-policies",
+        "installedVersion": "1.16.0"
+      },
+      {
+        "name": "git-conventions",
+        "installedVersion": "1.17.0"
+      }
+    ]
+  },
+  "git": {
+    "branch": "main",
+    "detached": false,
+    "trunk": "main",
+    "ahead": null,
+    "behind": null,
+    "uncommitted": 0,
+    "remote": null,
+    "worktrees": [
+      {
+        "path": ".",
+        "branch": "main"
+      }
+    ],
+    "pull_request": null
+  },
+  "indexes": {
+    "decisions": [
+      {
+        "id": "ADR-001",
+        "title": "Geothermal survey cadence",
+        "status": "Accepted",
+        "date": "2026-10-01",
+        "anchor": "adr-001--geothermal-survey-cadence"
+      },
+      {
+        "id": "ADR-002",
+        "title": "Tidal repair fleet sizing",
+        "status": "Proposed",
+        "date": "2026-10-05",
+        "anchor": "adr-002--tidal-repair-fleet-sizing"
+      }
+    ],
+    "todos": null,
+    "ideas": null,
+    "done": null,
+    "journal": null
+  },
+  "config": {
+    "tracking_mode": "internal",
+    "external_provider": null,
+    "push_policy": "open",
+    "role": null,
+    "business_root": null,
+    "spell_scope": null,
+    "content_sensitivity": "standard"
+  },
+  "registry": null,
+  "features": null,
+  "agents": {
+    "schema": "roster-v3",
+    "naming_strategy": "arcanos",
+    "agent_profile": "base",
+    "entries": [
+      {
+        "definition": "orchestrator",
+        "name": "Kellar",
+        "id": "main",
+        "epithet": "the Maestro",
+        "origin": "repo",
+        "definition_revision": null,
+        "ref": "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+        "slug": "kellar",
+        "aliases": [
+          {
+            "value": "main",
+            "context": "openclaw"
+          }
+        ],
+        "derived_from": {
+          "template": "arcane:template:019a3f2c-7b1e-7b2a-8f10-1a2b3c4d5e6f",
+          "revision": "sha256:4c2e0c8d5a9f3b1e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706"
+        },
+        "binding": "owned"
+      },
+      {
+        "definition": "architecture-lead",
+        "name": "Merlin",
+        "id": "merlin",
+        "epithet": null,
+        "origin": "repo",
+        "definition_revision": "sha256:938afaa6938c24bf9e2a3d16cae3e89075172f5f3d6ebda16e4695f783c2358e",
+        "ref": "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e",
+        "slug": "merlin",
+        "aliases": [],
+        "derived_from": null,
+        "binding": "owned"
+      }
+    ]
+  },
+  "security": {
+    "status": "missing",
+    "checked_at": null,
+    "roots": 0,
+    "skipped": 0,
+    "unlocked": 0,
+    "failed": 0
+  },
+  "capabilities": {
+    "observe": true,
+    "actions": []
+  },
+  "warnings": [
+    "agents: the definition file for \"orchestrator\" (main) is missing from its definitions directory; definition_revision is null"
+  ]
+}

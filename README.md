@@ -399,7 +399,7 @@ The document is derived, never authoritative, and deterministic: two runs differ
 }
 ```
 
-The shape is the JSON Schema at [`src/assets/schemas/state.schema.json`](src/assets/schemas/state.schema.json) (`$id` `urn:arcane:state:v1`), shipped in the package as `dist/assets/schemas/state.schema.json`. Schema `1.0.0` is additive-only: a field is never removed or retyped; a breaking change is a new major version and a new decision record ([ARC-044](DECISIONS.md#arc-044--client-architecture-files-first-state-contract-and-a-local-presence-channel)).
+The shape is the JSON Schema at [`src/assets/schemas/state.schema.json`](src/assets/schemas/state.schema.json) (`$id` `urn:arcane:state:v1`), shipped in the package as `dist/assets/schemas/state.schema.json`. The schema is additive-only after `1.0.0`: a field is never removed or retyped; a breaking change is a new major version and a new decision record ([ARC-044](DECISIONS.md#arc-044--client-architecture-files-first-state-contract-and-a-local-presence-channel)). The current version is `1.1.0`, which added each agent's identity fields (`ref`, `slug`, `aliases`, `derived_from`, `binding`; `null` when the roster on disk is version 2, as `agents.schema` says) and a top-level `capabilities` descriptor, `{ observe: true, actions: [] }` for this export ([ARC-059](DECISIONS.md#arc-059--agent-identity-opaque-typed-references-roster-v3-by-write-path-only-and-a-neutral-identity-export)).
 
 To share an agent's display colors with consumers, add an optional `accent` pair to its roster entry in `agents.yaml`. Put `primary` and `secondary` under `accent` and quote six-digit hex strings such as `"#336699"`. `spell state --json` exposes the pair under `agents.entries[].accent` when present.
 

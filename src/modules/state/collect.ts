@@ -22,7 +22,7 @@ import { collectGit, type RunGitFn } from "./git.js";
 import { collectJournal } from "./journal.js";
 import { collectPullRequest, type ExecFn } from "./pull-request.js";
 import { collectRegistry } from "./registry.js";
-import { STATE_SCHEMA_VERSION, type StateDocument } from "./types.js";
+import { STATE_CAPABILITIES, STATE_SCHEMA_VERSION, type StateDocument } from "./types.js";
 import { collectVersions } from "./versions.js";
 
 export interface CollectStateOptions {
@@ -206,6 +206,7 @@ export async function collectState(
     features,
     agents,
     security: await readSecurity(root, options.homeDir, now),
+    capabilities: { observe: STATE_CAPABILITIES.observe, actions: [...STATE_CAPABILITIES.actions] },
     warnings,
   };
 }
