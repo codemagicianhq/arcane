@@ -144,9 +144,9 @@
         "The trailer-table test asserts the Persona-Ref row"
       ],
       "priority": 10,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/attribution-trailer-split.test.ts: 13 pass (2 new); npm run check:self-host-parity passes (407 items)."
     },
     {
       "id": "ID-11",

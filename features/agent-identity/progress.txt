@@ -70,3 +70,11 @@
 ### What to watch for
 - Denylist rules match on word boundaries, so a term is only found in hex when it is a whole hyphen-delimited group.
 
+## Iteration 10 — ID-10 — 2026-12-25T09:28Z
+### What was done
+- Persona-Ref (Conditional) added to git-conventions.md's Required Commit Trailers table and to spell-commit-work's trailer template and rules, in src/assets and, through fix:self-host-parity, in the root copies.
+### What was learned
+- The root .arcane copies are generated: edit src/assets and run npm run fix:self-host-parity.
+### What to watch for
+- This repository has no roster, so its own commits carry no Persona and therefore no Persona-Ref.
+
