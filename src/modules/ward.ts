@@ -24,6 +24,7 @@ import {
   SKIP_DIRECTORIES,
   type DenylistRule,
   type DenylistFinding,
+  searchableLine,
 } from "./denylist-scan.js";
 
 /**
@@ -49,7 +50,7 @@ async function scanFileAllRules(
 
   const lines = content.split("\n");
   for (let index = 0; index < lines.length; index++) {
-    const searchable = lines[index].replace(/\{[A-Z][A-Z0-9_]*\}/g, "");
+    const searchable = searchableLine(lines[index]);
     for (const rule of rules) {
       if (rule.pattern.test(searchable)) {
         findings.push({ file: displayPath, line: index + 1, rule: rule.label });

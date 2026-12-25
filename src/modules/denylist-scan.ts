@@ -7,6 +7,7 @@
  * (an env var, a CLI flag, a mandatory vendor list) differs per caller.
  */
 
+import { wellFormedRefPattern } from "./agent-ref.js";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
@@ -40,8 +41,20 @@ export function createDenylistRules(
 }
 
 /**
- * Scans one file for denylist rules. Documented {UPPER_SNAKE} placeholders
- * are stripped before matching so they never trip a rule.
+ * A line as the scanners match it: documented {UPPER_SNAKE} placeholders and
+ * well-formed `arcane:<type>:<uuid>` references are removed first, so neither
+ * can trip a rule. A reference's hex is random, and references sit in
+ * rosters, trailers and exports; a denylist term that occurs in one by chance
+ * is not a finding (ARC-059 decision 12). The same term outside a reference
+ * still is, and a malformed reference is ordinary text.
+ */
+export function searchableLine(line: string): string {
+  return line.replace(/\{[A-Z][A-Z0-9_]*\}/g, "").replace(wellFormedRefPattern(), "");
+}
+
+/**
+ * Scans one file for denylist rules, matching each line as `searchableLine`
+ * gives it.
  */
 export async function scanFile(
   absolutePath: string,
@@ -58,7 +71,7 @@ export async function scanFile(
 
   const lines = content.split("\n");
   for (let index = 0; index < lines.length; index++) {
-    const searchable = lines[index].replace(/\{[A-Z][A-Z0-9_]*\}/g, "");
+    const searchable = searchableLine(lines[index]);
     for (const rule of rules) {
       if (rule.pattern.test(searchable)) {
         findings.push({ file: displayPath, line: index + 1, rule: rule.label });

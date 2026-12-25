@@ -131,9 +131,9 @@
         "arcane:agent:not-a-uuid is scanned as plain text"
       ],
       "priority": 9,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/denylist-scan.test.ts: 17 pass (4 new); test/ward.test.ts: 11 pass (1 new); org-token-lint (26) and agent-ref (21) pass unchanged."
     },
     {
       "id": "ID-10",

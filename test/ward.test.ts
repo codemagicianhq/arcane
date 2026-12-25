@@ -29,6 +29,21 @@ describe("runWard: user-supplied terms (leak scanning)", () => {
   });
 });
 
+describe("runWard: well-formed references are not content (ARC-059 decision 12)", () => {
+  const REF = "arcane:agent:019a3f2c-beef-7d4a-9c0b-cafe6a7b8c9d";
+
+  it("does not flag a term inside a reference's hex, and still flags it beside the reference", async () => {
+    dir = await createFixtureDir("ward-reference");
+    await writeFile(join(dir, "roster.yaml"), `ref: ${REF}\n`, "utf8");
+    await writeFile(join(dir, "note.md"), `ref: ${REF} from beef\narcane:agent:not-a-uuid beef\n`, "utf8");
+    const report = await runWard(dir, { terms: ["beef"] });
+    expect(report.findings.map((f) => [f.file, f.line, f.category])).toEqual([
+      ["note.md", 1, "leak"],
+      ["note.md", 2, "leak"],
+    ]);
+  });
+});
+
 describe("runWard: mandatory vendor-identifier protection list", () => {
   it("is always active even with no user terms configured", async () => {
     dir = await createFixtureDir("ward-vendor-always-on");

@@ -62,3 +62,11 @@
 ### What to watch for
 - Any further envelope key must be added to STATE_SHAPE in schema order or the key-order walker fails.
 
+## Iteration 9 — ID-09 — 2026-12-25T09:27Z
+### What was done
+- wellFormedRefPattern in agent-ref.ts; searchableLine in denylist-scan.ts strips placeholders and well-formed references and is used by scanFile and by ward's own scan.
+### What was learned
+- ward has its own per-line scan, separate from scanFile, so the strip had two sites; they now share one function.
+### What to watch for
+- Denylist rules match on word boundaries, so a term is only found in hex when it is a whole hyphen-delimited group.
+
