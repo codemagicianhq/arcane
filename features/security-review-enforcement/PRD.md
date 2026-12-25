@@ -8,7 +8,7 @@ tracking:
   githubIssueId: null
 ---
 
-Status: draft for operator review, 2026-12-25. Nothing in this document has been applied. No repository setting, secret, required check or manifest declaration was changed.
+Status: plan approved by the operator on 2026-12-25 (five choices, decision card). Revised the same day for his added requirement that Codex and GitHub Copilot can perform the review and that Arcane guides the setup; the revision changes choice 3 and awaits his confirmation. Nothing in this document has been applied. No repository setting, secret, required check or manifest declaration was changed.
 
 Evidence labels used below: **checked** (I ran or read it in this session), **inferred** (follows from code I read, not run), **told** (reported by another session, by memory notes or by a fetched web page, not confirmed by me).
 
@@ -31,6 +31,8 @@ What exists, and what is missing:
 | F9 | The shipped templates need self-hosted runners (`arcane-pr-isolated`, `arcane-security`). The repository is public, and GitHub's guidance is that self-hosted runners should almost never be used for public repositories. | checked: `spell security template github-pr` output, repository visibility; the guidance is told (GitHub docs "Secure use reference", read through a fetch) |
 | F10 | Cloud sessions act on GitHub under the operator's own account. An author session and a reviewer session are not distinguishable by GitHub identity alone. | told: project memory note of 2026-12-25 |
 | F11 | The same fetched GitHub page says `pull_request_target` is blocked by default in public repositories from 2026-12-02. If true, the obvious way to run a trusted workflow with secrets on a public pull request is closed. | told: two GitHub Changelog entries of 2026-11-02 and 2026-12-02 carry this in their titles (search results, pages not read); the repository's own Actions policy is unread because the session's access refuses that endpoint, and a repository can reportedly re-allow the event |
+| F12 | GitHub Copilot's cloud agent gets its secrets from the repository's "Agents" secrets. Every agent session in that repository receives them, and nothing scopes a secret to one session. A reviewer credential held that way is readable by an author session in the same repository. | told: GitHub docs "configure secrets and variables" and a GitHub Changelog entry, read through a fetch as stored copies; the docs page was partly summarized |
+| F13 | Codex cloud removes an environment's secrets before the agent starts working; only plain environment variables stay. Agent internet access is off by default and can be enabled. Whether one repository can have two Codex environments is not stated. | told: OpenAI's cloud environment page, read through a fetch; the page is marked legacy and a newer page exists that I have not read |
 
 I could not check: the repository's registered runners, the classic branch protection endpoint, or the organization's plan. The session's GitHub access refuses all three.
 
@@ -54,6 +56,9 @@ I could not check: the repository's registered runners, the classic branch prote
 - **M8. Fail closed, and say why.** A FAIL or INCOMPLETE verdict keeps the check red. The pull request shows counts and the reference only. Finding detail stays in the store. *Acceptance:* a seeded pull request carrying a planted fake credential is blocked, and no finding text appears on GitHub.
 - **M9. First real test: the 31 feedback fixes.** They pass through the gate before merge, and the run is written up with what the reviews found, what they cost in sessions and time, and what broke. *Acceptance:* all merged fixes have ledger records, and the write-up exists.
 
+- **M10. The review works from Claude, Codex and GitHub Copilot.** The reviewer is defined by where it works, not by which tool it is: a session whose workspace is the store repository. Arcane's spells and the record command are installed there for all three clients. *Acceptance:* a review recorded from each of the three tools clears `review-required` for a test pull request, or the write-up states exactly which step that tool could not do and which fallback was used.
+- **M11. Arcane guides the setup and checks it.** A setup spell walks the operator through every step one at a time, and a verify command reports each requirement as met or not met with the exact fix. A blocked readiness result in a project that declares the check but has not finished setup names that command. *Acceptance:* on a repository with one setup step missing, verify exits non-zero and names that step; on a complete setup it exits zero.
+
 ### Should Have
 
 - **S1. Group the 31 fixes into a small number of pull requests** by the spell or governance file they touch, because of F7. *Acceptance:* the test plan names the groups before the first is opened.
@@ -76,7 +81,7 @@ These are the operator's to make. Each has my recommendation and the reason.
 | --- | --- | --- | --- |
 | 1 | Where the store lives | A private GitHub repository in the same organization. It is outside every checkout, access is controlled per repository, it has history, and it costs nothing I know of. | A machine the operator runs as a self-hosted runner (matches today's templates exactly, but see F9 and it needs upkeep). A cloud storage bucket (more setup, a new credential, a small bill). |
 | 2 | Who approves the daily feed | Two independent scheduled collections that must agree before promotion. The operator approves only changes to the list of package names. A human cannot meaningfully verify a digest over thousands of packages, so a second collection is stronger evidence than a click. This changes the approval rule in `PLAN.md` and needs an ADR. | One approval click by the operator each day (if missed, every pull request blocks). Approval only on days with open pull requests. |
-| 3 | How a separate reviewer is started | A separate cloud Claude session per pull request, started when the gate reports `review-required`, running in its own cloud environment that holds the store credential. This is what the operator asked for. The separation is by credential and environment, not by GitHub identity (F10). | Claude run inside the trusted workflow with an API key: stronger separation, billed per review through the API, amount not estimated. The operator starts each review by hand. |
+| 3 | How a separate reviewer is started | **Revised, awaiting confirmation.** A separate agent session per pull request, in Claude, Codex or Copilot, whose workspace is the store repository. Separation comes from repository access: an author session works in the project repository and has no write path to the store. No review environment and no reviewer credential are needed. Approved on 2026-12-25 as a Claude session in a dedicated cloud environment; that form cannot be reproduced in Copilot (F12) and is doubtful in Codex (F13). | Claude run inside the trusted workflow with an API key: stronger separation, billed per review through the API, amount not estimated. The operator starts each review by hand. |
 | 4 | Cost | With the recommendations above: no new paid service that I know of. Each review uses the operator's Claude plan usage, and a full repository review (F6) is the expensive case. Private-repository Actions minutes are limited on some GitHub plans; I have not verified the organization's plan. | Accept API billing for option 3's alternative. |
 | 5 | Arcane versus projects that install it | For Arcane: a required check on `main`, added to the ruleset by the operator once the gate has passed the 31-fix test. For installed projects: opt-in, with a documented recipe. | On by default for new installs, which recreates the problem ARC-065 fixed on 2026-12-24. |
 
@@ -99,6 +104,8 @@ These are the operator's to make. Each has my recommendation and the reason.
 - [ ] Every fix from issues #538 to #568 that merges has a ledger record under `docs/security/reviews/`.
 - [ ] The ledger schema check rejects a record containing free text.
 - [ ] A write-up of the 31-fix test exists, with findings, cost and failures.
+- [ ] A review recorded from each of Claude, Codex and Copilot clears `review-required`, or the write-up names the step that tool could not do and the fallback used.
+- [ ] The verify command exits non-zero naming a missing setup step, and zero on a complete setup.
 
 Checked against Won't Have: no criterion needs default-on installs, fork pull requests, another ecosystem or a signature service. The first criterion needs a ruleset change, which is allowed only with the operator's approval (choice 5), so it is not in conflict but it is gated on him.
 
