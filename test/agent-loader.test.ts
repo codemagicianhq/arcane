@@ -244,9 +244,9 @@ describe("loadRoster", () => {
   });
 
   it("rejects an unsupported future schema version", async () => {
-    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 3 });
+    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 4 });
 
-    await expect(loadRoster(tmpDir)).rejects.toThrow(/newer than supported version 2/);
+    await expect(loadRoster(tmpDir)).rejects.toThrow(/newer than supported version 3/);
   });
 
   it("rejects malformed roster entries", async () => {
@@ -259,7 +259,7 @@ describe("loadRoster", () => {
   });
 
   it("emits no listed output after roster validation fails", async () => {
-    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 3 });
+    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 4 });
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
@@ -272,7 +272,7 @@ describe("loadRoster", () => {
   });
 
   it.skipIf(!BIN)("built CLI refuses a future roster without emitting list output", async () => {
-    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 3 });
+    await writeRoster({ ...SAMPLE_ROSTER, schema_version: 4 });
 
     const result = spawnSync(process.execPath, [BIN!, "agents", "list"], {
       cwd: tmpDir,
@@ -281,7 +281,7 @@ describe("loadRoster", () => {
 
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("newer than supported version 2");
+    expect(result.stderr).toContain("newer than supported version 3");
   });
 });
 

@@ -1,0 +1,8 @@
+## Iteration 1 — ID-01 — 2026-12-25T09:09Z
+### What was done
+- Loader accepts roster v3 and validates its identity fields; agent-identity.ts adds entryFileKey and entryOpenClawId, and the generator, list and state collector read them.
+### What was learned
+- Agent files were named from the display name, never from id; id only names the OpenClaw workspace and the patch entry.
+### What to watch for
+- CURRENT_ROSTER_SCHEMA_VERSION is now 3 but nothing writes v3 until ID-05 and ID-06.
+

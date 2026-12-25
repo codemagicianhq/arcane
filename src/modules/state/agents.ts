@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentRosterNotFoundError } from "../agent-loader.js";
+import { entryOpenClawId } from "../agent-identity.js";
 import { resolveRoster } from "../agents.js";
 import type { AgentEntry, AgentsSection } from "./types.js";
 
@@ -58,12 +59,12 @@ export async function collectAgents(targetDir: string, options: CollectAgentsOpt
     const definitionPath = join(resolved.definitionsDir, `${entry.definition}.yaml`);
     const definition_revision = await fileRevision(definitionPath);
     if (definition_revision === null) {
-      warnings.push(`agents: the definition file for "${entry.definition}" (${entry.id}) is missing from its definitions directory; definition_revision is null`);
+      warnings.push(`agents: the definition file for "${entry.definition}" (${entryOpenClawId(entry)}) is missing from its definitions directory; definition_revision is null`);
     }
     entries.push({
       definition: entry.definition,
       name: entry.name,
-      id: entry.id,
+      id: entryOpenClawId(entry),
       epithet: entry.epithet ?? null,
       origin,
       definition_revision,

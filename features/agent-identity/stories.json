@@ -15,9 +15,9 @@
         "schema_version 4 is refused with the existing 'newer than supported' message naming version 3"
       ],
       "priority": 1,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agent-schema.test.ts: 25 tests pass; agent-loader, agent-generator, agent-file-ownership, state-agents: 83 pass unchanged except the three version-limit assertions moved from 3 to 4. Coverage not measured per story."
     },
     {
       "id": "ID-02",

@@ -1,6 +1,13 @@
 import type { AgentDefinition, AgentRoster } from "../types.js";
+import { parseRef } from "./agent-ref.js";
 
-const CURRENT_ROSTER_SCHEMA_VERSION = 2;
+/** The newest roster version this CLI reads and the one its writers produce (ARC-059 decision 4). */
+export const CURRENT_ROSTER_SCHEMA_VERSION = 3;
+/** A v3 slug: lowercase letters, digits and single interior hyphens. It becomes a file name. */
+export const ROSTER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ALIAS_CONTEXTS = new Set(["openclaw", "slug"]);
+const BINDINGS = new Set(["owned", "shared"]);
+const REVISION_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const POWER_LEVELS = new Set([
   "Spectator",
   "Apprentice",
@@ -204,6 +211,86 @@ function requireOpenClawRoot(value: unknown, field: string, issues: string[]): v
   }
 }
 
+/** The identity fields of one roster v3 entry (ARC-059 decision 4). */
+function validateIdentityFields(item: RecordValue, index: number, issues: string[]): void {
+  const at = `roster[${index}]`;
+  if (item.id !== undefined) {
+    issues.push(`${at}.id is not a roster v3 field; v3 uses slug, with the OpenClaw id as an alias`);
+  }
+
+  const ref = parseRef(item.ref, "agent");
+  if (!ref.ok) issues.push(`${at}.ref is not an agent reference: ${ref.reason}`);
+
+  if (typeof item.slug !== "string" || !ROSTER_SLUG_PATTERN.test(item.slug)) {
+    issues.push(`${at}.slug must be lowercase letters, digits and single hyphens (it becomes a file name)`);
+  }
+
+  if (!Array.isArray(item.aliases)) {
+    issues.push(`${at}.aliases must be an array`);
+  } else {
+    item.aliases.forEach((alias, aliasIndex) => {
+      const field = `${at}.aliases[${aliasIndex}]`;
+      const record = requireRecord(alias, field, issues);
+      if (!record) return;
+      if (typeof record.context !== "string" || !ALIAS_CONTEXTS.has(record.context)) {
+        issues.push(`${field}.context must be one of: ${[...ALIAS_CONTEXTS].join(", ")}`);
+      }
+      // An openclaw alias names a workspace directory, a slug alias a former file name.
+      requirePathSegment(record.value, `${field}.value`, issues);
+    });
+    const openclaw = item.aliases.filter((a) => isRecord(a) && a.context === "openclaw");
+    if (openclaw.length > 1) issues.push(`${at}.aliases must hold at most one openclaw alias`);
+  }
+
+  if (typeof item.binding !== "string" || !BINDINGS.has(item.binding)) {
+    issues.push(`${at}.binding must be one of: ${[...BINDINGS].join(", ")}`);
+  }
+
+  if (item.derived_from !== undefined) {
+    const field = `${at}.derived_from`;
+    const derived = requireRecord(item.derived_from, field, issues);
+    if (derived) {
+      const template = parseRef(derived.template, "template");
+      if (!template.ok) issues.push(`${field}.template is not a template reference: ${template.reason}`);
+      if (derived.revision !== null && (typeof derived.revision !== "string" || !REVISION_PATTERN.test(derived.revision))) {
+        issues.push(`${field}.revision must be "sha256:" followed by 64 hex digits, or null`);
+      }
+    }
+  }
+}
+
+/** The OpenClaw workspace key of a v3 record: its openclaw alias, else its slug. */
+function openClawKey(item: RecordValue): unknown {
+  const alias = Array.isArray(item.aliases)
+    ? item.aliases.find((a) => isRecord(a) && a.context === "openclaw")
+    : undefined;
+  return isRecord(alias) ? alias.value : item.slug;
+}
+
+/**
+ * No two v3 entries share a reference, a slug or an OpenClaw workspace name.
+ * Each would have one entry silently overwrite another's output, the failure
+ * ARC-059 exists to end, so each is a hard error naming both entries.
+ */
+function requireUniqueIdentities(entries: unknown[], issues: string[]): void {
+  const checks: Array<[string, (item: RecordValue) => unknown]> = [
+    ["ref", (item) => item.ref],
+    ["slug", (item) => item.slug],
+    ["OpenClaw workspace name", openClawKey],
+  ];
+  for (const [label, read] of checks) {
+    const seen = new Map<string, number>();
+    entries.forEach((entry, index) => {
+      if (!isRecord(entry)) return;
+      const value = read(entry);
+      if (typeof value !== "string" || value === "") return;
+      const first = seen.get(value);
+      if (first === undefined) seen.set(value, index);
+      else issues.push(`roster[${index}] and roster[${first}] have the same ${label} "${value}"`);
+    });
+  }
+}
+
 export function validateAgentRoster(value: unknown, source: string): AgentRoster {
   const issues: string[] = [];
   const parsed = requireRecord(value, "roster", issues);
@@ -222,13 +309,13 @@ export function validateAgentRoster(value: unknown, source: string): AgentRoster
   }
   if ((version as number) < 1) {
     throw new AgentConfigValidationError(source, [
-      `schema_version ${version} is unsupported; supported versions are 1 and ${CURRENT_ROSTER_SCHEMA_VERSION}`,
+      `schema_version ${version} is unsupported; supported versions are 1, 2 and ${CURRENT_ROSTER_SCHEMA_VERSION}`,
     ]);
   }
 
-  const roster = version === 1
-    ? { ...parsed, schema_version: CURRENT_ROSTER_SCHEMA_VERSION }
-    : parsed;
+  // Version 1 has always been read as version 2: the two differ in nothing the loader checks.
+  const roster = version === 1 ? { ...parsed, schema_version: 2 } : parsed;
+  const v3 = version === 3;
   requireEnum(roster.naming_strategy, NAMING_STRATEGIES, "naming_strategy", issues);
   requireEnum(roster.agent_profile, AGENT_PROFILES, "agent_profile", issues);
 
@@ -246,7 +333,8 @@ export function validateAgentRoster(value: unknown, source: string): AgentRoster
       if (!item) return;
       requireString(item.definition, `roster[${index}].definition`, issues);
       if (item.name !== null) requirePathSegment(item.name, `roster[${index}].name`, issues);
-      requirePathSegment(item.id, `roster[${index}].id`, issues);
+      if (v3) validateIdentityFields(item, index, issues);
+      else requirePathSegment(item.id, `roster[${index}].id`, issues);
       if (item.accent !== undefined) {
         const field = `roster[${index}].accent`;
         const accent = requireRecord(item.accent, field, issues);
@@ -267,6 +355,7 @@ export function validateAgentRoster(value: unknown, source: string): AgentRoster
         }
       }
     });
+    if (v3) requireUniqueIdentities(roster.roster, issues);
   }
 
   if (issues.length > 0) throw new AgentConfigValidationError(source, issues);

@@ -418,13 +418,45 @@ export interface AgentAccent {
   secondary: string;
 }
 
+/** Where an alias is meaningful: a harness id, or a slug the entry used to have (ARC-059 decision 3). */
+export type AgentAliasContext = "openclaw" | "slug";
+
+export interface AgentAlias {
+  value: string;
+  context: AgentAliasContext;
+}
+
+/** The template an entry was installed from; `revision` is null when it was not recorded. */
+export interface AgentDerivedFrom {
+  template: string;
+  revision: string | null;
+}
+
+export type AgentBinding = "owned" | "shared";
+
+/**
+ * One roster entry. A v1 or v2 entry carries `id` and none of the identity
+ * fields; a v3 entry carries `ref`, `slug`, `aliases` and `binding` and never
+ * `id` (ARC-059 decision 4). Outputs read neither directly: they ask
+ * `entryFileKey` and `entryOpenClawId` (`agent-identity.ts`).
+ */
 export interface AgentRosterEntry {
   /** Role ID from the canonical definition (e.g. "fullstack-dev") */
   definition: string;
   /** Assigned display name (null until naming strategy is applied) */
   name: string | null;
-  /** OpenClaw agent ID (e.g. "lafayette", "main" for orchestrator) */
-  id: string;
+  /** Roster v1/v2 only: the OpenClaw agent ID (e.g. "lafayette", "main" for the orchestrator). */
+  id?: string;
+  /** Roster v3: `arcane:agent:<uuid>`, unique in the roster. */
+  ref?: string;
+  /** Roster v3: the stable key output files are named from, unique in the roster. */
+  slug?: string;
+  /** Roster v3: context-qualified aliases. */
+  aliases?: AgentAlias[];
+  /** Roster v3, optional: template lineage. */
+  derived_from?: AgentDerivedFrom;
+  /** Roster v3: `owned`; `shared` is reserved and written by nothing in this release. */
+  binding?: AgentBinding;
   /** Naming-strategy-bound epithet (e.g. "the Archmage") — present only for arcanos naming. */
   epithet?: string;
   accent?: AgentAccent;

@@ -34,6 +34,7 @@ import {
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
 import { syncAgents, KEPT_AGENT_FILE_REASONS, type SyncResult } from "./agent-generator.js";
+import { entryOpenClawId } from "./agent-identity.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
 import { readManifest, writeManifest } from "./manifest.js";
@@ -554,7 +555,7 @@ export async function runAgentsList(
   );
   const idWidth = Math.max(
     "OpenClaw ID".length,
-    ...roster.roster.map((e) => e.id.length),
+    ...roster.roster.map((e) => entryOpenClawId(e).length),
   );
 
   const pad = (s: string, n: number) => s.padEnd(n);
@@ -570,7 +571,7 @@ export async function runAgentsList(
   );
   for (const entry of roster.roster) {
     console.log(
-      `  ${pad(entry.name ?? "(unnamed)", nameWidth)}  ${pad(entry.definition, defWidth)}  ${pad(entry.id, idWidth)}`,
+      `  ${pad(entry.name ?? "(unnamed)", nameWidth)}  ${pad(entry.definition, defWidth)}  ${pad(entryOpenClawId(entry), idWidth)}`,
     );
   }
   console.log();

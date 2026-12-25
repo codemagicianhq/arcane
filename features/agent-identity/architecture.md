@@ -210,3 +210,8 @@ AI-06 and AI-08, the scanner cases of AI-10. No coverage threshold is lowered.
   ID-11; AI-14 → ID-12; AI-13 → ID-13. AI-01 and AI-12 were already done. AI-15 and AI-16 are
   Won't Have.
 - `stories.json` uses the key `stories`, as every other feature in this repository does.
+
+## Related
+
+- [[features/agent-identity/PRD|Agent identity PRD]] — the requirements this designs against.
+- [[DECISIONS#ARC-059|ARC-059 — Agent Identity]] — the decision record it implements.
