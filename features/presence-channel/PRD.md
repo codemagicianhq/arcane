@@ -277,6 +277,9 @@ rests on.
   reporter from a fixture repository 20 times and asserts the percentile; the measured numbers are
   printed in the test output and recorded in the CHANGELOG entry.
   - *Acceptance:* the test runs on the three CI operating systems; a timing regression fails it.
+  - *Amended 2026-12-25 (ARC-060 decision 11):* in CI the test runs on Ubuntu and Windows. The
+    macOS leg moved to a hosted Intel Mac, which missed the limit on its first run, and does not
+    run it.
 - **PC-15 — The decision record.** ARC-060 is filed as Proposed with this PRD and accepted by
   the operator before the pull request that implements it merges (the repository's accept-at-PR
   rule). It records open questions 1 to 6, the wire contract, the session key, the token

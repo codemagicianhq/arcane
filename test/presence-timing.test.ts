@@ -14,6 +14,9 @@ import { arcaneRepo, openFeed, presenceEnv, spawnServe, type Feed, type ServePro
  * arrival at a loopback subscriber, p95 over 20 runs at or under 500 ms on a
  * developer machine and 1 s on each CI runner. The limits are literals on
  * purpose: they are not configurable from the environment.
+ *
+ * CI runs this file on Ubuntu and Windows only (decision 11, amended
+ * 2026-12-25): the macOS leg is a hosted Intel Mac, which missed the limit.
  */
 
 const BIN = resolveBuiltCli();
