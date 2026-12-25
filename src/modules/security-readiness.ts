@@ -2,7 +2,7 @@ import { launcherPaths, readMcpPolicy, type McpOptions } from "./security-mcp.js
 import type { PrivateOptions } from "./security-private.js";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { runGit } from "./git.js";
 import { resolveRealPath } from "./real-path.js";
 import { discover, locks, toolFiles } from "./security.js";
@@ -32,11 +32,87 @@ function external(root: string, path: string) {
   return real;
 }
 
+type Git = (...args: string[]) => Promise<string>;
+const reader = (root: string): Git => async (...args) => (await runGit(root, ["--no-replace-objects", ...args], {
+  localObjectsOnly: true,
+})).stdout;
+
+type Tree = Map<string, { mode: string; id: string }>;
+
+async function listTree(git: Git, commit: string): Promise<Tree> {
+  const files: Tree = new Map();
+  for (const row of (await git("ls-tree", "-rz", "--full-tree", commit)).split("\0").filter(Boolean)) {
+    const tab = row.indexOf("\t");
+    const [mode, , id] = row.slice(0, tab).split(" ");
+    files.set(row.slice(tab + 1), { mode, id });
+  }
+  return files;
+}
+
+// Arcane's own source checkout has no root manifest. Its marker sits with the assets.
+const manifests = [".arcane.json", "src/assets/.arcane.json"];
+
+/** The committed `security` settings, or null when the commit has none. Throws when they cannot be read. */
+async function declaration(git: Git, files: Tree): Promise<Record<string, unknown> | null> {
+  const path = manifests.find(file => files.has(file));
+  if (!path) return null;
+  const config = JSON.parse(await git("cat-file", "blob", files.get(path)!.id));
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("Invalid configuration");
+  if (path !== manifests[0] && (config.selfHosted !== true || config.tracking_mode !== "internal")) return null;
+  const security = config.security ?? null;
+  if (typeof security !== "object" || Array.isArray(security)) throw new Error("Invalid security settings");
+  return security;
+}
+
+const pipelineFile = /\.ya?ml$|(?:^|\/)jenkinsfile[^/]*$/i;
+// Words of one command may be split by quotes, commas, list dashes, line continuations or a bare "--".
+const gap = "(?:[\\s\"'`,\\[\\]\\\\^]|--?\\s)+";
+const pipelineUse = new RegExp([
+  "ARCANE_SECURITY_",
+  "\\bsecurity" + gap + "(?:readiness|check" + gap + "(?:daily|weekly))\\b",
+  "(?<![\\w-])(?:spell|arcane(?:-cli)?)(?:@[\\w.^~-]+)?(?:\\.(?:cmd|ps1|exe))?" + gap
+    + "security" + gap + "(?:readiness|check|evidence|refresh-feed|prepare-export|import-feed)\\b",
+].join("|"));
+
+/**
+ * True only when nothing shows that this project configured the check. Any setting, pipeline, committed
+ * declaration or unreadable input counts as configured, so readiness() still decides and blocks.
+ */
+export async function notSetUp(
+  cwd: string,
+  { base, head, mergeCheckout }: Pick<ReadinessOptions, "base" | "head" | "mergeCheckout">,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  // A setting that is defined but empty is a broken setup, not a missing one.
+  if (mergeCheckout || Object.keys(env).some(key => key.toUpperCase().startsWith("ARCANE_SECURITY_"))) return false;
+  if (!oid.test(base) || !oid.test(head)) return false;
+  const git = reader(cwd);
+  try {
+    const pipelines = new Set<string>();
+    // Both sides count: a PR cannot drop the declaration or the pipeline to skip the check.
+    // The checkout counts too, in case the caller passed outdated commits.
+    for (const revision of [base, head, "HEAD"]) {
+      const commit = (await git("rev-parse", "--verify", revision + "^{commit}")).trim();
+      const files = await listTree(git, commit);
+      const security = await declaration(git, files);
+      if (security && ("readiness" in security || "packages" in security)) return false;
+      for (const [path, entry] of files) if (entry.mode !== "160000" && pipelineFile.test(path)) pipelines.add(entry.id);
+    }
+    const ids = [...pipelines];
+    for (let i = 0; i < ids.length; i += 16) {
+      // Read every blob: git grep reports a missing one as "no match".
+      const texts = await Promise.all(ids.slice(i, i + 16).map(id => git("cat-file", "blob", id)));
+      if (texts.some(text => pipelineUse.test(text))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function revision(root: string, options: ReadinessOptions) {
   const { base, head, mergeCheckout, repository } = options;
-  const git = async (...args: string[]) => (await runGit(root, ["--no-replace-objects", ...args], {
-    localObjectsOnly: true,
-  })).stdout;
+  const git = reader(root);
   if (!repository?.trim() || !oid.test(base) || !oid.test(head) || base === head) throw new Error("Invalid revision");
   const local = (await git("branch", "--show-current")).trim();
   const branch = options.branch ?? local;
@@ -58,14 +134,8 @@ function safePath(path: string) {
 // Read immutable objects, never a possibly dirty checkout or project-defined diff driver.
 async function committedFiles(ref: Awaited<ReturnType<typeof revision>>) {
   const { git, base, head } = ref;
-  const files = new Map<string, { mode: string; id: string }>();
-  for (const row of (await git("ls-tree", "-rz", head)).split("\0").filter(Boolean)) {
-    const tab = row.indexOf("\t");
-    const [mode, , id] = row.slice(0, tab).split(" ");
-    const file = row.slice(tab + 1);
-    if (!safePath(file) || !oid.test(id)) throw new Error("Invalid tree");
-    files.set(file, { mode, id });
-  }
+  const files = await listTree(git, head);
+  if ([...files].some(([file, { id }]) => !safePath(file) || !oid.test(id))) throw new Error("Invalid tree");
   const changed = (await git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, head, "--"))
     .split("\0").filter(Boolean);
   async function read(path: string) {
@@ -101,6 +171,28 @@ const trust = /(?:^|\/)(?:\.github\/workflows|\.arcane\/governance|\.agents|\.cl
 const broad = /\b(?:allowAll|trustProxy|bypassAuth|dangerouslySkipPermissions)\b|permissions:\s*write-all/i;
 const sensitive = /routes?|auth|login|session|permission|child_process|subprocess|exec(?:File)?\s*\(|spawn\s*\(|fetch\s*\(|axios|https?:\/\/|\b(?:readFile|writeFile|open|unlink|createReadStream|createWriteStream|fs\.|requests\.|agent[s]?\b)/i;
 
+// The inventory only understands Node. Any of these files voids a "no packages" declaration.
+// Keep the list in docs/plans/security-coverage/PLAN.md in step.
+const packageFile = new RegExp("(?:^|/)(?:" + [
+  "[^/]+\\.lock", "[^/]*[.-]lock\\.(?:json|ya?ml)", // Lockfiles of most ecosystems.
+  "package\\.(?:json5?|ya?ml)", "deno\\.jsonc?", "bower\\.json",
+  "[^/]*requirements[^/]*\\.(?:txt|in)", "requirements/.*\\.(?:txt|in)", "pyproject\\.toml", "setup\\.(?:py|cfg)",
+  "pipfile", "(?:environment|conda)[^/]*\\.ya?ml", "go\\.(?:mod|sum|work)", "cargo\\.toml", "gemfile", "[^/]+\\.gemspec",
+  "composer\\.json", "pom\\.xml", "[^/]+\\.gradle(?:\\.kts)?", "[^/]+\\.versions\\.toml", "build\\.sbt",
+  "[^/]+\\.(?:cs|fs|vb)proj", "packages\\.config", "directory\\.(?:packages|build)\\.(?:props|targets)",
+  "package\\.(?:swift|resolved)", "podfile", "cartfile", "pubspec\\.ya?ml", "mix\\.exs", "rebar\\.config",
+  "vcpkg\\.json", "conanfile\\.(?:txt|py)", "cpanfile", "(?:project|manifest)\\.toml", "deps\\.edn", "project\\.clj",
+  "stack\\.ya?ml", "[^/]+\\.cabal", "(?:docker|container)file(?:\\.(?!mdx?$)[^/]+)?", "[^/]+\\.dockerfile",
+].join("|") + ")$", "i");
+
+/** A PR cannot declare its own exemption, so only the target commit counts. Unreadable means undeclared. */
+async function declaresNoPackages(git: Git, base: string, files: Tree) {
+  // A submodule's contents are never inspected.
+  if ([...files].some(([file, { mode }]) => mode === "160000" || packageFile.test(file))) return false;
+  const security = await listTree(git, base).then(tree => declaration(git, tree)).catch(() => null);
+  return security?.packages === "none";
+}
+
 async function reviewed(path: string, binding: string, scope: Scope, missing: boolean) {
   try {
     if (resolveRealPath(path) !== path) return false;
@@ -117,7 +209,8 @@ async function reviewed(path: string, binding: string, scope: Scope, missing: bo
 }
 
 export async function readiness(cwd: string, options: ReadinessOptions) {
-  const root = resolveRealPath(cwd);
+  // Git lists a tree relative to the current folder but changes from the top. Always evaluate the whole repository.
+  const root = resolveRealPath(resolve(resolveRealPath(cwd), (await reader(cwd)("rev-parse", "--show-cdup")).trim()));
   const store = external(root, options.store);
   const ref = await revision(root, options);
   const tree = await committedFiles(ref);
@@ -174,13 +267,15 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     if (inventory.unlocked) blockers.add("unlocked");
     if (inventory.skipped > audit.audited + audit.failed) blockers.add("skipped");
     if (audit.toolGaps) blockers.add("tool-coverage");
-    if (!inventory.roots) blockers.add("missing-root-coverage");
+    const noPackages = !inventory.roots && await declaresNoPackages(ref.git, ref.base, tree.files);
+    if (!inventory.roots && !noPackages) blockers.add("missing-root-coverage");
     if (audit.advisories.some(a => a.hits.some(h => ["high", "critical"].includes(h.severity)))) blockers.add("blocking-advisory");
     if (findings.some(f => f.kind === "secret")) blockers.add("secret");
     const scope: Scope = full ? "full" : focused || findings.length || audit.advisories.length ? "focused" : "none";
     const inputs = inventory.inputs.map(i => [i.file.split(sep).join("/"), i.digest]).sort();
     const context = { scanner, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
-      inputs, scope, model, findings, advisories: audit.advisories, coverage: [...blockers].sort() };
+      inputs, scope, model, findings, advisories: audit.advisories, coverage: [...blockers].sort(),
+      ...(noPackages ? { packages: "none-declared" } : {}) };
     const binding = hash(context);
     if (scope !== "none") {
       const reviews = options.reviews && external(root, options.reviews);
@@ -195,6 +290,7 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     const evidence = "pr-" + binding + ".json";
     const summary = {
       ready: blockers.size === 0, binding, checked_at, scope, threat_model: model.source, missing_model: model.missing,
+      ...(noPackages ? { packages: "none-declared" } : {}),
       blockers: [...blockers], changed: tree.changed.length, findings: findings.length, advisories: audit.advisories.length,
       roots: audit.roots.map((item, index) => ({ index, status: item.status, packages: item.packages,
         scope: "production-development-transitive", checked_at,

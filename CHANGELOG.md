@@ -13,6 +13,18 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-24
+
+### Fixed
+
+- Projects that never set up the PR security check are no longer stuck with draft pull requests. `spell security readiness` now reports `not-set-up` and exits 3, and the PR spells go ahead with a one-line note. It used to report `invalid-revision-or-unavailable-evidence`, and the spells kept the PR in draft. `ready` is still `false`, so anything that requires exit zero still stops.
+- `spell security readiness` now evaluates the whole repository when you run it from a subfolder. It used to list only that folder and could report ready while a changed file elsewhere held a secret.
+
+### Added
+
+- Declare the check for the whole project with `"security": { "readiness": "required" }` in `.arcane.json`. Add this if you use the check: a machine without the `ARCANE_SECURITY_*` settings then keeps blocking. Without it, a project with no committed pipeline that runs the check reads as not set up on that machine.
+- A repository without packages, such as a documentation repository, can pass PR readiness by declaring `"security": { "readiness": "required", "packages": "none" }`. It is read from the target branch and stops applying once a submodule or a recognized package file appears. Every other check still blocks.
+
 ## [1.34.1] - 2026-12-24
 
 ### Added

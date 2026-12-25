@@ -332,14 +332,22 @@ security.command("evidence")
   });
 
 security.command("readiness")
-  .description("Recheck committed PR evidence and report readiness as JSON")
+  .description("Recheck committed PR evidence and report readiness as JSON (exit 0 ready, 1 blocked, 3 not set up)")
   .requiredOption("--base <sha>", "Current full target commit ID")
   .requiredOption("--head <sha>", "Current full source commit ID")
   .option("--branch <name>", "Source branch (required on detached CI checkouts)")
   .option("--merge-checkout", "Require the CI merge commit to have the exact base and head parents")
   .action(async (opts: { base: string; head: string; branch?: string; mergeCheckout?: boolean }) => {
     try {
-      const { readiness } = await import("./modules/security-readiness.js");
+      const { notSetUp, readiness } = await import("./modules/security-readiness.js");
+      if (await notSetUp(process.cwd(), opts)) {
+        console.log(JSON.stringify({
+          ready: false, status: "not-set-up", blockers: ["not-set-up"],
+          message: "The PR security check is not set up for this project, so nothing was checked.",
+        }));
+        process.exitCode = 3;
+        return;
+      }
       const result = await readiness(process.cwd(), {
         ...opts,
         repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",

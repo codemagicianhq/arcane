@@ -2,6 +2,9 @@
     "selfHosted": true,
     "tracking_mode": "internal",
     "external_provider": null,
+    "security": {
+        "readiness": "required"
+    },
     "secretsScanExcludePrefixes": [
         "test/copy-assets.test.ts",
         "test/org-token-lint.test.ts",
