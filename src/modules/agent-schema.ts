@@ -103,6 +103,10 @@ export function validateAgentDefinition(
   if (!definition) throw new AgentConfigValidationError(source, issues);
 
   requireString(definition.id, "id", issues);
+  if (definition.template_ref !== undefined) {
+    const template = parseRef(definition.template_ref, "template");
+    if (!template.ok) issues.push(`template_ref is not a template reference: ${template.reason}`);
+  }
   requireString(definition.role, "role", issues);
   requireEnum(definition.category, AGENT_CATEGORIES, "category", issues);
 

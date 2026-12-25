@@ -1,4 +1,5 @@
 id: orchestrator
+template_ref: arcane:template:01a2ac77-7437-74e1-9196-6c319208dff5
 role: Product Operations Manager
 category: operations
 

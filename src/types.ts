@@ -402,6 +402,8 @@ export interface AgentPersona {
 
 export interface AgentDefinition {
   id: string;
+  /** `arcane:template:<uuid>`: the bundled template's own reference (ARC-059 decision 6). Absent on a custom definition. */
+  template_ref?: string;
   role: string;
   category: AgentCategory;
   persona: AgentPersona;

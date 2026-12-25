@@ -29,9 +29,9 @@
         "No rendered agent file changes: the existing generator snapshots and the committed .github/agents files are unchanged"
       ],
       "priority": 2,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agent-templates.test.ts: 7 tests pass; agent-generator (19) and agent-roster-parity (3) pass unchanged, so no rendered file changed."
     },
     {
       "id": "ID-03",

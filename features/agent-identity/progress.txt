@@ -6,3 +6,11 @@
 ### What to watch for
 - CURRENT_ROSTER_SCHEMA_VERSION is now 3 but nothing writes v3 until ID-05 and ID-06.
 
+## Iteration 2 — ID-02 — 2026-12-25T09:11Z
+### What was done
+- Minted twelve template references into src/assets/agents, accepted template_ref in validateAgentDefinition, added loadBundledTemplates and contentRevision.
+### What was learned
+- npm version runs fix:demos and stages assets/demo; src/assets changes need the bump committed first or check:version-bump --staged halts.
+### What to watch for
+- The pinned references in test/agent-templates.test.ts must never be re-minted.
+
