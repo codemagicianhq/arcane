@@ -38,3 +38,33 @@ export function entryOpenClawId(entry: AgentRosterEntry): string {
   // The loader requires `id` on every v1/v2 entry.
   return entry.id as string;
 }
+
+/**
+ * A roster v3 slug for a display name: lowercase, every run of characters
+ * outside `[a-z0-9]` becomes one hyphen, and the ends are trimmed. Empty when
+ * the name has no such character at all ("???"); the caller supplies a
+ * fallback. For a name of letters, digits and spaces this is the same value
+ * `displayNameSlug` gives, which is what keeps an Arcanos roster's file names
+ * where they have always been.
+ */
+export function slugifyName(displayName: string): string {
+  return displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * One slug per input, unique in the list: a slug already taken gets `-2`,
+ * `-3`, ... in roster order. Used only where a roster is first written
+ * (`spell agents init`); a migration never renames, it refuses.
+ */
+export function uniqueSlugs(candidates: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return candidates.map((candidate) => {
+    let slug = candidate;
+    for (let n = 2; taken.has(slug); n += 1) slug = `${candidate}-${n}`;
+    taken.add(slug);
+    return slug;
+  });
+}

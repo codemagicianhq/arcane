@@ -72,9 +72,9 @@
         "The files init renders for the default Arcanos roster are the same paths as before"
       ],
       "priority": 5,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agents-init-v3.test.ts: 11 tests pass; agent-file-ownership (28), init (31), uninstall (47), linked-file and linked-directory writers (46) pass unchanged."
     },
     {
       "id": "ID-06",

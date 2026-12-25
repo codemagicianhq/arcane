@@ -30,3 +30,11 @@
 ### What to watch for
 - Output-tree comparisons must include that record file; it is keyed by path.
 
+## Iteration 5 — ID-05 — 2026-12-25T09:16Z
+### What was done
+- runAgentsInit writes schema_version 3: a minted ref, a slug, the orchestrator's main as an openclaw alias, binding owned and derived_from with the bundled file's sha256. slugifyName and uniqueSlugs added to agent-identity.ts.
+### What was learned
+- A custom name can contain punctuation or no usable character at all; init now always produces a valid slug and falls back to the definition id.
+### What to watch for
+- init is the only place a slug collision is resolved by suffixing; the migration must refuse instead.
+

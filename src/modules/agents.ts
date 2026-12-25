@@ -28,6 +28,7 @@ import { applyNamingStrategy } from "./naming.js";
 import {
   agentsBaseDir,
   contentRevision,
+  loadBundledTemplates,
   loadRoster,
   projectAgentsDir,
   rosterExists,
@@ -35,7 +36,9 @@ import {
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
 import { syncAgents, KEPT_AGENT_FILE_REASONS, type SyncResult } from "./agent-generator.js";
-import { entryOpenClawId } from "./agent-identity.js";
+import { entryOpenClawId, slugifyName, uniqueSlugs } from "./agent-identity.js";
+import { mintAgentRef } from "./agent-ref.js";
+import { CURRENT_ROSTER_SCHEMA_VERSION } from "./agent-schema.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
 import { readManifest, writeManifest } from "./manifest.js";
@@ -392,14 +395,28 @@ export async function runAgentsInit(
   const named = await applyNamingStrategy(namingStrategy, selectedRoleIds);
 
   // ── Step 4: Build roster ─────────────────────────────────────────────────
-  const rosterEntries: AgentRosterEntry[] = named.map(({ definition, name, epithet }) => {
-    // Orchestrator gets the "main" OpenClaw ID by convention
-    const id = definition === "orchestrator" ? "main" : name.toLowerCase().replace(/\s+/g, "-");
-    return epithet ? { definition, name, id, epithet } : { definition, name, id };
+  // Roster v3 (ARC-059 decisions 4 to 6): every entry is minted a reference
+  // here, on the write path, and nowhere else. The slug is the stable key
+  // its output files are named from; the orchestrator keeps OpenClaw's id
+  // for its default agent as a context-qualified alias, never as identity.
+  const templates = await loadBundledTemplates(assetsDir);
+  const slugs = uniqueSlugs(named.map(({ definition, name }) => slugifyName(name) || slugifyName(definition) || "agent"));
+  const rosterEntries: AgentRosterEntry[] = named.map(({ definition, name, epithet }, index) => {
+    const template = templates.get(definition);
+    return {
+      ref: mintAgentRef(),
+      slug: slugs[index],
+      name,
+      ...(epithet ? { epithet } : {}),
+      definition,
+      ...(template ? { derived_from: { template: template.ref, revision: template.revision } } : {}),
+      aliases: definition === "orchestrator" ? [{ value: "main", context: "openclaw" as const }] : [],
+      binding: "owned" as const,
+    };
   });
 
   const roster: AgentRoster = {
-    schema_version: 2,
+    schema_version: CURRENT_ROSTER_SCHEMA_VERSION,
     naming_strategy: namingStrategy,
     agent_profile: profileId,
     openclaw: {
