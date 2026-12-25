@@ -89,9 +89,9 @@
         "A migrated Arcanos roster records the template reference with revision null; a custom definition records no derived_from"
       ],
       "priority": 6,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agent-migrate.test.ts: 18 tests pass (11 on the planner, 7 through spell agents sync on disk). Full suite: 3548 pass, 1 fails (test/presence-client.test.ts:49, failing before this branch), 10 skipped."
     },
     {
       "id": "ID-07",

@@ -38,3 +38,11 @@
 ### What to watch for
 - init is the only place a slug collision is resolved by suffixing; the migration must refuse instead.
 
+## Iteration 6 — ID-06 — 2026-12-25T09:21Z
+### What was done
+- agent-migrate.ts plans the rewrite on the YAML document; runAgentsSync migrates the roster its own scope owns, refuses collisions with both entries named, prints what it minted, shows the rewrite under --dry-run, and writes through validateRealTargetFile.
+### What was learned
+- yaml's Document keeps comments and blank lines; an entry's first key loses the dash to ref; whitespace before a trailing comment is normalized to one space.
+### What to watch for
+- A comment that explained the old id now sits on the slug line; the migration cannot know what a comment meant.
+

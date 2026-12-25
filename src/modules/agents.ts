@@ -10,7 +10,7 @@
 import { select, checkbox, Separator } from "@inquirer/prompts";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 import type {
   AgentInitOptions,
   AgentRoster,
@@ -38,7 +38,8 @@ import {
 import { syncAgents, KEPT_AGENT_FILE_REASONS, type SyncResult } from "./agent-generator.js";
 import { entryOpenClawId, slugifyName, uniqueSlugs } from "./agent-identity.js";
 import { mintAgentRef } from "./agent-ref.js";
-import { CURRENT_ROSTER_SCHEMA_VERSION } from "./agent-schema.js";
+import { CURRENT_ROSTER_SCHEMA_VERSION, validateAgentRoster } from "./agent-schema.js";
+import { planRosterMigration } from "./agent-migrate.js";
 import { validateRealTargetDirectory, validateRealTargetFile } from "./copier.js";
 import { printStep, printSuccess } from "./banner.js";
 import { readManifest, writeManifest } from "./manifest.js";
@@ -504,6 +505,60 @@ export async function runAgentsInit(
   return [...repoFiles, ...generated];
 }
 
+/**
+ * Rewrites this scope's version 1 or 2 roster as version 3 and returns the
+ * roster to render, or null after printing why it was refused (ARC-059
+ * decision 5). Nothing is written under `--dry-run`: the rewritten file is
+ * printed instead, and the references shown are not kept.
+ */
+async function migrateRosterFile(
+  targetDir: string,
+  assetsDir: string,
+  scope: InstallScope,
+  dryRun: boolean,
+): Promise<AgentRoster | null> {
+  const label = scope === "user" ? "~/.arcane/agents.yaml" : ".arcane/agents.yaml";
+  const rosterPath = join(agentsBaseDir(targetDir, scope), "agents.yaml");
+  const source = await readFile(rosterPath, "utf8");
+  const plan = planRosterMigration(source, { mint: mintAgentRef, templates: await loadBundledTemplates(assetsDir) });
+
+  if (plan.kind === "current") return loadRoster(targetDir, scope);
+  if (plan.kind === "refused") {
+    console.error(
+      `  ✗ ${label} cannot be migrated to roster version ${CURRENT_ROSTER_SCHEMA_VERSION}, and nothing was written:\n` +
+        plan.issues.map((issue) => `      - ${issue}`).join("\n") +
+        "\n\n    Each agent needs a slug and an OpenClaw workspace name of its own. Edit the roster, then run `spell agents sync` again.\n",
+    );
+    return null;
+  }
+
+  const verb = dryRun ? "Would migrate" : "Migrated";
+  console.log(`  ${verb} ${label} to roster version ${CURRENT_ROSTER_SCHEMA_VERSION} (ARC-059): ${plan.minted.length} agent reference(s) minted.\n`);
+  for (const entry of plan.minted) {
+    const alias = entry.openclawAlias === null ? "" : `  (OpenClaw id: ${entry.openclawAlias})`;
+    console.log(`      ${entry.name}  slug: ${entry.slug}${alias}\n        ${entry.ref}`);
+  }
+  console.log();
+
+  // What is rendered is the roster as rewritten, validated by the loader every reader uses.
+  const roster = validateAgentRoster(parse(plan.text), rosterPath);
+  if (dryRun) {
+    console.log(`  [dry-run] ${label} would become (the references above are examples; a real run mints its own):\n`);
+    console.log(plan.text.replace(/^/gm, "      "));
+    return roster;
+  }
+
+  // A repository's roster is never written through a linked .arcane; the
+  // user tier's store follows its links, as `spell agents init` does.
+  if (scope === "repo") validateRealTargetFile(targetDir, ".arcane/agents.yaml");
+  await writeFile(rosterPath, plan.text, "utf8");
+  console.log(
+    `    ${label} changed: commit it. Output paths are unchanged. An older Arcane CLI refuses a version ${CURRENT_ROSTER_SCHEMA_VERSION} roster,` +
+      "\n    so collaborators upgrade before their next sync.\n",
+  );
+  return roster;
+}
+
 // ─── spell agents sync ────────────────────────────────────────────────────────
 
 /** Regenerates all client instruction files from the current roster + definitions. */
@@ -541,6 +596,27 @@ export async function runAgentsSync(
       "  This repository has no roster of its own and takes its spells from the user tier," +
         "\n  so its roster tables are built from ~/.arcane/agents.yaml.\n",
     );
+  }
+
+  // ── Roster v3 migration (ARC-059 decision 5) ─────────────────────────────
+  // `sync` is the one write path an existing roster has, so it is where a v2
+  // roster gains its references. Only the roster this run's own scope owns is
+  // rewritten: a repository run that borrowed the user tier's roster renders
+  // it as it is and says which command migrates it.
+  if (roster.schema_version < CURRENT_ROSTER_SCHEMA_VERSION) {
+    if (fromUserTier && scope === "repo") {
+      console.log(
+        "  ~/.arcane/agents.yaml is a version 2 roster, so its agents have no references yet." +
+          "\n  A repository run does not rewrite the user tier: run `spell agents sync --user` to migrate it.\n",
+      );
+    } else {
+      const migrated = await migrateRosterFile(targetDir, assetsDir, scope, options.dryRun === true);
+      if (migrated === null) {
+        process.exit(1);
+        return;
+      }
+      roster = migrated;
+    }
   }
 
   const { synced, skipped, hasUnresolvedRoles } = await performAgentSync(
