@@ -8,7 +8,7 @@
     {
       "id": "SR-01",
       "title": "Spike: prove the three unknowns the design rests on",
-      "description": "Architecture D1, D3, D7. No shipped code. Blocked until the operator has created the private store repository and the review cloud environment (architecture.md, Operator actions). Establish by direct test, and record each result with the command and output in features/security-review-enforcement/progress.txt and as a dated note under the matching decision in architecture.md: (a) whether pull_request_target runs in codemagicianhq/arcane today, using a throwaway workflow the operator approves, removed afterwards; (b) whether a session in the review environment can clone and push to the store repository with the environment's credential, and whether a session in the default environment is refused; (c) whether the workflow's built-in token can run the collector's GitHub GraphQL advisory query. If (a) fails and the operator will not re-allow the event, stop and re-plan D1 as option B before any later story starts. Do not change any repository setting.",
+      "description": "Architecture D1, D3, D7. No shipped code. Blocked until the operator has confirmed the revised D3 and created the private store repository (architecture.md, Operator actions). Establish by direct test, and record each result with the command and output in features/security-review-enforcement/progress.txt and as a dated note under the matching decision in architecture.md: (a) whether pull_request_target runs in codemagicianhq/arcane today, using a throwaway workflow the operator approves, removed afterwards; (b) whether a Claude cloud session given the store repository can read the project repository's pull request and push to the store, and whether a session given only the project repository is refused when it tries to write to the store; (c) whether the workflow's built-in token can run the collector's GitHub GraphQL advisory query. If (a) fails and the operator will not re-allow the event, stop and re-plan D1 as option B before any later story starts. Do not change any repository setting.",
       "acceptanceCriteria": [
         "Each of (a), (b), (c) is recorded as worked or refused, with the exact command and output",
         "architecture.md D1, D3 and D7 each carry a dated note replacing their 'unproven' statement with the observed result",
@@ -53,7 +53,7 @@
     {
       "id": "SR-04",
       "title": "Ledger record schema and validator",
-      "description": "Architecture D5, PRD M6. Add src/modules/security-ledger.ts exporting validateRecord(bytes) and recordPath(record). A record is a JSON object with exactly these keys: pr (positive integer), base and head (40 lowercase hex), binding (64 lowercase hex), scope (focused|full), verdict (pass|fail|incomplete), counts {critical, high, medium, low} (non-negative integers), reviewed_at (UTC ISO ending in Z), reviewer_kind (cloud-session), reviewer_ref (matches ^session_[A-Za-z0-9]{8,64}$), model_source (configured|security|docs|generic), renewed_from and carried_from (64 hex or null). Any other key, any other value shape, a byte-order mark, or non-canonical JSON (keys not in the fixed order, trailing content) is rejected. The path is docs/security/reviews/<year of reviewed_at>/pr-<pr>-<first 8 of binding>.json. Add test/security-ledger.test.ts. No new dependency.",
+      "description": "Architecture D5, PRD M6. Add src/modules/security-ledger.ts exporting validateRecord(bytes) and recordPath(record). A record is a JSON object with exactly these keys: pr (positive integer), base and head (40 lowercase hex), binding (64 lowercase hex), scope (focused|full), verdict (pass|fail|incomplete), counts {critical, high, medium, low} (non-negative integers), reviewed_at (UTC ISO ending in Z), reviewer_tool (claude|codex|copilot|other), reviewer_place (cloud|local|ci), store_mode (default|strict), reviewer_ref (matches ^[A-Za-z0-9_.:-]{8,128}$), model_source (configured|security|docs|generic), renewed_from and carried_from (64 hex or null). Any other key, any other value shape, a byte-order mark, or non-canonical JSON (keys not in the fixed order, trailing content) is rejected. The path is docs/security/reviews/<year of reviewed_at>/pr-<pr>-<first 8 of binding>.json. Add test/security-ledger.test.ts. No new dependency.",
       "acceptanceCriteria": [
         "A record with every field valid is accepted and maps to the documented path",
         "Each of: an extra key, a string in a count, a non-hex digest, an unknown verdict, a reviewer_ref with a space, a missing key, is rejected with a one-line reason",
@@ -85,12 +85,12 @@
     {
       "id": "SR-06",
       "title": "spell security review record",
-      "description": "Architecture D4, PRD M4 and M5. Add src/modules/security-review.ts and register `security review record` in src/index.ts with options --pr, --binding, --scope, --verdict, --counts and --report. Inputs come from ARCANE_SECURITY_STORE (absolute, outside the checkout, resolved by real path as readiness does) and ARCANE_SECURITY_REVIEWER (the session reference). The command refuses unless <store>/evidence/pr-<binding>.json exists, its repository equals ARCANE_SECURITY_REPOSITORY, its blockers include review-required, and --scope is at least the evidence's scope. On pass it writes <store>/reviews/review-<binding>.json with the fields readiness's reviewed() requires (security-readiness.ts:196-209), setting generic_reviewed only when --generic-reviewed is passed. For every verdict it copies the report to <store>/reports/<binding>.md and writes the ledger record through security-ledger to <store>/ledger/. It never writes inside the checkout, never overwrites an existing review record, and prints counts and paths only. This story also moves the gate's evidence path to <store>/evidence/ if readiness writes it at the store root today; keep reading the old location for one release. Add test/security-review-record.test.ts. Depends on SR-04.",
+      "description": "Architecture D4, PRD M4 and M5. Add src/modules/security-review.ts and register `security review record` in src/index.ts with options --pr, --binding, --scope, --verdict, --counts and --report. Add options --tool, --place and --reviewer (the session or task reference). The store is ARCANE_SECURITY_STORE when set, otherwise the current repository when it carries the store marker from SR-19; in both cases it is resolved by real path and must not be the project checkout. The command names no agent tool anywhere in its logic beyond recording --tool. The command refuses unless <store>/evidence/pr-<binding>.json exists, its repository equals ARCANE_SECURITY_REPOSITORY, its blockers include review-required, and --scope is at least the evidence's scope. On pass it writes <store>/reviews/review-<binding>.json with the fields readiness's reviewed() requires (security-readiness.ts:196-209), setting generic_reviewed only when --generic-reviewed is passed. For every verdict it copies the report to <store>/reports/<binding>.md and writes the ledger record through security-ledger to <store>/ledger/. It never writes inside the checkout, never overwrites an existing review record, and prints counts and paths only. This story also moves the gate's evidence path to <store>/evidence/ if readiness writes it at the store root today; keep reading the old location for one release. Add test/security-review-record.test.ts. Depends on SR-04.",
       "acceptanceCriteria": [
         "With matching evidence and verdict pass, a review record is written that makes a subsequent readiness run on the same commits return ready true in a fixture repository",
         "With verdict fail or incomplete, no review record is written, and the report and ledger record are",
         "Missing evidence, another repository's evidence, evidence without review-required, and a --scope of focused against evidence scope full are each refused with exit 1 and nothing written",
-        "A store path inside the checkout is refused",
+        "A store path inside the project checkout is refused, and a workspace without the store marker is refused when ARCANE_SECURITY_STORE is unset",
         "An existing review record for the binding is not overwritten",
         "Coverage of the new module is at least 95%"
       ],
@@ -131,6 +131,21 @@
       "testEvidence": null
     },
     {
+      "id": "SR-19",
+      "title": "spell security store init",
+      "description": "Architecture D2, D11. Add `security store init --mode <default|strict> --project <owner/name>` in a new src/modules/security-store.ts. Run in an empty or new repository, it writes the store layout (catalog.json placeholder, feed/, evidence/, reviews/, reports/, ledger/), a marker file naming the project repository, the store mode and the layout version, a README that says the repository must stay private and what each folder holds, and installs the reviewer's spells (spell-security-review and the record step) for every client through the existing agent sync. It refuses to run in a repository that has a package manifest or source tree, and never overwrites an existing marker. Add test/security-store.test.ts.",
+      "acceptanceCriteria": [
+        "In an empty repository the command writes the layout, marker and README, and the generated client wrappers exist for Claude, Codex and Copilot",
+        "A repository with a package.json or an existing marker is refused with exit 1 and nothing written",
+        "The marker records project, mode and layout version, and `security review record` accepts the workspace as the store",
+        "Coverage of the new module is at least 80%"
+      ],
+      "priority": 9,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
       "id": "SR-09",
       "title": "Template: hosted pull request gate",
       "description": "Architecture D1, D2, PRD M1 and M2. Only after SR-01 confirms option A. In src/modules/security-template.ts add `github-pr-hosted`, printed by `spell security template github-pr-hosted`. The workflow triggers on pull_request_target (opened, reopened, synchronize, ready_for_review, edited), runs on ubuntu-latest in a named environment, with permissions contents: read. Steps: install the Arcane CLI from npm at an exact version given by a workflow-level variable, outside the workspace; clone the repository with persisted credentials disabled and fetch the pull request's merge ref without checking out its files into any path that is executed; check out the store repository to a directory outside the workspace using an environment secret; run `spell security readiness --merge-checkout` with ARCANE_SECURITY_REPOSITORY, FEED, FEED_SHA256, STORE and REVIEWS pointing into the store checkout; commit and push only evidence/ to the store. No step runs a script, action or package from the pull request. Add rendered-template tests in the style of test/security-check.test.ts.",
@@ -141,7 +156,7 @@
         "The store secret is referenced only in the store checkout and push steps",
         "The existing github-pr template output is unchanged"
       ],
-      "priority": 9,
+      "priority": 10,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -156,7 +171,7 @@
         "Disagreement ends the run red and performs no push, shown by a test on the job graph and conditions",
         "The existing github template output is unchanged"
       ],
-      "priority": 10,
+      "priority": 11,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -171,7 +186,23 @@
         "Running it twice changes nothing the second time",
         "A change produced by the command, committed alone, is evaluated by readiness as scope 'none' in a fixture repository"
       ],
-      "priority": 11,
+      "priority": 12,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-20",
+      "title": "spell security setup verify, and the setup-incomplete result",
+      "description": "Architecture D11, PRD M11. Add `security setup verify` (src/modules/security-setup.ts). It prints one line per requirement with status met, not met or cannot check from here, and the exact next action: manifest declaration and threat model; gate and feed workflow files on the default branch equal to the rendered templates; from a store workspace, the marker, layout, mode, catalog presence and the feed's age; that evidence exists for the most recent pull request. It reads no secret and makes no network request; anything needing either is reported as cannot check from here with what the operator should look at. Exit 0 only when nothing is not met. In readiness(), when the project declares the check and the blockers are only missing feed, store or reviews, add setup: \"incomplete\" and a message naming the command; exit code and ready stay as they are. Make `spell doctor` report the same line. The not-set-up result of ARC-065 is unchanged. Add tests.",
+      "acceptanceCriteria": [
+        "With one requirement missing, verify exits 1 and names that requirement and its next action",
+        "With all checkable requirements met, verify exits 0 and lists the ones it cannot check",
+        "A declared project with no feed, store or reviews gets setup 'incomplete' and the command name in the readiness output, still with ready false and exit 1",
+        "A project that never declared the check still gets not-set-up and exit 3",
+        "spell doctor prints the setup line for a declared, incomplete project"
+      ],
+      "priority": 13,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -179,7 +210,7 @@
     {
       "id": "SR-12",
       "title": "Spells: the reviewer records, the author never does",
-      "description": "PRD M4, M8. Edit the canonical sources under src/assets/.arcane/spells/: in spell-security-review.md add a final step for pull request reviews, 'Record the review', which states the precondition (the reviewing session did not author any commit of the pull request and runs in the review environment), runs `spell security review record`, posts only verdict, counts and binding on the pull request, re-runs the gate on the same commits, and ends with `spell security ledger sync`. In _fragments/pr-readiness.md replace 'Record the review against the exact returned binding in protected storage' with text saying the authoring session requests a review and never records one, and where it reads finding detail (architecture D6, only if the operator confirmed it). Regenerate the self-hosted copies and client wrappers, run npm run check:self-host-parity and spell-bump. Depends on SR-06 and SR-11.",
+      "description": "PRD M4, M8. Edit the canonical sources under src/assets/.arcane/spells/: in spell-security-review.md add a final step for pull request reviews, 'Record the review', which states the precondition (the reviewing session did not author any commit of the pull request and its workspace is the store repository, not the project repository), runs `spell security review record`, posts only verdict, counts and binding on the pull request, re-runs the gate on the same commits, and ends with `spell security ledger sync`. In _fragments/pr-readiness.md replace 'Record the review against the exact returned binding in protected storage' with text saying the authoring session requests a review and never records one, and where it reads finding detail (architecture D6, only if the operator confirmed it). Regenerate the self-hosted copies and client wrappers, run npm run check:self-host-parity and spell-bump. Depends on SR-06 and SR-11.",
       "acceptanceCriteria": [
         "spell-security-review names the record command, the author-exclusion rule and the public-posting limit",
         "The pr-readiness fragment no longer tells the authoring session to record a review",
@@ -187,7 +218,23 @@
         "test/prompt-diagram-emission.test.ts and the fragment tests pass",
         "The version is bumped per spell-bump and CHANGELOG.md has an entry"
       ],
-      "priority": 12,
+      "priority": 14,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-21",
+      "title": "spell-security-setup: one step at a time",
+      "description": "Architecture D11, PRD M11. Add a new spell at src/assets/.arcane/spells/spell-security-setup.md, written per spell-authoring-standards, that guides an operator through enabling enforced review in a project: create the private store repository (name, description, visibility and each field to fill), run store init, add the gate's secret and the catalog digest, allow the gate's workflow file in the Actions event policy, add the workflows, declare the check, run the first feed refresh, run a test review, then add the required check. The spell gives exactly one step, waits for the operator's result, runs `spell security setup verify`, and only then gives the next. It never performs a settings, secret or ruleset change itself. It asks which tools will review and gives the per-tool start instructions from D3's table. Register it in the registry and profiles, generate wrappers for every client, add it to CLAUDE.md's Spell Routing table source, run spell-scry on the name first, then spell-bump and the parity check. Depends on SR-19 and SR-20.",
+      "acceptanceCriteria": [
+        "The spell exists with wrappers for every generated client and appears in the routing table",
+        "Its text gives one step per turn and names verify after each step",
+        "It contains no instruction for the agent to change a setting, secret, policy or ruleset",
+        "spell-scry's result for the name is recorded in progress.txt",
+        "npm run check:self-host-parity passes and the version is bumped"
+      ],
+      "priority": 15,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -202,7 +249,7 @@
         "The threat model names the store and the review environment",
         "npm run check:self-host-parity passes"
       ],
-      "priority": 13,
+      "priority": 16,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -217,7 +264,7 @@
         "After merge, a test pull request gets a readiness check result with a binding, and evidence appears in the store",
         "The ruleset's required checks are unchanged, shown by reading the ruleset before and after"
       ],
-      "priority": 14,
+      "priority": 17,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -225,13 +272,28 @@
     {
       "id": "SR-15",
       "title": "Live negative tests",
-      "description": "PRD M8 and acceptance criteria 2 to 4 and 6. With the operator informed beforehand, run and write up in features/security-review-enforcement/assessments/live-negative-tests.md: (1) a pull request carrying a planted, obviously fake credential is blocked with 'secret', and no finding text appears in the check output or on the pull request; (2) from an author session in the default environment, an attempt to write a review record to the store is refused, with the refusal quoted; (3) a review record for a different binding leaves review-required in place; (4) a pull request that edits the gate workflow does not change which workflow evaluates it. Close every test pull request without merging. Depends on SR-14.",
+      "description": "PRD M8 and acceptance criteria 2 to 4 and 6. With the operator informed beforehand, run and write up in features/security-review-enforcement/assessments/live-negative-tests.md: (1) a pull request carrying a planted, obviously fake credential is blocked with 'secret', and no finding text appears in the check output or on the pull request; (2) from an author session working in the project repository, an attempt to write a review record to the store is refused, with the refusal quoted; (3) a review record for a different binding leaves review-required in place; (4) a pull request that edits the gate workflow does not change which workflow evaluates it. Close every test pull request without merging. Depends on SR-14.",
       "acceptanceCriteria": [
         "Each of the four tests has its commands, the observed result and a link to the check run",
         "No test pull request is merged and no test branch remains",
         "Any test that does not behave as designed is recorded as a failure with a TODO.md item, not adjusted until it passes"
       ],
-      "priority": 15,
+      "priority": 18,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-18",
+      "title": "Cross-tool test: one review each from Codex and Copilot",
+      "description": "Architecture D3 table, PRD M10. With the operator present, because he starts each task: start one review of a test pull request as a Codex cloud task and one as a Copilot cloud agent task, both in the store repository, following the generated spell for that client. Record in features/security-review-enforcement/assessments/cross-tool.md, per tool: whether it could read the project repository's pull request, whether it could run the record command, how the record reached the store's default branch, whether the gate then turned green, and every step that needed the operator. Update D3's table in architecture.md with the observed result in place of 'not tested'. Where a tool could not complete a step, state the fallback used (strict mode, or the operator relaying). Do not change either tool's settings on the operator's behalf. Depends on SR-14 and SR-19.",
+      "acceptanceCriteria": [
+        "cross-tool.md has, for Codex and for Copilot, each step marked worked or refused with the evidence",
+        "Each tool either cleared review-required for its test pull request, or the write-up names the step it could not do and the fallback used",
+        "D3's table carries observed results for both tools",
+        "No tool-specific logic was added to the CLI to make a tool pass"
+      ],
+      "priority": 19,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -246,7 +308,7 @@
         "first-run.md reports scope, verdict, counts, sessions, elapsed time and voided reviews per group, and lists failures",
         "The ruleset is changed only by the operator, and the write-up records the date he did it or that he chose not to"
       ],
-      "priority": 16,
+      "priority": 20,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -261,7 +323,7 @@
         "A changed patch, a new finding, a new advisory, or an earlier full scope each refuse the carry",
         "The ledger record names the earlier binding in carried_from"
       ],
-      "priority": 17,
+      "priority": 21,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
