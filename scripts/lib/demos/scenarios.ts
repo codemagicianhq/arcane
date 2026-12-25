@@ -10,6 +10,8 @@ import { KEY_DOWN, KEY_ENTER, answer } from "./capture.js";
 import type { DemoScenario } from "./capture.js";
 
 const COLS = 100;
+/** `spell agents list` prints a 49-character reference per agent (ARC-059), so its table needs a wider screen. */
+const AGENTS_COLS = 124;
 const ROWS = 34;
 
 /** Hold on a menu long enough to read its choices. */
@@ -32,7 +34,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     id: "spell-agents-arcanos",
     title: "agents init",
     description: "spell agents init picks the full roster and the Arcanos naming strategy, then spell agents list shows the named team.",
-    cols: COLS,
+    cols: AGENTS_COLS,
     rows: ROWS,
     commands: [
       {
@@ -51,7 +53,7 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     id: "spell-agents-custom",
     title: "agents init",
     description: "spell agents init with the base profile and custom naming, typing a public-domain mythology name (Athena, Apollo, Thoth, Maat) for each role, then spell agents list.",
-    cols: COLS,
+    cols: AGENTS_COLS,
     rows: ROWS,
     commands: [
       {
