@@ -19,6 +19,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 - `spell-open-session`'s Mutation Guard no longer switches branches in a primary checkout another session is using. It checks for files it did not write and for an active peer first, and works in a linked worktree when it finds either (#539).
 - `spell-commit-work` now says which rule applies to a commit in an interactive session with no roster: your exact approval of the commit lets the tool run it. The step used to give two conflicting answers (#544).
+- The branch rename gate now keeps a branch that the session harness designates and restricts the session to, and reports the conflict with the branch-naming rule. It used to call for a rename the session could not push (#546).
 
 ## [1.35.1] - 2026-12-25
 

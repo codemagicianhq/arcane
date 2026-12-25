@@ -109,6 +109,7 @@ Workflow:
    - Apply exactly one path:
      - **Supported, authenticated GitHub/ADO remote + `main` or `master` checked out:** **STOP — do not stage or commit directly.** Create and switch the current worktree to a compliant topic branch (a session branch, named per `git-conventions.md` → Branch Naming), then continue.
      - **Supported, authenticated GitHub/ADO remote + valid topic/PR branch checked out:** stay on that branch and continue.
+       A branch the session harness designates and restricts the session to counts as a valid topic branch here, whatever its name (the branch rename gate's designated-branch step in `spell-create-pull-request` Step 0). Keep it, and report `Kept harness-designated branch <name>` in this spell's output.
      - **No remote, unsupported remote, or provider authentication unavailable:** remain on the current trunk. Print `Local-only checkpoint: no usable remote merge path; commit remains on <trunk> and no remote push/PR will run.` Continue through the local commit gate, then skip Steps 9 and 10 entirely.
    - If the current worktree, branch, provider, or authentication state cannot be determined, fail closed before staging and ask the operator. Never strand a local-only commit on a topic branch with no usable merge path.
 

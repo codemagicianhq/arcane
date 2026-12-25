@@ -95,6 +95,8 @@ describe("the branch-rename-gate fragment: the procedure, without a format of it
     expect(gate).toContain("`git worktree list`");
     expect(gate).toContain("never rename, switch or delete a branch attached to another worktree");
     expect(gate).toContain("renamed only when no open pull request depends on it");
+    expect(gate).toContain("Kept harness-designated branch <name>");
+    expect(gate).toContain("A generated name with no such restriction is not a designated branch.");
     expect(gate).toContain("`gh pr list --head <branch> --state open`");
   });
 
