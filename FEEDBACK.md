@@ -128,10 +128,10 @@
 - The pre-commit org-token scan (`check:staged-org-tokens`) reads every staged file whole, so a denylist added after the fact blocks any commit touching a file whose unchanged lines match; three unrelated lines on `main` had to be scrubbed before the session's own `TODO.md` and `DECISIONS.md` edits could be committed.
 
 ### Improvement Items
-- [ ] In `universal-agent-rules.md` (or `agent-policies.md`), add: run any task under a few minutes in the foreground; never end a turn only to wait for a background notice. <!-- upstream: queued -->
-- [ ] In `spell-open-session`'s Mutation Guard and isolation-primitive selection, before `git switch -c` in the primary checkout, check `git status --short` for staged or untracked files the session did not write and the session roster for a busy peer; when either shows activity, create a linked worktree from the trunk instead (ARC-028 R3), and never repair a peer's branch. <!-- upstream: queued -->
-- [ ] In `spell-create-pull-request` Step 0.6 and `spell-commit-work` step 9b, after a rebase that changes `package-lock.json` or `src/`, run the dependency install and the build before the push, so the pre-push suite tests the rebased tree. <!-- upstream: queued -->
-- [ ] In `scripts/check-staged-org-tokens.ts`, scan only the lines a commit adds (or report unchanged-line hits as advisory), and have `spell ward` or `spell doctor` offer a repository-wide scrub when a local denylist is created, so a new denylist does not block unrelated commits. <!-- upstream: queued -->
+- [ ] In `universal-agent-rules.md` (or `agent-policies.md`), add: run any task under a few minutes in the foreground; never end a turn only to wait for a background notice. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/538 (2026-12-25) -->
+- [ ] In `spell-open-session`'s Mutation Guard and isolation-primitive selection, before `git switch -c` in the primary checkout, check `git status --short` for staged or untracked files the session did not write and the session roster for a busy peer; when either shows activity, create a linked worktree from the trunk instead (ARC-028 R3), and never repair a peer's branch. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/539 (2026-12-25) -->
+- [ ] In `spell-create-pull-request` Step 0.6 and `spell-commit-work` step 9b, after a rebase that changes `package-lock.json` or `src/`, run the dependency install and the build before the push, so the pre-push suite tests the rebased tree. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/540 (2026-12-25) -->
+- [ ] In `scripts/check-staged-org-tokens.ts`, scan only the lines a commit adds (or report unchanged-line hits as advisory), and have `spell ward` or `spell doctor` offer a repository-wide scrub when a local denylist is created, so a new denylist does not block unrelated commits. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/541 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-09-branch-naming-written-once.md`, lessons "A backgrounded four-second task stalled the session for 73 minutes", "Two sessions in one primary checkout: `git switch -c` carried a peer's staged work onto my branch", "After a rebase, the suite lies until the dependencies and `dist/` match the new tree", "A local denylist blocks commits on lines nobody changed".
@@ -148,9 +148,9 @@
 - `spell-commit-work` step 4.5 gives two rows for an interactive commit in a repository with no roster and no active delegation: "Interactive, any power" (exact operator approval required) and, because roster identity is missing, "Missing or invalid authority" (human execution required). The step does not say which governs, or whether an exact per-commit operator approval is the explicit grant `agent-policies.md` asks for.
 
 ### Improvement Items
-- [ ] In `git-conventions.md` (the commit body guidance) and `spell-commit-work` step 7, add: cite an unmerged commit by its subject, never its SHA, because the pre-PR rebase rewrites it. <!-- upstream: queued -->
-- [ ] In `spell-create-pull-request` Step 4 and `spell-commit-work` step 9a2, name a fallback for the body file when the git dir is not writable by the agent: a temp file outside the repository, keeping the `<!-- arcane-pr-body: <branch> -->` first line, deleted after the read-back. <!-- upstream: queued -->
-- [ ] In `spell-commit-work` step 4.5, say which row governs an interactive session in a repository with no roster and no active delegation, and whether an exact, fingerprint-bound operator approval of one commit counts as the explicit grant `agent-policies.md` requires. <!-- upstream: queued -->
+- [ ] In `git-conventions.md` (the commit body guidance) and `spell-commit-work` step 7, add: cite an unmerged commit by its subject, never its SHA, because the pre-PR rebase rewrites it. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/542 (2026-12-25) -->
+- [ ] In `spell-create-pull-request` Step 4 and `spell-commit-work` step 9a2, name a fallback for the body file when the git dir is not writable by the agent: a temp file outside the repository, keeping the `<!-- arcane-pr-body: <branch> -->` first line, deleted after the read-back. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/543 (2026-12-25) -->
+- [ ] In `spell-commit-work` step 4.5, say which row governs an interactive session in a repository with no roster and no active delegation, and whether an exact, fingerprint-bound operator approval of one commit counts as the explicit grant `agent-policies.md` requires. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/544 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-12-symlink-realpath-compare.md`, lessons "A commit message cited an unmerged commit by SHA", "`spell-create-pull-request`'s body file cannot be written from a Claude Code worktree", "`spell-commit-work`'s authority table has two rows for a repo with no roster".
@@ -165,7 +165,7 @@
 - `spell-create-pull-request` Step 0 pushes a never-pushed branch (item 3) before the mandatory rebase on the target (item 6). When the target has moved, the branch reaches the remote stale, the pre-push suite runs on it, and the rebase then needs a `--force-with-lease` push and a second suite run. This session rebased first and pushed once, and said so in its report.
 
 ### Improvement Items
-- [ ] In `spell-create-pull-request` Step 0, run item 6's fetch and rebase before item 3's first push, so a never-pushed branch reaches the remote once, already rebased, and `--force-with-lease` is needed only for a branch that was on the remote before the rebase. <!-- upstream: queued -->
+- [ ] In `spell-create-pull-request` Step 0, run item 6's fetch and rebase before item 3's first push, so a never-pushed branch reaches the remote once, already rebased, and `--force-with-lease` is needed only for a branch that was on the remote before the rebase. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/545 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-12-typecheck-scripts-tests.md`, lesson "`spell-create-pull-request` pushes before it rebases".
@@ -183,9 +183,9 @@
 - `spell-check-drift`'s canonical-versus-installed parity rule pairs each `src/assets/` file with a root file of the same name. That produced five false "real content" findings in files outside the parity contract (`GENERATED_ROOTS` in `scripts/self-host-parity.ts`).
 
 ### Improvement Items
-- [ ] In `spell-create-pull-request` Step 0 and `spell-commit-work` step 9, when the session harness designates a branch, keep that branch and report the conflict with the branch-naming rule, instead of running the rename gate. <!-- upstream: queued -->
-- [ ] In `spell-commit-work` step 7, state the trailer rule when the runtime forbids naming a model: use `Model: withheld` and `Model-Source: withheld-by-runtime`, and say what a `Co-Authored-By` line should name. <!-- upstream: queued -->
-- [ ] In `spell-check-drift`'s canonical-versus-installed parity rule, pair files only inside the managed roots of `scripts/self-host-parity.ts` (`GENERATED_ROOTS`), not by filename across `src/assets/` and the root. <!-- upstream: queued -->
+- [ ] In `spell-create-pull-request` Step 0 and `spell-commit-work` step 9, when the session harness designates a branch, keep that branch and report the conflict with the branch-naming rule, instead of running the rename gate. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/546 (2026-12-25) -->
+- [ ] In `spell-commit-work` step 7, state the trailer rule when the runtime forbids naming a model: use `Model: withheld` and `Model-Source: withheld-by-runtime`, and say what a `Co-Authored-By` line should name. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/547 (2026-12-25) -->
+- [ ] In `spell-check-drift`'s canonical-versus-installed parity rule, pair files only inside the managed roots of `scripts/self-host-parity.ts` (`GENERATED_ROOTS`), not by filename across `src/assets/` and the root. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/548 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-13-handoff-release-correction.md`, lessons "The branch-name rule and the session's branch designation conflict", "The attribution rules conflict over model names", and "The drift check's parity pairing produced false findings".
@@ -201,8 +201,8 @@
 - `spell-commit-work` step 3 resolves `{OPERATOR_DOMAIN}` for a CLI tool's author identity from `.arcane.json`, and neither manifest in this repository carries one, so the domain came from an earlier commit's author and the operator's choice at the approval prompt.
 
 ### Improvement Items
-- [ ] In `spell-bug` step 2, and in every spell that reads `.arcane.json`, resolve the manifest the way the push-policy check does: the root file, else `src/assets/.arcane.json` when it declares `selfHosted: true`. <!-- upstream: queued -->
-- [ ] Give `{OPERATOR_DOMAIN}` a home in the manifest, or name a fallback in `spell-commit-work` step 3, so a CLI tool's author identity resolves without asking on every commit. <!-- upstream: queued -->
+- [ ] In `spell-bug` step 2, and in every spell that reads `.arcane.json`, resolve the manifest the way the push-policy check does: the root file, else `src/assets/.arcane.json` when it declares `selfHosted: true`. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/549 (2026-12-25) -->
+- [ ] Give `{OPERATOR_DOMAIN}` a home in the manifest, or name a fallback in `spell-commit-work` step 3, so a CLI tool's author identity resolves without asking on every commit. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/550 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-12-macos-fixture-realpath.md`, lessons "`spell-bug` read `tracking_mode` only from a root manifest this repository does not have" and "`spell-commit-work` had nowhere to read the tool author's domain from".
@@ -218,8 +218,8 @@
 - `spell-create-pull-request` Step 4 writes the description to `<git-dir>/arcane-pr-body.md`. In a linked worktree that path lies under the primary checkout's `.git/worktrees/<name>/`, where Claude Code's worktree guard refuses the Write tool, so the body went to a scratch directory instead.
 
 ### Improvement Items
-- [ ] Extend ARC-028's guidance and `spell-open-session`'s isolation-primitive step to say that linked worktrees do not isolate machine load: serialize full-suite runs and pushes whose hooks run the suite across concurrent sessions on one machine, and announce heavy runs to sibling sessions before starting them. <!-- upstream: queued -->
-- [ ] In `spell-create-pull-request` Step 4 and `spell-commit-work` step 9a2, name a fallback body path for when `<git-dir>` lies outside the worktree root, such as the operating system's temp directory, keeping the first-line branch marker and the same checks. <!-- upstream: queued -->
+- [ ] Extend ARC-028's guidance and `spell-open-session`'s isolation-primitive step to say that linked worktrees do not isolate machine load: serialize full-suite runs and pushes whose hooks run the suite across concurrent sessions on one machine, and announce heavy runs to sibling sessions before starting them. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/551 (2026-12-25) -->
+- [ ] In `spell-create-pull-request` Step 4 and `spell-commit-work` step 9a2, name a fallback body path for when `<git-dir>` lies outside the worktree root, such as the operating system's temp directory, keeping the first-line branch marker and the same checks. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/543 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-21-vitest-workers-windows.md`, lessons "Linked worktrees isolate files, not the machine" and "`spell-create-pull-request`'s body path sits outside a Claude Code worktree".
@@ -236,9 +236,9 @@
 - `spell-create-pull-request` Step 3 takes the title's type from the majority commit type, which gave `docs` (two `docs(todo)` commits of four) for a pull request whose substance is a lint configuration and 60 source files.
 
 ### Improvement Items
-- [ ] In `spell-sync-pull-request` Step 2 and `git-conventions.md`'s pre-PR guard, say that the declared merge-strategy ladder wins over a host tool's conflict default, such as an auto-fix that merges the target into the branch, and that the spell's rebase path applies to those events too. <!-- upstream: queued -->
-- [ ] Extend the Agent Attribution Model in `git-conventions.md` to a session whose model changes mid-task: `Model:` names the model making the commit, and the body names the part an earlier model wrote. <!-- upstream: queued -->
-- [ ] In `spell-create-pull-request` Step 3, take the title's type from what the pull request changes, weighing code and configuration over session documents, rather than from a count of commit types. <!-- upstream: queued -->
+- [ ] In `spell-sync-pull-request` Step 2 and `git-conventions.md`'s pre-PR guard, say that the declared merge-strategy ladder wins over a host tool's conflict default, such as an auto-fix that merges the target into the branch, and that the spell's rebase path applies to those events too. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/552 (2026-12-25) -->
+- [ ] Extend the Agent Attribution Model in `git-conventions.md` to a session whose model changes mid-task: `Model:` names the model making the commit, and the body names the part an earlier model wrote. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/553 (2026-12-25) -->
+- [ ] In `spell-create-pull-request` Step 3, take the title's type from what the pull request changes, weighing code and configuration over session documents, rather than from a count of commit types. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/554 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-21-typed-lint-silent-rules.md`, lessons "Auto-fix resolves conflicts by merging; this repository lands pull requests by rebase", "A model switch mid-session needs a provenance line in the commit" and "The pull request title's majority-type rule picks `docs` for a config and code change".
@@ -253,7 +253,7 @@
 - Five sessions closed on 2026-10-21, and each `spell-close-session` run replaced the single `## Next Session Handoff` block. The spell has no rule for concurrent closes, so the parent session was sequenced last by hand, and every close carried the others' open items forward by reading the block on `main` first.
 
 ### Improvement Items
-- [ ] Give `spell-close-session` step 5b a rule for concurrent sessions: re-read the handoff on `<remote>/<trunk>` immediately before writing, carry forward every item in it that this session cannot confirm resolved, and name the block it supersedes; and have `spell-open-session` say that the handoff it reads may come from any of several concurrent sessions. <!-- upstream: queued -->
+- [ ] Give `spell-close-session` step 5b a rule for concurrent sessions: re-read the handoff on `<remote>/<trunk>` immediately before writing, carry forward every item in it that this session cannot confirm resolved, and name the block it supersedes; and have `spell-open-session` say that the handoff it reads may come from any of several concurrent sessions. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/555 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-10-21-issue-wave-357-359.md`, lesson "Concurrent closes rewrite one handoff block".
@@ -268,7 +268,7 @@
 - In an interactive session with no agent roster, `spell-commit-work` requires exact operator approval for a commit but also says missing validated roster authority requires human execution. The session first promised execution after fingerprint approval, then treated the missing roster as an absolute block, then executed after an explicit operator instruction. The operator needed extra exchanges to discover which gate applied.
 
 ### Improvement Items
-- [ ] Clarify `spell-commit-work` Step 4.5 and Step 8 for an interactive generic tool in a repository with no roster: state whether exact fingerprint approval can authorize that tool to execute the commit or whether only the human may run the command, and give one unambiguous action at the stop. <!-- upstream: queued -->
+- [ ] Clarify `spell-commit-work` Step 4.5 and Step 8 for an interactive generic tool in a repository with no roster: state whether exact fingerprint approval can authorize that tool to execute the commit or whether only the human may run the command, and give one unambiguous action at the stop. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/544 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-01-backport-tags.md`, lesson "An interactive commit needs its exact gate read before promising execution".
@@ -285,9 +285,9 @@
 - The branch-naming rule names its parallel-subagent suffix `-<agent>`; the new spell puts a slice id in that position, and the rule does not say whether that is allowed.
 
 ### Improvement Items
-- [ ] In `spell-authoring-standards.md`'s Distributability conventions, add: never restate the branch-naming format in a spell; refer to the rule, because `test/branch-naming-fragment.test.ts` fails on the literal. <!-- upstream: queued -->
-- [ ] In `spell-authoring-standards.md` D6 (cross-references), add at Silver: when a spell directs the reader through another spell's steps, cite the step numbers and have a reader who did not write the spell check them against those steps. <!-- upstream: queued -->
-- [ ] In `git-conventions.md`'s branch-naming rule, say what the parallel-subagent suffix may name (an agent, a worker or a slice id). <!-- upstream: queued -->
+- [ ] In `spell-authoring-standards.md`'s Distributability conventions, add: never restate the branch-naming format in a spell; refer to the rule, because `test/branch-naming-fragment.test.ts` fails on the literal. <!-- upstream: dropped (2026-12-25): spell-authoring-standards.md already says never to restate a fragment's rules by hand and names the branch-naming fragment -->
+- [ ] In `spell-authoring-standards.md` D6 (cross-references), add at Silver: when a spell directs the reader through another spell's steps, cite the step numbers and have a reader who did not write the spell check them against those steps. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/556 (2026-12-25) -->
+- [ ] In `git-conventions.md`'s branch-naming rule, say what the parallel-subagent suffix may name (an agent, a worker or a slice id). <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/557 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-02-parallel-workers-spell.md`, lessons "A branch-format literal in a new spell failed only at the full suite", "An independent read found contradictions in my own spell with the spells it cites".
@@ -303,8 +303,8 @@
 - `spell-open-session`'s version check runs `npm view arcane-cli version`, which returned the cached 1.15.1 after 1.16.0 was published; `--prefer-online` returned 1.16.0.
 
 ### Improvement Items
-- [ ] In the `branch-rename-gate` fragment, step 4: decide "already pushed" with `git ls-remote --heads <remote> <old>`, never from a local remote-tracking ref. <!-- upstream: queued -->
-- [ ] In `spell-open-session`'s Arcane version check, run `npm view arcane-cli version --prefer-online` so the latest-published reading bypasses the local cache. <!-- upstream: queued -->
+- [ ] In the `branch-rename-gate` fragment, step 4: decide "already pushed" with `git ls-remote --heads <remote> <old>`, never from a local remote-tracking ref. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/558 (2026-12-25) -->
+- [ ] In `spell-open-session`'s Arcane version check, run `npm view arcane-cli version --prefer-online` so the latest-published reading bypasses the local cache. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/559 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-03-todo-done-book.md`, lessons "\"Already pushed\" was read from a stale local ref" and "A plain `npm view` can report the previous version".
@@ -319,7 +319,7 @@
 - The journal, `TODO.md`, the handoff and the architecture note quoted branch commit ids; the pull request was merged with a rebase merge, so all 23 commits took new ids on `main` and 22 citations pointed at objects that exist nowhere on the trunk, forcing a second remap in one day.
 
 ### Improvement Items
-- [ ] In `spell-close-session` step 2 and `spell-create-pull-request`, say that a branch commit id is provisional until the merge strategy is known: cite the pull request number plus the file, or re-check cited ids against `<remote>/<trunk>` after a rebase merge. <!-- upstream: queued -->
+- [ ] In `spell-close-session` step 2 and `spell-create-pull-request`, say that a branch commit id is provisional until the merge strategy is known: cite the pull request number plus the file, or re-check cited ids against `<remote>/<trunk>` after a rebase merge. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/542 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-04-state-export-build.md`, lesson "A rebase merge rewrites every commit id the session docs cite".
@@ -334,7 +334,7 @@
 - `spell-bug` step 7 asks the operator to approve the commit message, and `spell-commit-work`'s test-and-coverage gate runs only afterwards. A per-file coverage threshold failed (`copier.ts` 89% against 95%, because the new code was exercised only by tests that skip on that platform); fixing it changed the staged diff, so the approval no longer applied and had to be asked again.
 
 ### Improvement Items
-- [ ] In `spell-bug` step 7, run `spell-commit-work`'s step 2 gates (tests, coverage, the staged version-bump check) before presenting the commit message for approval, so the operator approves the diff that will actually be committed. <!-- upstream: queued -->
+- [ ] In `spell-bug` step 7, run `spell-commit-work`'s step 2 gates (tests, coverage, the staged version-bump check) before presenting the commit message for approval, so the operator approves the diff that will actually be committed. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/560 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-04-symlink-write-hardening.md`, lesson "Ask for commit approval only after the commit gates have run".
@@ -350,8 +350,8 @@
 - A full-suite run started in the background with its output piped through `tail` reported exit code 0, the pipe's last stage, while the suite itself had exited 1. `spell-commit-work` step 2 says to halt when tests fail, but not how the result is read.
 
 ### Improvement Items
-- [ ] In `testing-standards.md`, add a rule for anything that ships as a built or packaged artefact: at least one test runs the artefact itself, from the layout users install it in. In `spell-bug` step 5, say that when a bug shows only in the built or installed artefact, the regression test must run that artefact, not the source module. <!-- upstream: queued -->
-- [ ] In `spell-commit-work` step 2, and wherever a spell runs a suite as a gate, say to read the suite's own exit code: no trailing pipe or wrapper whose exit code replaces it, or record the exit code of the stage that matters. <!-- upstream: queued -->
+- [ ] In `testing-standards.md`, add a rule for anything that ships as a built or packaged artefact: at least one test runs the artefact itself, from the layout users install it in. In `spell-bug` step 5, say that when a bug shows only in the built or installed artefact, the regression test must run that artefact, not the source module. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/561 (2026-12-25) -->
+- [ ] In `spell-commit-work` step 2, and wherever a spell runs a suite as a gate, say to read the suite's own exit code: no trailing pipe or wrapper whose exit code replaces it, or record the exit code of the stage that matters. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/562 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-04-version-lookup-fix.md`, lessons "A test of the source module cannot see a path that depends on where the file sits" and "Read the suite's own exit line, not the wrapper's exit code".
@@ -367,8 +367,8 @@
 - The secrets scan in `src/modules/secrets-scan.ts`, run by `npm run build` and the pre-commit hook, flags any upper-case identifier containing `TOKEN` followed by `=` or `:` and eight more characters, whether or not a secret is present. An environment-variable name constant, a file-name constant and a test's environment object all failed it, and nothing in the governance docs or the scan's own message says how to name such things.
 
 ### Improvement Items
-- [ ] In `decision-documentation-standard.md` (and `spell-architect` where it writes decisions), require a decision record that names an external protocol's methods, messages or version strings to name the revision or version it was read against, and the date it was read. <!-- upstream: queued -->
-- [ ] Document the secrets scan's identifier rule where contributors will meet it (the scan's failure message and the contributor or testing docs), with the naming that passes it: lowercase object keys or computed keys for names that contain `TOKEN`. <!-- upstream: queued -->
+- [ ] In `decision-documentation-standard.md` (and `spell-architect` where it writes decisions), require a decision record that names an external protocol's methods, messages or version strings to name the revision or version it was read against, and the date it was read. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/563 (2026-12-25) -->
+- [ ] Document the secrets scan's identifier rule where contributors will meet it (the scan's failure message and the contributor or testing docs), with the naming that passes it: lowercase object keys or computed keys for names that contain `TOKEN`. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/564 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-05-presence-channel.md`, lessons "The current MCP revision had moved on from the record" and "The repository-wide secrets scan reads identifiers, not values".
@@ -384,8 +384,8 @@
 - `spell-implement` asks for one commit per story, but a vocabulary rename split into stories by file type (the spell fragment in one story, the CLI flag in another) produced stories whose commits could not each pass. Each half's text named the other's new name, so four stories landed as one commit, a recorded deviation.
 
 ### Improvement Items
-- [ ] In `spell-plan` and `spell-architect`, before a requirement or story commits to editing a file, read that file's history (`git log`) for an automated author or a vendoring commit. Route the change for a generated or vendored file to the place it is generated from, and name that place in the plan. <!-- upstream: queued -->
-- [ ] In `spell-architect`'s story rules, say that a rename of a shared name and every text that names it belong in one story, so that the story's commit passes on its own; split by dependency, never by file type. <!-- upstream: queued -->
+- [ ] In `spell-plan` and `spell-architect`, before a requirement or story commits to editing a file, read that file's history (`git log`) for an automated author or a vendoring commit. Route the change for a generated or vendored file to the place it is generated from, and name that place in the plan. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/565 (2026-12-25) -->
+- [ ] In `spell-architect`'s story rules, say that a rename of a shared name and every text that names it belong in one story, so that the story's commit passes on its own; split by dependency, never by file type. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/566 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-05-should-haves-and-action-required.md`, lessons "A vendored file looks like a source file until its history is read" and "A rename that crosses two fragments cannot be split into per-story commits that each pass".
@@ -401,8 +401,8 @@
 - Three sessions in a row merged pull requests without running `spell-close-session`, so no journal or handoff recorded 1.22.0 or 1.22.1. Only the next session's drift check noticed, by reading the context file against `CHANGELOG.md`. The open-session pass did not compare the pull requests merged since the handoff's generation date with the journal.
 
 ### Improvement Items
-- [ ] In `spell-open-session` and the `action-required` fragment, before listing an operator action carried from `TODO.md` or another book that describes an external system's state, re-check that state when the session can, or print the date the item was last checked beside the line; never list it as current on the item's word alone. <!-- upstream: queued -->
-- [ ] In `spell-open-session`'s drift pre-step (or `spell-check-drift`), list the session pull requests merged since the handoff's `Generated:` date and flag each one that has no journal entry or handoff of its own, so a skipped close surfaces at the next opening rather than after several. <!-- upstream: queued -->
+- [ ] In `spell-open-session` and the `action-required` fragment, before listing an operator action carried from `TODO.md` or another book that describes an external system's state, re-check that state when the session can, or print the date the item was last checked beside the line; never list it as current on the item's word alone. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/567 (2026-12-25) -->
+- [ ] In `spell-open-session`'s drift pre-step (or `spell-check-drift`), list the session pull requests merged since the handoff's `Generated:` date and flag each one that has no journal entry or handoff of its own, so a skipped close surfaces at the next opening rather than after several. <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/568 (2026-12-25) -->
 
 ### Raw Notes
 > Source: `journal/2026-11-10-drift-cleanup.md`, lessons "An external-state claim in TODO.md was repeated as current" and "Skipped closes were found only by reading the context file against the changelog".
