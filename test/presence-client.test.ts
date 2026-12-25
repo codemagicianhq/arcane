@@ -45,7 +45,8 @@ describe("pidAlive", () => {
 });
 
 describe("resolveEndpoint (architecture D15)", () => {
-  it.skipIf(process.platform === "win32")("treats a pid owned by another account (EPERM) as no service, so the token is never sent (review of PR #435)", async () => {
+  // Root may signal any process, so pid 1 never answers EPERM there (a root container, for example).
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("treats a pid owned by another account (EPERM) as no service, so the token is never sent (review of PR #435)", async () => {
     expect(pidAlive(1)).toBe(false);
     recordService(home, port, { pid: 1 });
     expect(resolveEndpoint({ home, env: {} })).toBeNull();
