@@ -8,6 +8,7 @@ let commitWork: string;
 let closeSession: string;
 let createPullRequest: string;
 let fullCycle: string;
+let agentPolicies: string;
 
 beforeAll(async () => {
   [commitWork, closeSession, createPullRequest, fullCycle] = await Promise.all([
@@ -16,6 +17,7 @@ beforeAll(async () => {
     readFile(join(PROMPTS, "spell-create-pull-request.md"), "utf8"),
     readFile(join(PROMPTS, "spell-full-cycle.md"), "utf8"),
   ]);
+  agentPolicies = await readFile(join(PROMPTS, "..", "governance", "agent-policies.md"), "utf8");
 });
 
 describe("commit and merge autonomy gates", () => {
@@ -76,6 +78,13 @@ describe("commit and merge autonomy gates", () => {
     expect(commitWork).toContain("fail closed to the least-authorized path");
     expect(createPullRequest).toContain("visibly downgrades to PR creation only");
     expect(closeSession).toContain("visible authorization downgrade");
+  });
+
+  it("says which row governs an interactive session with no roster (#544)", () => {
+    expect(commitWork).toContain("**No roster installed, interactive session.**");
+    expect(commitWork).toContain("that alone is not a downgrade");
+    expect(commitWork).toContain("At that halt print exactly one action for the operator");
+    expect(agentPolicies).toContain("**A single approved commit needs no record.**");
   });
 
   it("keeps commit approval separate from merge approval", () => {

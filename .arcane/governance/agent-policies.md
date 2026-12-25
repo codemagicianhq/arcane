@@ -100,6 +100,7 @@ For exactly this case, record the grant explicitly instead, in `.arcane/delegati
 - **Grants no new authority.** This mechanism does not permit anything `agent-policies.md` didn't
   already allow in principle (human execution required absent an explicit grant) — it only makes an
   existing kind of ad hoc grant explicit and discoverable instead of buried.
+- **A single approved commit needs no record.** In an interactive session with no roster, the operator's exact, fingerprint-bound approval of one commit (`spell-commit-work` step 4.5 and Step 8) is itself the explicit grant for that commit, and the approved tool may run it. A delegation record or a run grant is for authority that outlasts one approval. An installed roster that cannot be validated still fails closed to human execution.
 - **No scaffold is shipped.** A delegation record is inherently repo-specific and starts empty for a
   fresh install — there is nothing generic to seed.
 - **Does not replace the roster-based matrix.** A repo with an installed roster still uses per-agent
