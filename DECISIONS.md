@@ -3,7 +3,7 @@ title: Arcane Framework — Architecture Decision Records
 audience: both
 status: active
 tags: [decisions, ARC, framework, arcane]
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ---
 
 # Arcane Framework — Architecture Decision Records (ARC)
@@ -96,6 +96,7 @@ Execution and acceptance criteria are tracked in [TODO.md — Agent Delegation a
 | [ARC-062](#arc-062--repository-declared-commit-attribution) | Repository-Declared Commit Attribution | 2026-11-06 | Accepted |
 | [ARC-063](#arc-063--unattended-run-entry-point) | Unattended Run Entry Point | 2026-11-06 | Accepted |
 | [ARC-064](#arc-064--interactive-pull-request-sign-off-and-terminal-run-grants) | Interactive Pull Request Sign-Off and Terminal Run Grants | 2026-11-18 | Accepted |
+| [ARC-065](#arc-065--pr-security-readiness-applies-once-a-project-sets-it-up) | PR Security Readiness Applies Once a Project Sets It Up | 2026-12-24 | Accepted |
 
 ---
 
@@ -3917,3 +3918,20 @@ The two lists differ in kind. A newly available component is a preference: nothi
 **Alternatives:** Treating commit sign-off as blanket approval leaves targets and reviewers implicit. Treating an ended grant as temporarily active would weaken the validator. A separate operator checkpoint preserves the deny rule.
 
 **Related:** [[features/arcane-issues-478-485/architecture]], [[.arcane/governance/agent-policies]], [[journal/2026-11-18-issues-478-485]].
+
+---
+
+## ARC-065 — PR Security Readiness Applies Once a Project Sets It Up
+
+**Date:** 2026-12-24
+**Status:** Accepted. The operator approved the approach before implementation.
+
+**Context:** Since 1.28.0 the PR spells require exit zero and `ready: true` from `spell security readiness`, or they keep the PR in draft. The command needs an advisory feed, an evidence store and settings that no install creates. Every project that had not set them up was held in draft, with a blocker that blamed the revision. A documentation repository could not pass even with the check configured, because it has no packages to audit.
+
+**Decision:** Report a separate `not-set-up` result, exit 3, when nothing shows that the project configured the check. The spells let that PR go ahead with a one-line note. Any `ARCANE_SECURITY_*` setting, a CI merge check, a committed pipeline that runs the check, a declaration in `.arcane.json` or unreadable input counts as configured, and a configured project blocks as before. `security.readiness: "required"` declares the check for every machine. `security.packages: "none"`, read from the target commit, clears the missing package coverage of a repository that has no recognized package files or submodules.
+
+**Rationale:** Settings live in each machine's environment, so their absence on one machine does not show that a project never set up the check. The committed signals close that gap. The result keeps `ready: false` and a nonzero exit, so scripts, pipelines and older spells that require success still stop.
+
+**Alternatives:** Looking only at the settings is simpler, but relaxes the rule for a configured project on any machine that lacks them. Passing any repository without Node packages would also pass a Python or Go repository, which the inventory cannot read. Exit zero would let a misconfigured pipeline go green.
+
+**Related:** [[docs/plans/security-coverage/PLAN]], [[.arcane/governance/git-conventions]].

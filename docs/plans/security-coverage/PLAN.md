@@ -119,9 +119,40 @@ The lock validator permits an absent peer only when its peer metadata explicitly
 
 ## 3. Revision-bound readiness (implemented locally)
 
-From the source checkout root, use `spell security readiness --base <target-sha> --head <source-sha> --branch <source-branch>` with full commit IDs just read from the provider. Both commits must exist locally. The target must be an ancestor of the source. Confirm the current provider IDs again immediately before changing readiness. Recheck after every push, rebase or target update, including documentation-only revisions. Local commit creation remains independent.
+From the source checkout, use `spell security readiness --base <target-sha> --head <source-sha> --branch <source-branch>` with full commit IDs just read from the provider. Both commits must exist locally. The target must be an ancestor of the source. Confirm the current provider IDs again immediately before changing readiness. Recheck after every push, rebase or target update, including documentation-only revisions. Local commit creation remains independent.
 
-The command always refreshes. It checks committed Git objects, including nested manifests and lockfiles, rather than local edits. It runs the same dependency rules as the daily check plus secret and static checks on changed files. It considers removed lines when classifying sensitive changes. It never runs a repository script or installs a tool. It emits a sanitized JSON decision with time, coverage, blockers, review scope and protected references. Require both exit zero and `ready: true`. Failure to obtain a decision blocks readiness. Neither an old report nor an inventory result authorizes a transition.
+The command always refreshes and evaluates the whole repository, from any folder in it. It checks committed Git objects, including nested manifests and lockfiles, rather than local edits. It runs the same dependency rules as the daily check plus secret and static checks on changed files. It considers removed lines when classifying sensitive changes. It never runs a repository script or installs a tool. It emits a sanitized JSON decision with time, coverage, blockers, review scope and protected references. Require both exit zero and `ready: true`. Failure to obtain a decision blocks readiness. Only [a project without the check](#projects-without-the-check) is treated differently. Neither an old report nor an inventory result authorizes a transition.
+
+### Projects without the check
+
+The check is opt-in. In a project that never configured it, the command prints `status: "not-set-up"` with `ready: false`, checks nothing and exits 3. The spells then let the PR go ahead with a one-line note. Exit 3 is still a failure to any script or pipeline that requires exit zero.
+
+The command reports this only when all of the following hold. Otherwise it evaluates the revision and blocks on every gap.
+
+- No environment variable starting with `ARCANE_SECURITY_` is defined, not even an empty one.
+- The run does not use `--merge-checkout`. A CI merge check always evaluates.
+- No YAML file or Jenkinsfile in the base commit, head commit or checkout runs the security command or names an `ARCANE_SECURITY_` setting. Scripts that a pipeline calls are not followed.
+- None of those commits declares the check in `.arcane.json`.
+
+Unreadable commits, configuration or pipelines count as configured, for example in a partial clone that has not fetched them.
+
+Settings live in each machine's environment, so a project that uses the check should also declare it. Commit this once in `.arcane.json`. A machine without the settings then keeps blocking.
+
+```json
+{ "security": { "readiness": "required" } }
+```
+
+A project configured only through one machine's environment, with no pipeline and no declaration, reads as not set up on every other machine.
+
+### Repositories without packages
+
+A repository with nothing to audit, such as a documentation repository, fails `missing-root-coverage` by default. Declare that it has no packages:
+
+```json
+{ "security": { "readiness": "required", "packages": "none" } }
+```
+
+The command reads this from the target commit, so a PR cannot exempt itself. The PR that introduces the declaration still blocks and needs a maintainer's decision. The declaration stops applying as soon as the revision contains a submodule or a recognized package file: manifests and lockfiles for Node, Python, Go, Rust, Ruby, PHP, Java, .NET, Swift, Dart, Elixir, Erlang, C++, Perl, Julia, Clojure and Haskell, and Dockerfiles. It cannot recognize every ecosystem, so remove the declaration when the repository gains dependencies. It clears `missing-root-coverage` only. The advisory feed, secret, tool and review checks still block, and the result shows `"packages": "none-declared"`. Daily and weekly checks ignore it.
 
 ### Evidence and reviews
 
@@ -130,7 +161,7 @@ Use the same approved feed and protected store as above. Set `ARCANE_SECURITY_RE
 - Resolve the committed threat model using `.arcane.json` keys `security.threat_model` or `threat_model`, then security/threat-model.md and docs/threat-model.md. Missing configuration targets or generic fallback require explicit reviewer acknowledgement.
 - Sensitive routes, authentication, file access, subprocesses, external calls, agent permissions and findings require focused review. Broad trust changes require full repository review. These classifications are heuristic. Existing review requirements still apply.
 - Authorized human or agent reviewers supply a protected `review-<binding>.json` through a read-only `ARCANE_SECURITY_REVIEWS` mount. Required fields are the exact `binding`, nonempty `reviewer`, UTC ISO `reviewed_at` less than 24 hours old, `scope` of focused or full, `complete` true and `verdict` pass. Set `generic_reviewed` true only after covering a missing model. Rerun the command after review. The evaluator cannot issue a review. Reviewer identity depends on trusted storage permissions. There is no signature service.
-- Secrets, high or critical advisories, missing roots, unsupported or unlocked dependencies, missing private coverage, stale feeds and unscanned changes block readiness independently of review. This Node pilot blocks repositories without supported package coverage. Binary or oversized changes, unavailable Git objects and unsupported tree entries can require manual remediation. No review overrides a failed check.
+- Secrets, high or critical advisories, missing roots, unsupported or unlocked dependencies, missing private coverage, stale feeds and unscanned changes block readiness independently of review. This Node pilot blocks repositories without supported package coverage, except those that [declare no packages](#repositories-without-packages). Binary or oversized changes, unavailable Git objects and unsupported tree entries can require manual remediation. No review overrides a failed check.
 
 ### Local acceptance checks
 
@@ -140,6 +171,7 @@ Use the same approved feed and protected store as above. Set `ARCANE_SECURITY_RE
 | Fresh advisories with unchanged locks, shared IDs and severity changes, estimates, notification suppression and evidence integrity | `test/security-check.test.ts` |
 | Daily, weekly, local and PR definitions, authorized review scope, missing coverage, changed bases, rebases and synthetic merge parents | `test/security-check.test.ts` and `test/security-readiness.test.ts` |
 | Plain-language findings, clean reporting, incomplete coverage and review fields | `test/security-inventory.test.ts` and `test/prompt-diagram-emission.test.ts` |
+| Projects without the check, partial settings, declarations, pipelines and repositories without packages | `test/security-not-set-up.test.ts` |
 | Canonical fragments, self-hosted copies and generated client wrappers | `npm run check:self-host-parity` |
 
 All examples use synthetic data. These tests exercise the local evaluator and templates. They cannot confirm hosted policy enforcement, the completeness of an upstream advisory mirror or reviewer identity.
