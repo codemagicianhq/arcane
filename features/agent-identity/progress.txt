@@ -14,3 +14,11 @@
 ### What to watch for
 - The pinned references in test/agent-templates.test.ts must never be re-minted.
 
+## Iteration 3 — ID-03 — 2026-12-25T09:14Z
+### What was done
+- resolveRoster returns origin and profiles with definition_revision; the state collector and the presence seam read them; closed TODO.md's on-disk v3 alias item.
+### What was learned
+- test/presence-agent.test.ts pins which module agent.ts may import; it now pins ../agents.js.
+### What to watch for
+- presence-client.test.ts:49 fails before and after this work in this container (EPERM case); unrelated.
+

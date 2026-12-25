@@ -8,7 +8,7 @@
  */
 
 import { select, checkbox, Separator } from "@inquirer/prompts";
-import { mkdir, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { stringify } from "yaml";
 import type {
@@ -27,6 +27,7 @@ import {
 import { applyNamingStrategy } from "./naming.js";
 import {
   agentsBaseDir,
+  contentRevision,
   loadRoster,
   projectAgentsDir,
   rosterExists,
@@ -92,6 +93,46 @@ export interface ResolvedRoster {
   definitionsDir: string;
   /** True when it came from the user tier rather than this repository. */
   fromUserTier: boolean;
+  /** Which tier the roster was read from (ARC-059 decision 8). */
+  origin: RosterOrigin;
+  /** One per roster entry, in roster order, with the provenance computed at this resolution. */
+  profiles: ResolvedProfile[];
+}
+
+export type RosterOrigin = "repo" | "user";
+
+/**
+ * A roster entry as resolved: where it came from and which revision of its
+ * role definition it resolved to. Computed here, never stored in the roster,
+ * because a stored hash is stale the moment the role file is edited (ARC-059
+ * decision 8). Every consumer -- the sync, the state export, the presence
+ * channel -- reads provenance from this one place.
+ */
+export interface ResolvedProfile {
+  entry: AgentRosterEntry;
+  origin: RosterOrigin;
+  /** `sha256:` + hex digest of the role definition file in `definitionsDir`; null when it is missing. */
+  definition_revision: string | null;
+}
+
+async function definitionRevision(definitionsDir: string, definition: string): Promise<string | null> {
+  try {
+    return contentRevision(await readFile(join(definitionsDir, `${definition}.yaml`)));
+  } catch {
+    return null;
+  }
+}
+
+async function withProvenance(
+  roster: AgentRoster,
+  definitionsDir: string,
+  origin: RosterOrigin,
+): Promise<ResolvedRoster> {
+  const profiles: ResolvedProfile[] = [];
+  for (const entry of roster.roster) {
+    profiles.push({ entry, origin, definition_revision: await definitionRevision(definitionsDir, entry.definition) });
+  }
+  return { roster, definitionsDir, fromUserTier: origin === "user", origin, profiles };
 }
 
 export async function resolveRoster(
@@ -100,23 +141,17 @@ export async function resolveRoster(
   /** The home the store sits under. Defaults to the real one; a test points it elsewhere. */
   homeDir?: string,
 ): Promise<ResolvedRoster> {
+  let own: AgentRoster;
   try {
-    return {
-      roster: await loadRoster(targetDir, scope),
-      definitionsDir: projectAgentsDir(targetDir, scope),
-      fromUserTier: scope === "user",
-    };
+    own = await loadRoster(targetDir, scope);
   } catch (err) {
     const missing = err instanceof AgentRosterNotFoundError;
     if (!missing || scope !== "repo" || (await repoSpellScope(targetDir)) !== "user") throw err;
     // Opted in, and nothing local to read: the store is the authority.
     const storeRoot = homeDir === undefined ? userTierRoot() : userTierRoot(homeDir);
-    return {
-      roster: await loadRoster(storeRoot, "user"),
-      definitionsDir: projectAgentsDir(storeRoot, "user"),
-      fromUserTier: true,
-    };
+    return withProvenance(await loadRoster(storeRoot, "user"), projectAgentsDir(storeRoot, "user"), "user");
   }
+  return withProvenance(own, projectAgentsDir(targetDir, scope), scope === "user" ? "user" : "repo");
 }
 
 /**

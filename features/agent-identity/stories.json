@@ -43,9 +43,9 @@
         "A v3 roster fixture on disk reports `--agent main` as the entry's own slug through the presence agent seam"
       ],
       "priority": 3,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agents-user-tier.test.ts: 25 pass (3 new precedence and provenance cases); test/presence-agent.test.ts: 16 pass (3 new on a v3 roster on disk); state-agents (8) and state-snapshot (6) pass with snapshots unchanged."
     },
     {
       "id": "ID-04",

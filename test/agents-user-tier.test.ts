@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
@@ -357,5 +358,61 @@ describe("resolveRoster — a repository that opted in and has no roster of its 
       components: [],
     });
     await expect(resolveRoster(repo, "repo", home)).rejects.toThrow(/No agent roster found/);
+  });
+});
+
+describe("resolveRoster — provenance on every resolved entry (AI-07, ARC-059 decision 8)", () => {
+  const OPTED_IN = {
+    version: "1.3.2",
+    profile: "full" as const,
+    installedAt: "2026-09-11T00:00:00.000Z",
+    components: [],
+    spell_scope: "user" as const,
+  };
+  const revisionOf = async (path: string) =>
+    `sha256:${createHash("sha256").update(await fs.readFile(path)).digest("hex")}`;
+
+  it("a repository's own roster: origin repo, and the revision of the file in its definitions directory", async () => {
+    await fs.mkdir(join(repo, ".arcane", "agents"), { recursive: true });
+    await fs.writeFile(join(repo, ".arcane", "agents.yaml"), stringify(ROSTER), "utf8");
+    const definition = join(repo, ".arcane", "agents", "architecture-lead.yaml");
+    await fs.copyFile(join(ASSETS_DIR, "agents", "architecture-lead.yaml"), definition);
+
+    const resolved = await resolveRoster(repo, "repo", home);
+    expect(resolved.origin).toBe("repo");
+    expect(resolved.profiles.map((p) => p.entry)).toEqual(resolved.roster.roster);
+    expect(resolved.profiles.map((p) => p.origin)).toEqual(["repo", "repo"]);
+    // Merlin's definition file is there; Bess's is not, so its revision is null.
+    expect(resolved.profiles.map((p) => p.definition_revision)).toEqual([await revisionOf(definition), null]);
+
+    // The revision is computed at resolution: an edit to the role file shows on the next call.
+    await fs.appendFile(definition, "\n# customized\n", "utf8");
+    const again = await resolveRoster(repo, "repo", home);
+    expect(again.profiles[0]?.definition_revision).toBe(await revisionOf(definition));
+    expect(again.profiles[0]?.definition_revision).not.toBe(resolved.profiles[0]?.definition_revision);
+  });
+
+  it("the opted-in user tier, when the repository has no roster: origin user, revisions from the store", async () => {
+    const storeRoot = await emptyStore();
+    await fs.mkdir(join(storeRoot, "agents"), { recursive: true });
+    await fs.writeFile(join(storeRoot, "agents.yaml"), stringify(ROSTER), "utf8");
+    const definition = join(storeRoot, "agents", "qa-lead.yaml");
+    await fs.copyFile(join(ASSETS_DIR, "agents", "qa-lead.yaml"), definition);
+    await writeManifest(repo, OPTED_IN);
+
+    const resolved = await resolveRoster(repo, "repo", home);
+    expect(resolved.origin).toBe("user");
+    expect(resolved.profiles.map((p) => p.origin)).toEqual(["user", "user"]);
+    expect(resolved.profiles.map((p) => p.definition_revision)).toEqual([null, await revisionOf(definition)]);
+  });
+
+  it("a malformed repository roster is a hard error, never a fallback to the user tier", async () => {
+    const storeRoot = await emptyStore();
+    await fs.writeFile(join(storeRoot, "agents.yaml"), stringify(ROSTER), "utf8");
+    await writeManifest(repo, OPTED_IN);
+    await fs.mkdir(join(repo, ".arcane"), { recursive: true });
+    await fs.writeFile(join(repo, ".arcane", "agents.yaml"), stringify({ ...ROSTER, agent_profile: "nope" }), "utf8");
+
+    await expect(resolveRoster(repo, "repo", home)).rejects.toThrow(/Invalid agent configuration/);
   });
 });
