@@ -285,7 +285,32 @@ it("reports advisories against the installed alias target", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
+// Encoded 1x1 black pixels, independent of the scanner implementation.
+const lossy = "52494646240000005745425056503820180000003001009d012a0100010001402625a400037000fefd366800";
+const lossless = "524946461a000000574542505650384c0e0000002f00000000071011fd0f4444ff03";
+
+// A 2x1 VP8L image with a 17-byte payload and one RIFF padding byte.
+const padded = "524946461e000000574542505650384c110000002f010000000750950a14a3ff8188e87f0000";
+
+it("keeps malformed, extended and mislabeled WebP files out of the review list", async () => {
+  const invalid = [
+    padded.slice(0, -2).replace("1e000000", "1d000000"), padded.slice(0, -2) + "01",
+    lossy.slice(0, 32), lossy + "00", lossy.replace("18000000", "16000000"),
+    lossy.replace("9d012a", "000000"), lossy.replace("56503820", "56503858"),
+    lossless.replace("2f00", "0000"), lossless.replace("52494646", "52494658"),
+  ];
+  for (const [i, hex] of invalid.entries()) {
+    await writeFile(join(root, i + ".webp"), Buffer.from(hex, "hex"));
+  }
+  await writeFile(join(root, "wrong.jpg"), Buffer.from(lossy, "hex"));
+  expect((await run("weekly")).summary.excluded).toBe(invalid.length + 1);
+  expect((await evidence("weekly")).text.assets).toEqual([]);
+});
+
 it.each([
+  ["webp", lossy],
+  ["WEBP", lossless],
+  ["webp", padded],
   ["jpg", "ffd8ffe000104a46494600ffd9"],
   ["gif", "47494638396101000100003b"],
   ["ico", "000001000100" + "00".repeat(16)],
@@ -301,6 +326,13 @@ it.each([
   const reviewDigest = createHash("sha256").update(keys).digest("hex");
   const check = () => checkSecurity(root, "weekly", { home, feed, store, review, reviewDigest });
   expect((await check()).summary.excluded).toBe(0);
+  if (ext.toLowerCase() === "webp") {
+    // A different valid WebP at the same path needs its own review.
+    await writeFile(path, Buffer.from(hex === lossy ? lossless : lossy, "hex"));
+    expect((await check()).summary.excluded).toBe(1);
+    expect((await evidence("weekly")).text.assets).toMatchObject([{ reviewed: false }]);
+    await writeFile(path, bytes);
+  }
   await writeFile(join(root, "copy." + ext), bytes);
   expect((await check()).summary.excluded).toBe(1);
   await writeFile(path, Buffer.concat([bytes.subarray(0, -1), Buffer.of(0), bytes.subarray(-1)]));

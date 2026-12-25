@@ -55,9 +55,26 @@ async function reviewedKeys(root: string, path?: string, digest?: string): Promi
 
 type Finding = ReturnType<typeof scanLines>[number] & { fingerprint: string };
 
+// Only simple, single-frame WebP. Keep extended containers and extra chunks excluded.
+function simpleWebP(bytes: Buffer): boolean {
+  if (bytes.length < 26 || bytes.toString("latin1", 0, 4) !== "RIFF"
+    || bytes.readUInt32LE(4) !== bytes.length - 8
+    || bytes.toString("latin1", 8, 12) !== "WEBP") return false;
+  const size = bytes.readUInt32LE(16);
+  const padding = size % 2;
+  if (20 + size + padding !== bytes.length || (padding && bytes.at(-1) !== 0)) return false;
+
+  const codec = bytes.toString("latin1", 12, 16);
+  if (codec === "VP8L") return size > 5 && bytes[20] === 0x2f && (bytes[24] & 0xe0) === 0;
+  return codec === "VP8 " && size > 10 && (bytes[20] & 1) === 0
+    && bytes.readUIntBE(23, 3) === 0x9d012a
+    && (bytes.readUInt16LE(26) & 0x3fff) !== 0 && (bytes.readUInt16LE(28) & 0x3fff) !== 0;
+}
+
 // Identify candidates for manual review only. A signature never grants an exception.
 function imageKind(file: string, bytes: Buffer): string | undefined {
   const header = bytes.subarray(0, 8).toString("hex");
+  if (/\.webp$/i.test(file) && simpleWebP(bytes)) return "webp";
   if (/\.png$/i.test(file) && header === "89504e470d0a1a0a") return "png";
   if (/\.jpe?g$/i.test(file) && header.startsWith("ffd8ff")
     && bytes.subarray(-2).toString("hex") === "ffd9") return "jpeg";

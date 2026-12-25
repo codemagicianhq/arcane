@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.35.1] - 2026-12-25
+
+### Fixed
+
+- Weekly security checks now recognize simple WebP images for manual review. Approval applies only to the reviewed path and file contents. Animated and extended WebP files remain excluded.
+
 ## [1.35.0] - 2026-12-25
 
 ### Fixed
