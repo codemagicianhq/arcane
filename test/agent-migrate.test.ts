@@ -163,6 +163,34 @@ describe("planRosterMigration", () => {
     expect(result.kind === "refused" && result.issues).toEqual([expect.stringMatching(/^roster\[2\] "Dr\. Strange" \(id: zed\): its agent file is named "dr\.-strange", which is not a valid slug/)]);
   });
 
+  const HEAD = "schema_version: 2\nnaming_strategy: custom\nagent_profile: base\n";
+
+  it("refuses text the YAML parser rejects, a roster that is not a list, and an entry that is not a mapping", async () => {
+    expect(await plan(`${HEAD}roster: [\n`)).toMatchObject({ kind: "refused", issues: [expect.stringMatching(/^the roster is not valid YAML: /)] });
+    expect(await plan(`${HEAD}roster: 3\n`)).toEqual({ kind: "refused", issues: ["roster must be a sequence"] });
+    expect(await plan(`${HEAD}roster:\n  - 5\n`)).toEqual({ kind: "refused", issues: ["roster[0] must be a mapping"] });
+  });
+
+  it("refuses an entry without a string definition and id", async () => {
+    expect(await plan(`${HEAD}roster:\n  - definition: x\n    name: A\n    id: [a]\n`)).toEqual({
+      kind: "refused",
+      issues: ["roster[0] must have a definition and an id"],
+    });
+  });
+
+  it("keeps a comment that sat between the dash and the entry's first key above the entry", async () => {
+    const { text } = await migrated(`${HEAD}roster:\n  -\n    # the lead\n    definition: x\n    name: A\n    id: a\n`);
+    expect(text).toBe(
+      `schema_version: 3\nnaming_strategy: custom\nagent_profile: base\nroster:\n  # the lead\n  - ref: arcane:agent:019a3f2c-7b1e-7d4a-9c0b-000000000000\n` +
+        "    definition: x\n    name: A\n    slug: a\n    aliases: []\n    binding: owned\n",
+    );
+  });
+
+  it("adds schema_version when the file has none", async () => {
+    const { text } = await migrated("naming_strategy: custom\nagent_profile: base\nroster:\n  - definition: x\n    name: A\n    id: a\n");
+    expect(parse(text)).toMatchObject({ schema_version: 3 });
+  });
+
   it("names an unnamed entry's slug from its definition", async () => {
     const { text } = await migrated(V2.replace("name: Zed", "name: null"));
     expect(validateAgentRoster(parse(text), "agents.yaml").roster[2]).toMatchObject({ slug: "house-style", name: null, aliases: [{ value: "zed", context: "openclaw" }] });

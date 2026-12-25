@@ -25,7 +25,7 @@
  * is added first, and `derived_from`, `aliases` and `binding` are appended.
  */
 
-import { isMap, isScalar, isSeq, parseDocument, type Document, type Scalar, type YAMLMap } from "yaml";
+import { isMap, isScalar, isSeq, parseDocument, type Document, type YAMLMap } from "yaml";
 import { displayNameSlug } from "./agent-identity.js";
 import { CURRENT_ROSTER_SCHEMA_VERSION, ROSTER_SLUG_PATTERN } from "./agent-schema.js";
 
@@ -140,21 +140,15 @@ export function planRosterMigration(source: string, deps: MigrationDeps): Migrat
 
     // `id` becomes `slug` where it stood, keeping any comment on either node.
     const idPair = map.items.find((pair) => isScalar(pair.key) && pair.key.value === "id");
-    if (idPair && isScalar(idPair.key)) {
+    // The value is a scalar: an entry whose `id` is not a string was refused above.
+    if (idPair && isScalar(idPair.key) && isScalar(idPair.value)) {
       idPair.key.value = "slug";
-      if (isScalar(idPair.value)) idPair.value.value = slug;
-      else idPair.value = doc.createNode(slug) as Scalar;
+      idPair.value.value = slug;
     }
 
-    // `ref` goes first; a comment that sat above the entry's first key stays above the entry.
+    // `ref` goes first. A comment above the entry belongs to the entry's node in
+    // the YAML document model, not to its first key, so it stays above the entry.
     const refPair = doc.createPair("ref", ref);
-    const first = map.items[0]?.key;
-    if (isScalar(first) && isScalar(refPair.key) && first.commentBefore != null) {
-      refPair.key.commentBefore = first.commentBefore;
-      first.commentBefore = undefined;
-      refPair.key.spaceBefore = first.spaceBefore;
-      first.spaceBefore = undefined;
-    }
     map.items.unshift(refPair);
 
     if (template !== null) map.items.push(doc.createPair("derived_from", { template, revision: null }));
