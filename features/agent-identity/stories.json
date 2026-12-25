@@ -1,0 +1,191 @@
+{
+  "feature": "agent-identity",
+  "branchName": "sessions/2026-12-25-agent-identity",
+  "assignedAgent": "claude",
+  "trackingMode": "internal",
+  "externalProvider": null,
+  "stories": [
+    {
+      "id": "ID-01",
+      "title": "Roster v3 in the loader and the types",
+      "description": "AI-02, architecture D1 and D4. In src/types.ts make AgentRosterEntry carry `id?` (v2 only) and the v3 fields `ref`, `slug`, `aliases`, `derived_from`, `binding` (all optional on the type, required by the validator for version 3). In src/modules/agent-schema.ts raise the supported version to 3 and validate v3 entries; keep versions 1 and 2 exactly as they are. Add src/modules/agent-identity.ts with entryFileKey and entryOpenClawId. Do not change any output yet.",
+      "acceptanceCriteria": [
+        "A v3 fixture loads; a v2 fixture loads to the same object as before this change",
+        "Each of: malformed ref, malformed slug, duplicate slug, duplicate ref, unknown alias context, unknown binding, a v3 entry with `id`, two entries sharing an OpenClaw workspace name, fails with the entry index named",
+        "schema_version 4 is refused with the existing 'newer than supported' message naming version 3"
+      ],
+      "priority": 1,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-02",
+      "title": "Template references in the twelve bundled definitions",
+      "description": "AI-05, first half. Mint twelve arcane:template: references once and commit one as `template_ref` at the top of each src/assets/agents/<role>.yaml. validateAgentDefinition accepts the optional field and refuses a malformed or non-template reference. Add loadBundledTemplates(assetsDir) returning, per definition id, the reference and the sha256 revision of the file.",
+      "acceptanceCriteria": [
+        "Twelve distinct, well-formed template references in the bundle, pinned by a test",
+        "A definition without template_ref still validates; one with an agent reference in that field is refused",
+        "No rendered agent file changes: the existing generator snapshots and the committed .github/agents files are unchanged"
+      ],
+      "priority": 2,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-03",
+      "title": "resolveRoster returns origin and per-entry provenance",
+      "description": "AI-07, architecture D6. resolveRoster returns origin (repo|user), profiles (ref, slug, name, aliases, definition, definition_revision, origin) and warnings. collectAgents in src/modules/state/agents.ts reads them and no longer hashes files itself. src/modules/presence/agent.ts replaces v2Profiles with a provider over resolveRoster; on a v2 roster slug stays the v2 id (ARC-060 decision 13). Close TODO.md's 'Presence: the on-disk v3 alias test' item with the test it asks for.",
+      "acceptanceCriteria": [
+        "The three precedence cases (repository roster; user tier when the repository has none and opted in; malformed roster is a hard error) are tested through resolveRoster with origin and definition_revision asserted",
+        "The existing state snapshots are byte-identical after this story",
+        "A v3 roster fixture on disk reports `--agent main` as the entry's own slug through the presence agent seam"
+      ],
+      "priority": 3,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-04",
+      "title": "Outputs keyed by slug and alias",
+      "description": "AI-04, architecture D1. In src/modules/agent-generator.ts the Copilot and user-tier file names come from entryFileKey, the OpenClaw workspace name and the patch's `id` from entryOpenClawId. v2 behaviour is unchanged by construction.",
+      "acceptanceCriteria": [
+        "Every existing generator and ownership test passes unchanged",
+        "A v3 roster writes .github/agents/<slug>.agent.md and workspace-<openclaw alias or slug>",
+        "Changing `name` on a v3 roster changes the agent file's content and not its path"
+      ],
+      "priority": 4,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-05",
+      "title": "spell agents init writes roster v3",
+      "description": "AI-03 and AI-05, architecture D5. runAgentsInit mints a reference per entry, derives the slug per D5, records the orchestrator's `main` as an openclaw alias, sets binding: owned, and records derived_from with the bundled file's sha256.",
+      "acceptanceCriteria": [
+        "A fresh init writes schema_version 3 and every entry has a distinct well-formed ref and a slug matching the v3 pattern",
+        "derived_from.revision equals sha256 of the bundled definition copied",
+        "A custom name with punctuation yields a valid slug; two names that slug alike get distinct slugs",
+        "The files init renders for the default Arcanos roster are the same paths as before"
+      ],
+      "priority": 5,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-06",
+      "title": "The migration: spell agents sync rewrites a v2 roster",
+      "description": "AI-03 and AI-05, architecture D2 and D3. Add src/modules/agent-migrate.ts (planRosterMigration) and call it from runAgentsSync for the roster the run's own scope owns. Slug rule per D2 option A (operator, 2026-12-25): slug is the display name's slug and the v2 id becomes an openclaw alias whenever it differs. derived_from is { template, revision: null } when the definition id matches a bundled template, absent otherwise. The write goes through validateRealTargetFile at repository scope. --dry-run prints and writes nothing.",
+      "acceptanceCriteria": [
+        "A v2 fixture migrated and re-read is v3 with every v2 field intact, its comments present and its key order kept; a CRLF fixture stays CRLF",
+        "A fixture whose slugs would collide is refused with both entries named, exit code 1, and the file is byte-identical afterwards",
+        "--dry-run leaves the file byte-identical and prints the entries it would mint",
+        "spell agents list and spell state --json leave a v2 file byte-identical",
+        "A repository run on a borrowed user-tier v2 roster does not write to the store and names `spell agents sync --user`",
+        "A migrated Arcanos roster records the template reference with revision null; a custom definition records no derived_from"
+      ],
+      "priority": 6,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-07",
+      "title": "Parity: a migrated roster renders the same paths and bytes",
+      "description": "AI-04's acceptance, architecture Testing strategy. test/agent-migrate-parity.test.ts renders a v2 fixture, migrates it, renders again, and compares the whole output tree, the OpenClaw workspaces and patch included; one fixture is init-shaped and one has an id that differs from its name.",
+      "acceptanceCriteria": [
+        "Same set of paths and identical bytes before and after migration for both fixtures",
+        "A display-name change on the migrated roster leaves the path set unchanged and changes the agent file's content"
+      ],
+      "priority": 7,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-08",
+      "title": "State schema 1.1.0: identity fields and the capability descriptor",
+      "description": "AI-06 and AI-08, architecture D7. Widen agents.schema to the enum, add ref, slug, aliases, derived_from, binding to each entry (null, aliases [] on a v2 roster), add the top-level capabilities descriptor { observe: true, actions: [] }, update STATE_SHAPE, the types, the schema's example, and invert test/state-agents.test.ts's absent-keys assertion.",
+      "acceptanceCriteria": [
+        "The existing fixtures re-snapshot with the new keys null and capabilities present; a v3 fixture exports references and agents.schema 'roster-v3'",
+        "The key-order walker and the serializer parity test pass",
+        "A schema test rejects an action outside open, resume, instruct",
+        "The leak scan passes over every fixture"
+      ],
+      "priority": 8,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-09",
+      "title": "Scanners ignore well-formed references",
+      "description": "AI-10, architecture D8. Export a global reference pattern from agent-ref.ts and strip matches in denylist-scan.ts beside the placeholder strip.",
+      "acceptanceCriteria": [
+        "A term that is a substring of a fixture reference's hex is not reported",
+        "The same term on the same line outside the reference is reported",
+        "arcane:agent:not-a-uuid is scanned as plain text"
+      ],
+      "priority": 9,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-10",
+      "title": "The Persona-Ref trailer",
+      "description": "AI-09. Add the Persona-Ref row (Conditional) to git-conventions.md's Required Commit Trailers table and the same rule to spell-commit-work's attribution step, in src/assets and the self-hosted copies; extend the test that pins the table's rows.",
+      "acceptanceCriteria": [
+        "Both copies carry the row and the rule; npm run check:self-host-parity passes",
+        "The trailer-table test asserts the Persona-Ref row"
+      ],
+      "priority": 10,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-11",
+      "title": "Names are labels: the naming convention",
+      "description": "AI-11. Change naming-conventions.md's Assignment Rules in both copies and update the Enforcement line to name the loader's slug and reference checks.",
+      "acceptanceCriteria": [
+        "Both copies carry the text; parity passes",
+        "The Enforcement line names the loader checks"
+      ],
+      "priority": 11,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-12",
+      "title": "spell agents list shows identity",
+      "description": "AI-14 (Should Have). The table gains Ref and Slug columns; OpenClaw ID becomes the openclaw alias, blank when none. On a v2 roster Ref is blank and one line under the table names `spell agents sync` as the write path that mints.",
+      "acceptanceCriteria": [
+        "Snapshot of the table on a v2 fixture and on a v3 fixture",
+        "The v2 output names the write path"
+      ],
+      "priority": 12,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "ID-13",
+      "title": "Release notes, version and registers",
+      "description": "AI-13. CHANGELOG entry under ARC-059, minor bump through spell-bump, one README paragraph in the roster section, PRD frontmatter and TODO.md updated, ARC-059 decision 5 amended for architecture D2 option A (drafted for the operator's acceptance).",
+      "acceptanceCriteria": [
+        "npm run check:changelog, check:version-bump, check:self-host-parity and check:stale-claims pass",
+        "README names the reference and the v3 fields"
+      ],
+      "priority": 13,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    }
+  ]
+}

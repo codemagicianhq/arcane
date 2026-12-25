@@ -452,6 +452,39 @@
       ],
       "status": "ended",
       "revocation": "Ends on PR creation and assignment, revocation, or expiry, whichever comes first. Operator may set status to revoked or remove the record. No approval, merge, policy change or deployment is authorized."
+    },
+    {
+      "id": "agent-identity-2026-12-25",
+      "grantedBy": "operator (payini)",
+      "operatorWords": "Chose \"Once, for this task only\" on the decision card asking \"Approve commits, push and the pull request for this task once, or each time?\" (the option read: \"I record an ARC-061 run grant for this branch, expiring in 24 hours, covering commit, push, PR creation and assignment. Approving, merging and branch deletion stay excluded.\")",
+      "grantedAt": "2026-12-25T09:06:44.000Z",
+      "expiresAt": "2026-12-26T09:06:44.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "agent-identity",
+        "branchPrefix": "sessions/2026-12-25-agent-identity"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr",
+        "assign-pr"
+      ],
+      "excludedActions": [
+        "approve-pr",
+        "complete-pr",
+        "delete-remote-branch",
+        "run-dev-pipeline",
+        "force-push"
+      ],
+      "requiredChecks": [
+        "lint",
+        "typecheck",
+        "test",
+        "build"
+      ],
+      "status": "active",
+      "revocation": "Set status to revoked or remove this entry; commit the change."
     }
   ]
 }
