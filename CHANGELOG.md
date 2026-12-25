@@ -13,6 +13,13 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-25
+
+### Added
+
+- Agent identity (ARC-059). Each of the twelve bundled role definitions now carries a `template_ref`, an `arcane:template:<uuid>` reference of its own, and a definition file may carry one too.
+- The roster loader reads `schema_version: 3`, in which every entry has a `ref`, a `slug`, `aliases` and a `binding`. Versions 1 and 2 load as before.
+
 ## [1.35.1] - 2026-12-25
 
 ### Fixed
