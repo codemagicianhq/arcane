@@ -57,9 +57,9 @@
         "Changing `name` on a v3 roster changes the agent file's content and not its path"
       ],
       "priority": 4,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agent-identity-outputs.test.ts: 4 tests pass against the real bundled definitions; agent-generator (19) and agent-file-ownership (28) passed unchanged in ID-01."
     },
     {
       "id": "ID-05",

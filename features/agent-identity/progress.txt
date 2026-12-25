@@ -22,3 +22,11 @@
 ### What to watch for
 - presence-client.test.ts:49 fails before and after this work in this container (EPERM case); unrelated.
 
+## Iteration 4 — ID-04 — 2026-12-25T09:15Z
+### What was done
+- Tests for v3 outputs: file names from slug, workspaces and patch ids from the openclaw alias or slug, a rename changes content and not path, user-tier fan-out from slug. The generator change itself landed with ID-01's accessors.
+### What was learned
+- OpenClaw's default agent main renders to workspace/ with no suffix; the OpenClaw root also holds .arcane-agent-files.json.
+### What to watch for
+- Output-tree comparisons must include that record file; it is keyed by path.
+
