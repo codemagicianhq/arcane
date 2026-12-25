@@ -86,3 +86,11 @@
 ### What to watch for
 - None.
 
+## Iteration 12 — ID-12 — 2026-12-25T09:30Z
+### What was done
+- spell agents list has Slug and Ref columns; OpenClaw ID is the openclaw alias on v3 (blank when none) and the id on v2; a v2 roster gets one line naming spell agents sync.
+### What was learned
+- The PRD says only that Ref is blank on v2; Slug is blank there too because a v2 roster has none and a reader does not invent one.
+### What to watch for
+- The Ref column makes the table about 100 columns wide.
+

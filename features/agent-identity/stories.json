@@ -170,9 +170,9 @@
         "The v2 output names the write path"
       ],
       "priority": 12,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agents-list-identity.test.ts: 2 pass, pinning the whole table for a v2 and a v3 roster; agent-loader (28) passes unchanged."
     },
     {
       "id": "ID-13",

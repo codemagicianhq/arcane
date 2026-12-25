@@ -36,7 +36,7 @@ import {
   AgentRosterNotFoundError,
 } from "./agent-loader.js";
 import { syncAgents, KEPT_AGENT_FILE_REASONS, type SyncResult } from "./agent-generator.js";
-import { entryOpenClawId, slugifyName, uniqueSlugs } from "./agent-identity.js";
+import { entryOpenClawId, openClawAlias, slugifyName, uniqueSlugs } from "./agent-identity.js";
 import { mintAgentRef } from "./agent-ref.js";
 import { CURRENT_ROSTER_SCHEMA_VERSION, validateAgentRoster } from "./agent-schema.js";
 import { planRosterMigration } from "./agent-migrate.js";
@@ -673,34 +673,33 @@ export async function runAgentsList(
     throw err;
   }
 
-  const nameWidth = Math.max(
-    "Name".length,
-    ...roster.roster.map((e) => (e.name ?? e.definition).length),
-  );
-  const defWidth = Math.max(
-    "Role ID".length,
-    ...roster.roster.map((e) => e.definition.length),
-  );
-  const idWidth = Math.max(
-    "OpenClaw ID".length,
-    ...roster.roster.map((e) => entryOpenClawId(e).length),
-  );
-
-  const pad = (s: string, n: number) => s.padEnd(n);
+  // Identity columns (ARC-059; PRD AI-14). A version 2 roster has no slug
+  // and no reference, and this command never mints: those cells stay blank
+  // and one line names the write path that fills them. `OpenClaw ID` is the
+  // v2 `id`, or on v3 the entry's `openclaw` alias, blank when it has none.
+  const v3 = roster.schema_version >= CURRENT_ROSTER_SCHEMA_VERSION;
+  const rows = roster.roster.map((entry) => [
+    entry.name ?? "(unnamed)",
+    entry.definition,
+    entry.slug ?? "",
+    v3 ? (openClawAlias(entry)?.value ?? "") : entryOpenClawId(entry),
+    entry.ref ?? "",
+  ]);
+  const headers = ["Name", "Role ID", "Slug", "OpenClaw ID", "Ref"];
+  const widths = headers.map((header, column) => Math.max(header.length, ...rows.map((row) => (row[column] ?? "").length)));
+  const line = (cells: string[]) => `  ${cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)).join("  ")}`.trimEnd();
 
   console.log(
     `\n  Profile: ${roster.agent_profile}  |  Naming: ${roster.naming_strategy}  |  Agents: ${roster.roster.length}\n`,
   );
-  console.log(
-    `  ${pad("Name", nameWidth)}  ${pad("Role ID", defWidth)}  ${pad("OpenClaw ID", idWidth)}`,
-  );
-  console.log(
-    `  ${"-".repeat(nameWidth)}  ${"-".repeat(defWidth)}  ${"-".repeat(idWidth)}`,
-  );
-  for (const entry of roster.roster) {
+  console.log(line(headers));
+  console.log(line(widths.map((width) => "-".repeat(width))));
+  for (const row of rows) console.log(line(row));
+  console.log();
+  if (!v3) {
     console.log(
-      `  ${pad(entry.name ?? "(unnamed)", nameWidth)}  ${pad(entry.definition, defWidth)}  ${pad(entryOpenClawId(entry), idWidth)}`,
+      `  This is a version ${roster.schema_version} roster: its agents have no references yet.` +
+        `\n  Run \`spell agents sync${scope === "user" ? " --user" : ""}\` to migrate it; that is the only command that mints them.\n`,
     );
   }
-  console.log();
 }
