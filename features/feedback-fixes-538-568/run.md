@@ -44,9 +44,15 @@ Closeout: the grant is set to `ended` before the final delivery commit, and that
 
 | Milestone | Status | Commits |
 | --- | --- | --- |
-| M1 | pending | |
+| M1 | in progress: #539, #544 and #546 done; #561 and #562 not started | 3c1b60c (#539), e5922b2 (#544), c9d614a (#546), 7f9a007 (bump to 1.36.0) |
 | M2 | pending | |
 | M3 | pending | |
 | M4 | pending | |
 | M5 | pending | |
 | M6 | pending | |
+
+## Paused 2026-12-25T10:01Z
+
+The operator paused the run so that the pull request security gate can be built first and then tried on this work ("i would say we stop the current work on the 31, and prioritize the security then apply to the 31"). Status: three of 31 fixes are committed and pushed to the branch; no pull request is open. Each commit passed the full suite.
+
+Resume: confirm the grant is still valid with `spell grant check` (it expires 2026-12-26T09:49:27Z; an expired grant needs a new one from the operator, never a renewal by the agent). Fetch `main`, rebase the branch, and resolve the version: `package.json` here says 1.36.0, so if trunk has released 1.36.0 meanwhile, bump again and move the changelog entry. Continue with #561 and #562, then M2 to M6 as listed. Each fix adds one line under the 1.36.0 changelog heading. The root `CLAUDE.md` and `AGENTS.md` do not yet carry the designated-branch sentence added to the branch-naming rule by #546; run `spell agents sync` before the pull request and include what it changes.
