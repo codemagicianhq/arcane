@@ -46,3 +46,11 @@
 ### What to watch for
 - A comment that explained the old id now sits on the slug line; the migration cannot know what a comment meant.
 
+## Iteration 7 — ID-07 — 2026-12-25T09:22Z
+### What was done
+- Parity test comparing the whole repository tree and the whole OpenClaw root before and after migration, and a rename after migration.
+### What was learned
+- The in-suite baseline renders the v2 roster with this branch's generator; the comparison against the released code was run by hand, once, from a worktree of f3cf7c4.
+### What to watch for
+- If the v2 rendering path changes, the in-suite baseline changes with it; re-run the by-hand comparison against a released tag.
+

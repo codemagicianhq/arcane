@@ -102,9 +102,9 @@
         "A display-name change on the migrated roster leaves the path set unchanged and changes the agent file's content"
       ],
       "priority": 7,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/agent-migrate-parity.test.ts: 4 tests pass (two fixtures, each compared tree for tree and renamed after migration). One-off check outside the suite on 2026-12-25: the code at main f3cf7c4 run on the hand-edited v2 fixture and this branch's code after migrating it wrote the same 22 files with the same sha256."
     },
     {
       "id": "ID-08",
