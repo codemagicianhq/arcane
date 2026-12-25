@@ -78,3 +78,11 @@
 ### What to watch for
 - This repository has no roster, so its own commits carry no Persona and therefore no Persona-Ref.
 
+## Iteration 11 — ID-11 — 2026-12-25T09:28Z
+### What was done
+- naming-conventions.md's Assignment Rules now say names are recommended for clarity and never identity, identity is the reference, and two rosters may both have a Merlin; the Enforcement line names the loader's ref and slug checks.
+### What was learned
+- Enforcement lines must name a real check; the name-uniqueness part stays advisory because no code checks it.
+### What to watch for
+- None.
+

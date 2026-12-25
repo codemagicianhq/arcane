@@ -157,9 +157,9 @@
         "The Enforcement line names the loader checks"
       ],
       "priority": 11,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/naming-identity.test.ts: 5 pass, over both copies; npm run check:self-host-parity passes."
     },
     {
       "id": "ID-12",
