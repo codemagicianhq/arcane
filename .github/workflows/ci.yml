@@ -149,13 +149,20 @@ jobs:
       - name: Test
         run: npm run test:coverage
 
+  # The macOS leg runs on an Intel Mac for the reason the fixture job below
+  # does: GitHub cancels a job that gets no runner within 15 minutes, and its
+  # arm64 Macs ran short in December 2026 (ARC-056, amended 2026-12-25). A
+  # cancelled leg fails the whole run, on `main` too. These suites are plain
+  # JavaScript against mock identity and keychain fixtures and load no native
+  # binary, so nothing they check depends on the processor.
+  # test/ci-macos-runners.test.ts holds every job in this file to that.
   auth-cross-platform:
     name: Sign-in tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

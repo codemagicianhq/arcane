@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-17
+last_updated: 2026-12-25
 ---
 
 # TODO
@@ -20,6 +20,8 @@ last_updated: 2026-12-17
 - [ ] **`spell agents rename <slug> <new name>`: change a display name or a slug by reference, record the former slug as an alias, and rewrite the outputs in one run.** Type: `todo`; domain: `agents`. Deferred 2026-11-04 by the operator (`features/agent-identity/PRD.md`, open question 4): in the first roster v3 release slugs are immutable and a display name is changed by editing `name`. **Done when:** the command exists with the PRD's AI-15 acceptance (the reference unchanged, the former slug recorded as a `{ value, context: "slug" }` alias, and `spell agents sync` afterwards writing no file under the old slug), with a test. Registered 2026-11-04 by the agent-identity planning session.
 
 <!-- Add task items here during sessions. Mark completed with [x] and date. -->
+
+- [x] **MEDIUM (bug, CI): `Sign-in tests (macos-latest)` is cancelled when GitHub has no arm64 Mac, which fails the CI run on `main`.** Type: `bug`; domain: `ci`. Found 2026-12-25 from the run history: after [PR #527](https://github.com/codemagicianhq/arcane/pull/527) moved only the required fixture job to `macos-26-intel`, the sign-in job's macOS leg was cancelled in 7 of 18 CI runs between 2026-12-23T19:37Z and 2026-12-25T04:52Z, each with no runner assigned and the annotation "The job was not acquired by Runner of type hosted even after multiple attempts". Reproduce: push to `main` or a pull request while arm64 Macs are short; the job sits queued for 15 minutes, is cancelled, and the run concludes `failure`. Expected: the run fails only when a test fails. Fixed 2026-12-25 on `sessions/2026-12-25-macos-signin-runner`: the leg runs on `macos-26-intel`, `test/ci-macos-runners.test.ts` guards it, and [ARC-056](DECISIONS.md#arc-056--the-macos-fixture-job-is-a-required-check) carries the amendment. **Not yet shown:** 20 CI runs in a row with no cancelled macOS job; the count starts when the pull request merges.
 
 ### State export (ARC-044, 1.17.0) — registered 2026-11-04 by spell-close-session
 

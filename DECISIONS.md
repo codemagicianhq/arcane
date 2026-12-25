@@ -3618,6 +3618,14 @@ The two lists differ in kind. A newly available component is a preference: nothi
 - **Cost:** `macos-latest` moves to new macOS versions by itself and this label does not. macOS 26 is Apple's last release for Intel Macs, so the job has to move back to arm64 before GitHub retires the label.
 - **Rejected:** making the check optional, for the reason above; and skipping it when only documents change, which would not help a pull request that changes code.
 
+**Amendment (2026-12-25):** proposed in the pull request that makes the change; the operator's merge of it is the acceptance. The macOS leg of the sign-in job runs on `macos-26-intel` too, and its check is now named `Sign-in tests (macos-26-intel)`. It is still not required. This replaces the 2026-12-23 amendment's statement that the sign-in job still runs on arm64.
+
+- **Why:** the 2026-12-23 amendment moved only this record's job. From its merge (2026-12-23T19:37Z) to 2026-12-25T04:52Z, `Sign-in tests (macos-latest)` was cancelled in 7 of 18 CI runs (8 of 21 job attempts), each time with no runner assigned and GitHub's annotation "The job was not acquired by Runner of type hosted even after multiple attempts". A cancelled job fails the run, so `main` showed a failed CI run for commits whose tests had not failed. Over the same runs the fixture job on `macos-26-intel` was never cancelled and waited at most 151 seconds for a machine; one of its 20 jobs failed because the runner lost contact with GitHub.
+- **What is given up:** no CI job runs on an arm64 Mac. The six sign-in files, the state snapshot test and the three presence files are JavaScript run by Node against mock fixtures; `test/credential-store.keychain.test.ts`, the one test that loads the native `@napi-rs/keyring` binary, is skipped in CI and was never in this job. The real keychain on an arm64 Mac stays a manual check, as it was.
+- **Guard:** `test/ci-macos-runners.test.ts` fails if a job in `ci.yml` names an arm64 macOS label. Moving back to arm64 means changing that test in the same pull request.
+- **Cost:** the same as above, for a second job. The presence latency figures recorded for `macos-latest` were measured on arm64; the Intel runner's are in the job's log.
+- **Rejected:** `continue-on-error` on the arm64 leg, which would also hide a real test failure there; and keeping an arm64 leg beside the Intel one, which keeps the cancelled runs.
+
 ---
 
 ## ARC-057 — Managed Paths Stay Inside the Target Directory by Real Path
