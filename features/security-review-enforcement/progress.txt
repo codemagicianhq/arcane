@@ -29,8 +29,30 @@ session, or a fetched web page), inferred (follows from the above, not tested).
 - 2026-12-26 09:55 UTC, told: the operator created an Actions policy for the probe's file
   (asked for: status Active, path `.github/workflows/spike-sr01-trusted-event.yml`,
   pull_request_target allowed). The policy's saved contents are not readable from a session.
-- After the policy: the pull request that adds this file is the first event. Result to be
-  appended here.
+- After the policy, checked through the API: the probe ran and passed on the next two pull
+  request events.
+    51931396029  2026-12-26T09:57:59Z  head sessions/2026-12-26-security-medium-fixes 10ef80f  success
+    51931460685  2026-12-26T09:58:37Z  head sessions/2026-12-26-security-gate-spike-results a89779a  success (#579)
+  Run 51931460685 printed:
+    event=pull_request_target
+    ref=refs/heads/main
+    workflow_ref=codemagicianhq/arcane/.github/workflows/spike-sr01-trusted-event.yml@refs/heads/main
+    workflow_sha=117a17742971a1778cb6ac76f6508e4e33ef4ea5   (main's head at that moment)
+    pr_head_sha=a89779a6aed99917353d92744f5a62718fcd4c81
+    from_fork=false
+    author_association=CONTRIBUTOR
+- Result: WORKED. An organization on GitHub Free can allow pull_request_target for one workflow
+  file, and the run then uses the workflow from main with ref refs/heads/main. The run's ref is
+  the base branch, which is what an environment limited to main needs (architecture D3); the
+  secret itself is test 4.
+- Finding against the design: the operator's own pull request reports author_association
+  CONTRIBUTOR, not OWNER or MEMBER (inferred cause: his organization membership is not public).
+  Architecture D5 and story SR-25 decide "has write access" from the author association. That
+  would treat the operator as an outside contributor. The gate must instead ask the API for the
+  author's permission on the repository, which needs a token able to read it; to be settled
+  before SR-09.
+- Not shown by this test: how the one-file policy affects other workflows (ci.yml kept running
+  on the same pull requests, checked), and anything about forks.
 
 ### Tests 2 to 8
 Not started.
