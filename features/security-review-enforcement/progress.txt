@@ -54,5 +54,20 @@ session, or a fetched web page), inferred (follows from the above, not tested).
 - Not shown by this test: how the one-file policy affects other workflows (ci.yml kept running
   on the same pull requests, checked), and anything about forks.
 
-### Tests 2 to 8
+### Test 2: a look-alike check
+- 2026-12-26, checked: ruleset 18841659 names its four required checks by text only; no
+  entry carries an integration id, so no source is pinned. All four are jobs of
+  `.github/workflows/ci.yml`, which runs on `pull_request` (line 6), an event that uses the
+  workflow file from the pull request's own head.
+- inferred, not tried: a pull request that edits ci.yml can therefore decide its own required
+  checks today. The operator's reading of the diff at merge is the only control.
+- Live test, approved by the operator on 2026-12-26: the probe fails on purpose for the branch
+  `sessions/2026-12-26-lookalike-check-test`; the operator adds "Spike SR-01 probe" as a
+  required check for the length of the test; a pull request from that branch adds a
+  `pull_request` workflow with a passing job of the same name. Whether GitHub then treats the
+  requirement as met is the result. The pull request is closed unmerged and the required check
+  removed afterwards.
+- Result: pending.
+
+### Tests 3 to 8
 Not started.
