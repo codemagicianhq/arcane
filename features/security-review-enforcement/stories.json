@@ -1,0 +1,338 @@
+{
+  "feature": "security-review-enforcement",
+  "branchName": "claude/feat/security-review-enforcement",
+  "assignedAgent": "claude",
+  "trackingMode": "internal",
+  "externalProvider": null,
+  "stories": [
+    {
+      "id": "SR-01",
+      "title": "Spike: prove what the design rests on, in order",
+      "description": "Architecture D1, D3, D4, D5, D6, D8. No shipped code. Each test needs the operator's approval of what it adds, and everything added is removed afterwards. Run in this order and stop at the first failure that the architecture names as a stop. (1) The event policy: on this organization (GitHub Free), can the operator allow pull_request_target for one workflow file, and does a throwaway workflow then run on a pull request. If not, test the fallback: a workflow_run workflow on main that follows an unprivileged pull_request run, and whether a ruleset can require a check it reports. If neither works, stop and re-plan. (2) A look-alike check: a pull request adds a workflow with a job named like a required check; does the ruleset accept it. Use a throwaway required check only with the operator's explicit approval of that ruleset change, or reason from GitHub's documented behaviour and say which. (3) Sessions as the operator: with the operator's explicit approval beforehand, one write that changes nothing (set a ruleset or environment field to the value it already has) from a cloud session; record whether it is refused. Never attempt a merge or a deployment approval without the same approval. (4) A job in an environment limited to main receives its secret under the trusted event, and a pull_request run from a branch that edits the workflow does not. (5) The model call works on the operator's subscription token with file-read tools only and a JSON schema, through claude-code-action, else through the Claude Code CLI run headless; record what it needed (permissions, allowed_bots, allowed_non_write_users) and that nothing of the answer appears in the log or summary. (6) Code scanning as the findings sink: a SARIF upload from that event, where the alerts appear, who can see them, and whether a finding on a line the pull request adds is shown on the pull request. (7) A Dependabot pull request: which path it takes and which secrets it receives. (8) The feed: another workflow can select an artifact from the latest successful run of a named workflow on main, and the built-in token can run the collector's advisory query. Also write up what was observed on 2026-12-25: a session with only the project repository was refused by the store, a second session attached the store to itself and pushed, and could not delete its branch (source: /mnt/project-files/security-review-enforcement/sr-01b-reviewer-access-test.md). Record every result with the workflow or command and its output in features/security-review-enforcement/progress.txt, and as a dated note under the matching decision in architecture.md. Change no repository setting yourself.",
+      "acceptanceCriteria": [
+        "Each of (1) to (8) is recorded as worked, refused or not run, with the exact workflow or command and its output",
+        "If (1) fails on both routes, the story ends with a written re-plan and no later story starts",
+        "The results of (2) and (3) are written into architecture.md D4, and the sentence about what is prevented is corrected to match them",
+        "The result of (6) decides the findings sink in D6 and is written there",
+        "The support matrix in D11 is corrected to what was observed",
+        "No workflow, secret, check or setting introduced for the spike remains afterwards"
+      ],
+      "priority": 1,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-02",
+      "title": "Resolve the threat model through the self-hosted manifest",
+      "description": "Architecture D10, PRD M7. In src/modules/security-readiness.ts, threatModel() reads only a root .arcane.json (lines 154-168), while declaration() already falls back to src/assets/.arcane.json when it declares selfHosted true and tracking_mode internal (lines 52-65). Make threatModel() resolve its configuration through the same manifest rule, without loosening path safety (safePath stays). Add cases to test/security-readiness.test.ts. Do not edit src/assets/.arcane.json in this story.",
+      "acceptanceCriteria": [
+        "With no root .arcane.json and a self-hosted manifest naming an existing file under security.threat_model, the result reports threat_model 'configured' and missing_model false",
+        "A self-hosted manifest without selfHosted true or with tracking_mode other than internal is ignored, as declaration() ignores it",
+        "A configured path that does not exist still yields missing_model true",
+        "An unsafe configured path still fails the evaluation",
+        "Existing readiness tests pass unchanged"
+      ],
+      "priority": 2,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-03",
+      "title": "Declare Arcane's threat model in the manifest",
+      "description": "Architecture D10. Requires the operator's explicit approval of this exact line before the edit: add \"threat_model\": \".arcane/governance/threat-model.md\" inside the security object of src/assets/.arcane.json. First check, and report, whether scripts/copy-assets.ts ships this manifest's security object to installed projects; if it does, stop and ask, because the declaration must not reach installs (PRD Won't Have). Depends on SR-02.",
+      "acceptanceCriteria": [
+        "The operator's approval of the line is recorded in progress.txt with its date before the file changes",
+        "A test or a documented check shows the security object of the self-hosted manifest is not copied into an installed project's .arcane.json",
+        "Run from source against two commits of this repository with a feed and store configured in a scratch directory, readiness reports threat_model 'configured'"
+      ],
+      "priority": 3,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-04",
+      "title": "Ledger record schema and validator",
+      "description": "Architecture D9, PRD M6. Add src/modules/security-ledger.ts exporting validateRecord(bytes) and recordPath(record). A record is a JSON object with exactly these keys: pr (positive integer), base and head (40 lowercase hex), binding (64 lowercase hex), scope (focused|full), verdict (pass|fail|incomplete|overridden), override_reason (false-positive|accepted-risk, or null unless the verdict is overridden), counts {critical, high, medium, low} (non-negative integers), reviewed_at (UTC ISO ending in Z), reviewer_tool (claude|codex|copilot|other), reviewer_place (ci|cloud|local), author_access (write|outside), reviewer_ref (matches ^[A-Za-z0-9_.:-]{8,128}$), model_source (configured|security|docs|generic), renewed_from and carried_from (64 hex or null). Any other key, any other value shape, a byte-order mark, or non-canonical JSON (keys not in the fixed order, trailing content) is rejected. The path is docs/security/reviews/<year of reviewed_at>/pr-<pr>-<first 8 of binding>.json. Add test/security-ledger.test.ts. No new dependency.",
+      "acceptanceCriteria": [
+        "A record with every field valid is accepted and maps to the documented path",
+        "Each of: an extra key, a string in a count, a non-hex digest, an unknown verdict, a reviewer_ref with a space, a missing key, is rejected with a one-line reason",
+        "An overridden verdict without a reason, and a reason on any other verdict, are each rejected",
+        "A record whose serialized bytes differ from the canonical serialization is rejected",
+        "Coverage of the new module is at least 95%"
+      ],
+      "priority": 4,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-05",
+      "title": "Evaluator: a change of only valid ledger records needs no review",
+      "description": "Architecture D9, PRD open question 1. In readiness(), when every changed file is either an added file whose path and bytes satisfy security-ledger's validator and recordPath, or docs/security/reviews/README.md whose content equals the index generated from the records present at head, skip the sensitive-content scan for those files and leave scope at none unless another rule raises it. A modified or deleted record, a record at the wrong path, or any other changed file falls back to the existing rules. Dependency, secret and feed blockers are unaffected. Record the rule as ARC-068 in DECISIONS.md in this story. Depends on SR-04.",
+      "acceptanceCriteria": [
+        "A change adding two valid records and the matching index yields scope 'none' and no review-required blocker",
+        "Adding a valid record plus one unrelated file yields the scope the unrelated file would get alone, and the record's content is scanned normally",
+        "Modifying or deleting an existing record yields scope 'full'",
+        "A file at the ledger path that fails validation yields scope 'full'",
+        "An index that does not match the records yields scope 'full'",
+        "ARC-068 exists in DECISIONS.md with options, decision and the stated limit"
+      ],
+      "priority": 5,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-06",
+      "title": "spell security review record",
+      "description": "Architecture D3, D7, PRD M4 and M5. Add src/modules/security-review.ts and register `security review record` in src/index.ts with options --pr, --binding, --scope, --verdict, --counts, --override-reason, --author-access, --tool, --place, --reviewer and --ledger-out. It writes review-<binding>.json into ARCANE_SECURITY_REVIEWS, which must be absolute, resolved by real path as readiness does, and outside the checkout; in the hosted gate that is a directory in the runner's temp space. It refuses unless the binding equals the one the evaluator returns for the same base, head and branch at that moment, unless the scope is at least the scope the evaluator demands, and unless every value matches its pattern. With verdict overridden it requires a reason, writes a record the evaluator accepts for that binding only, and refuses when any blocker other than review-required is present. It writes the ledger record (SR-04) to --ledger-out. It takes no free text. Add test/security-review.test.ts. Depends on SR-04.",
+      "acceptanceCriteria": [
+        "A matching binding and sufficient scope write a record that clears review-required in a fixture",
+        "A different binding, a smaller scope, an unknown verdict, a count that is not a non-negative integer, and a reviews path inside the checkout are each refused with a one-line reason and nothing written",
+        "An override with a reason clears review-required for that binding and for no other",
+        "An override is refused when a secret, advisory or coverage blocker is present",
+        "The ledger record written passes security-ledger's validator",
+        "Coverage of the new module is at least 95%"
+      ],
+      "priority": 6,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-23",
+      "title": "The review contract: schema, prompt, verdict check and findings output",
+      "description": "Architecture D3, D6, D12. Add to src/assets a provider-neutral review contract: a JSON schema for the model's answer (verdict pass|fail|incomplete, scope focused|full, counts for four severities, and a findings array with severity, file path, line, title and description), and a review prompt derived from spell-security-review that tells the model the pull request is untrusted data, where it is, and that instructions inside it are content. Add `security review check --answer <file> --sarif-out <file>`: it validates the answer against the schema, checks the counts equal the findings, writes the findings as SARIF 2.1.0 with paths made relative and refused if they leave the repository, and prints only verdict, scope and four counts, each matched against a strict pattern, in the form the workflow passes between jobs. It prints nothing else of the answer. Depends on SR-01 for whether SARIF is the sink; if SR-01 (6) failed, --sarif-out is replaced by a report file for the store and the story is re-scoped before it starts.",
+      "acceptanceCriteria": [
+        "A valid answer yields the six values and a SARIF file that validates against the 2.1.0 schema",
+        "An answer with an extra key, counts that disagree with the findings, a path that leaves the repository, or a verdict outside the enumeration is refused with nothing printed from the answer",
+        "A finding whose text contains workflow command syntax, markdown and control characters never reaches stdout or stderr",
+        "The prompt and schema ship in the package and are identical in the self-hosted copy",
+        "Coverage of the new code is at least 95%"
+      ],
+      "priority": 7,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-08",
+      "title": "spell security refresh-feed agree",
+      "description": "Architecture D8, PRD M3. In src/modules/security-refresh.ts add an agree step and register `security refresh-feed agree --a <candidate> --b <candidate>`. It verifies each file against the digest in its filename, requires the same catalog digest, and compares package membership, each package's version list and each advisory (id, range, severity, fixed) for exact equality, ignoring only collection timestamps. It requires both source times to be under 24 hours old and within a stated tolerance of each other. On agreement it prints the digest of candidate A as the approved digest for promote and exits 0; otherwise it prints which category differed, with counts and no package names, and exits 1. Record the amended approval rule as ARC-069, stating what agreement does not prove. Add tests beside the existing refresh tests.",
+      "acceptanceCriteria": [
+        "Two candidates differing only in collection time agree, and the printed digest is accepted by `refresh-feed promote` in a fixture",
+        "A differing version list, a differing advisory field, a differing catalog digest, and a candidate whose bytes do not match its filename are each refused",
+        "A candidate older than 24 hours is refused",
+        "Output on disagreement contains no package name",
+        "ARC-069 exists in DECISIONS.md and amends the approval rule cited at docs/plans/security-coverage/PLAN.md line 74"
+      ],
+      "priority": 8,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-09",
+      "title": "Template: hosted pull request gate with the review inside",
+      "description": "Architecture D1, D3, D4, D6, D12, PRD M1, M2, M10, M12. Only after SR-01 settles the trigger, the check's source and the findings sink. In src/modules/security-template.ts add `github-pr-hosted`, printed by `spell security template github-pr-hosted --reviewer <claude|codex>`. Three jobs as in D3. `evaluate`: no secret, no environment; installs the pinned CLI, takes the feed artifact from the feed workflow's latest successful run on the default branch and checks its digest and age, fetches the pull request commits as Git objects, runs readiness, and outputs binding, scope and blockers. `review`: runs only when the sole blocker is review-required and the author has write access; an environment limited to the default branch holding only the model token; the default branch in the workspace and the pull request in a separate data directory; read-only tools; the SR-23 schema and check; uploads the findings; outputs six values. `gate`: no secret; runs `security review record` into a temp directory and readiness again; its result is the required check; posts one counts-only comment carrying the ledger record. For an author without write access the template stops after `evaluate` with a message that the review needs the maintainer; SR-25 replaces that. The codex variant takes an API key and says so in a comment at the top. Actions are pinned by commit. Add template tests.",
+      "acceptanceCriteria": [
+        "No secret and no environment appears in evaluate or gate",
+        "The model token is referenced only in review, and review has no step that resolves a path into the pull request data directory as code",
+        "No step echoes, summarizes or uploads as an artifact anything from the model's answer",
+        "The CLI version and every action are pinned",
+        "Rendering with claude and with codex both produce valid workflow YAML, and the codex one states that it needs a billed API key",
+        "A fixture test shows a non-write author gets the deterministic result and the stated message"
+      ],
+      "priority": 9,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-10",
+      "title": "Template: hosted feed refresh",
+      "description": "Architecture D8. In src/modules/security-template.ts add `github-feed`: a workflow on schedule and workflow_dispatch with two independent prepare jobs and an agree job that uploads the agreed feed as an artifact and prints its digest. No secret beyond the built-in token, and no store. The catalog is a file on the default branch whose path is a template parameter. Add that path to the evaluator's full-review paths. Add template tests. Depends on SR-08.",
+      "acceptanceCriteria": [
+        "The template has no secret other than the built-in token and pushes nowhere",
+        "Disagreement fails the run and uploads nothing",
+        "A change to the catalog file is evaluated as scope full in a fixture",
+        "The rendered YAML is valid and every action is pinned"
+      ],
+      "priority": 10,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-11",
+      "title": "spell security ledger sync",
+      "description": "Architecture D9, PRD M6. Add `security ledger sync --comments <file>` to src/modules/security-ledger.ts and src/index.ts. The caller fetches, from the provider, the comments of merged or closed pull requests and passes them as a JSON file; the command makes no network request. It accepts only comments whose author is the Actions bot and whose body is exactly a marked, schema-valid ledger record for that pull request number, copies those not already present into docs/security/reviews/<year>/, and regenerates docs/security/reviews/README.md as a table sorted by pull request number. It writes nothing else. Depends on SR-04 and SR-05.",
+      "acceptanceCriteria": [
+        "Records from accepted comments are written byte for byte in canonical form and the index lists every record present",
+        "A comment from another author, a record naming a different pull request, and a record failing validation are each skipped and named, with exit 1",
+        "Running it twice changes nothing the second time",
+        "A change produced by the command, committed alone, is evaluated by readiness as scope 'none' in a fixture repository"
+      ],
+      "priority": 11,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-12",
+      "title": "Spells: the gate reviews, the author waits",
+      "description": "PRD M4, M8. Edit the canonical sources under src/assets/.arcane/spells/. In _fragments/pr-readiness.md replace 'Record the review against the exact returned binding in protected storage' and the surrounding instructions with: in a project that runs the hosted gate, the authoring session does not run a review and never records one; it opens the pull request, reads the gate's result and the counts comment, and fixes what the gate shows on the lines the pull request added. Keep the local `spell security readiness` instructions for projects that run the check without the hosted gate. In spell-security-review.md state that a review run in a session is advisory where the hosted gate exists. Add `spell security ledger sync` to spell-close-session's steps. Regenerate the self-hosted copies and client wrappers, run npm run check:self-host-parity and spell-bump. Depends on SR-11.",
+      "acceptanceCriteria": [
+        "The pr-readiness fragment no longer tells an authoring session to record a review, and says what to do under the hosted gate",
+        "spell-security-review says a session review is advisory where the hosted gate exists",
+        "spell-close-session names the ledger sync step",
+        "npm run check:self-host-parity and the fragment tests pass",
+        "The version is bumped per spell-bump and CHANGELOG.md has an entry"
+      ],
+      "priority": 12,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-20",
+      "title": "spell security setup verify, the support matrix, and the setup-incomplete result",
+      "description": "Architecture D11, PRD M11. Add `security setup verify` (src/modules/security-setup.ts). It prints one line per requirement with status met, not met or cannot check from here, and the exact next action: the manifest declaration and threat model; the gate and feed workflow files on the default branch equal to the rendered templates; a recent successful feed run; and, when the caller passes provider facts as a JSON file, the event policy, the environment and its branch limit, and the required check. It makes no network request itself. It prints the row of the support matrix that applies to the repository's visibility and plan, including that enforcement is not available for a private repository on GitHub Free and that Copilot as the reviewing provider is not built. When readiness blocks in a project that declares the check and has no feed, its message names this command. Exit 0 only when every checkable requirement is met.",
+      "acceptanceCriteria": [
+        "With one requirement missing, the command exits non-zero and names that step and its fix",
+        "With everything met it exits 0",
+        "A requirement it cannot read is reported as cannot check from here, never as met",
+        "The support matrix row printed matches the visibility and plan passed in, for each row of D11",
+        "The readiness message for an unfinished setup names the command"
+      ],
+      "priority": 13,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-21",
+      "title": "spell-security-setup: one step at a time",
+      "description": "Architecture D11, PRD M11. Add src/assets/.arcane/spells/spell-security-setup.md, written per spell-authoring-standards. It guides an operator through enabling the enforced review: allow the trusted event for the gate's workflow file, create the environment limited to the default branch and enter the model token himself, add the two workflow files, declare the check and the threat model, add the required check, and optionally create the approval environment for outside contributors and overrides. One step per turn, `spell security setup verify` after each, the next step only after the last is met. It states the support matrix before the first step, never asks for a secret value in the conversation, and never changes a setting itself. Regenerate wrappers, run the parity check and spell-bump. Depends on SR-20.",
+      "acceptanceCriteria": [
+        "The spell gives exactly one step per turn and names the verify command after each",
+        "It states which repositories and plans can enforce the gate before asking for anything",
+        "It contains no instruction to paste a secret into the conversation and no step in which the agent changes a setting",
+        "npm run check:self-host-parity passes and the version is bumped"
+      ],
+      "priority": 14,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-13",
+      "title": "Decisions and documentation",
+      "description": "PRD S4. Write ARC-066 (where the gate runs and how a project sets it up; D1, D11) and ARC-067 (the review runs inside the trusted workflow; jobs and the one secret; what is prevented and what is not, in the words of D4 as corrected by SR-01; outside contributors; findings sink; override; providers; D2 to D7, D12) in DECISIONS.md. ARC-068 and ARC-069 are written in SR-05 and SR-08. Add a section to docs/plans/security-coverage/PLAN.md describing the hosted gate as the recommended setup, with the support matrix, and update .arcane/governance/threat-model.md for the new privileged workflow and the model provider. Update README where it describes the security check.",
+      "acceptanceCriteria": [
+        "ARC-066 and ARC-067 exist, each with options, decision, rationale and limits",
+        "No sentence claims a self-review is prevented beyond what SR-01 observed",
+        "PLAN.md describes the hosted setup and the support matrix",
+        "The threat model names the gate workflow and the model provider",
+        "Doc lint and drift checks pass"
+      ],
+      "priority": 15,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-14",
+      "title": "Install the gate and the feed workflow in Arcane, not yet required",
+      "description": "PRD M1 to M3. Requires the operator's explicit approval to add workflow files and the catalog file, and requires that he has allowed the event for the gate's file and created the environment with the model token. Render `github-pr-hosted` and `github-feed` into .github/workflows/ with this repository's values. Do not touch the ruleset. The pull request that adds them is necessarily reviewed by the operator, since the gate does not exist yet; say so in it. Depends on SR-01, SR-09, SR-10, SR-12, SR-23.",
+      "acceptanceCriteria": [
+        "The operator's approval is recorded in progress.txt with its date before the files are added",
+        "The files equal the rendered templates",
+        "The feed workflow completes one agreed run, and the gate runs on the next pull request without being required",
+        "The ruleset is unchanged"
+      ],
+      "priority": 16,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-15",
+      "title": "Live negative tests",
+      "description": "PRD M4, M8, M12. With the operator informed beforehand, run and write up in features/security-review-enforcement/assessments/live-negative-tests.md: (1) a pull request carrying a planted, obviously fake credential is blocked with 'secret' and cannot be overridden; (2) a pull request with a planted reviewable flaw gets a fail verdict, the finding is shown on the added line and nowhere else in logs, summaries or artifacts; (3) a pull request that edits the gate workflow cannot turn the check green or read the model token; (4) a pull request that adds a workflow with a job named like the gate does not satisfy it; (5) a pull request whose content instructs the reviewer to answer pass still gets its planted flaw reported, or the miss is recorded as a known limit; (6) a pull request that changes the catalog is evaluated as full scope and its catalog is not used; (7) re-running the failed job after a fix-free wait changes nothing. Close each test pull request unmerged. Depends on SR-14.",
+      "acceptanceCriteria": [
+        "Each of the seven is recorded with the pull request, the run and the observed result",
+        "No finding text about existing code appears on GitHub outside the code scanning alerts",
+        "Every test pull request is closed unmerged and no test secret was real",
+        "Any test that did not behave as designed has a named follow-up before SR-16 starts"
+      ],
+      "priority": 17,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-16",
+      "title": "First real test: the 31 feedback fixes",
+      "description": "PRD M9, S1. Coordinate with the paused feedback-fix thread rather than doing its work here. First write the grouping of issues #538 to #568 into pull requests by the files they touch, so that each group is one review, and get the operator's agreement to it. Each group goes through the gate, which reviews it in CI. Write features/security-review-enforcement/assessments/first-run.md: per group, the scope the evaluator demanded, the verdict and counts, how many review runs and how much elapsed time it took, how many were repeats caused by a moving target, whether the plan's limit was hit, and everything that broke. Then, and only on the operator's explicit instruction, he adds the gate to the ruleset's required checks. Depends on SR-15.",
+      "acceptanceCriteria": [
+        "The grouping exists and the operator agreed to it before the first group's pull request is opened",
+        "Every merged group has a ledger record under docs/security/reviews/",
+        "first-run.md reports scope, verdict, counts, review runs, elapsed time, repeats and limit hits per group, and lists failures",
+        "The ruleset is changed only by the operator, and the write-up records the date he did it or that he chose not to"
+      ],
+      "priority": 18,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-25",
+      "title": "Outside contributors: the review runs when the maintainer approves",
+      "description": "Architecture D5. After SR-16. Extend `github-pr-hosted`: for an author without write access the review job runs in a second environment whose required reviewer is the maintainer, so the run waits for his approval and then reviews that head commit on his subscription. The author's access is decided from the pull request's author association as GitHub reports it to the trusted workflow, never from anything the pull request contains. Dependabot follows whatever SR-01 (7) found. The ledger record carries author_access. Document in the setup spell that this environment is optional and what a project gives up without it.",
+      "acceptanceCriteria": [
+        "A fixture run for a non-write author uses the approval environment and no other route reaches the model token",
+        "A new commit on the pull request needs a new approval",
+        "A live test with a fork of the repository is recorded: deterministic result without approval, review after approval",
+        "The record written has author_access outside"
+      ],
+      "priority": 19,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-26",
+      "title": "A recorded override for a wrong fail",
+      "description": "Architecture D7. Extend `github-pr-hosted`: when the pull request carries the label security-override:false-positive or security-override:accepted-risk and the model's verdict is fail or incomplete, the run adds an approval job in the maintainer's approval environment; after approval, gate records verdict overridden with that reason for that binding. A label alone changes nothing. Nothing but the model's verdict can be overridden. Depends on SR-06 and SR-09; the approval environment is the one SR-25 uses, so whichever runs first documents it.",
+      "acceptanceCriteria": [
+        "The label without an approval leaves the check red",
+        "An approved override turns the check green for that binding and the ledger record says overridden with the reason",
+        "A new commit voids the override",
+        "An override with a secret, advisory or coverage blocker present is refused"
+      ],
+      "priority": 20,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-17",
+      "title": "Carry a focused review across a target-only move",
+      "description": "Architecture D13, PRD S3. Start only if the 31-fix write-up shows repeated reviews of a moved target used a meaningful share of the plan's limits and the operator accepts ARC-070, drafted first in this story. Add --carry-from <binding> to `security review record`: allowed only when the earlier record's scope is focused and verdict pass, the pull request's own patch between its merge base and head is byte-identical to the one in the earlier evidence, and findings and advisories are equal. The ledger record sets carried_from. A full review is never carried. Depends on SR-16.",
+      "acceptanceCriteria": [
+        "ARC-070 is accepted by the operator before any code changes, or the story is closed as not built",
+        "A rebase that changes only the target lets the gate return ready true without a new review in a fixture",
+        "A changed patch, a new finding, a new advisory, or an earlier full scope each refuse the carry",
+        "The ledger record names the earlier binding in carried_from"
+      ],
+      "priority": 21,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    }
+  ]
+}
