@@ -111,6 +111,14 @@ function dependenciesPresent(packages: Record<string, unknown>, path: string, de
   });
 }
 
+const packageName = /^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$/;
+
+/** The one address the public npm registry serves `name@version` from, or null for a name it cannot hold. */
+function registryTarball(name: string, version: string) {
+  if (!packageName.test(name)) return null;
+  return "https://registry.npmjs.org/" + name + "/-/" + name.slice(name.indexOf("/") + 1) + "-" + version + ".tgz";
+}
+
 export async function inspect(root: string, inventory: Inventory, feed: Feed | null, mode: Mode, coverage?: PrivateCoverage, rules: unknown[] = []) {
   const groups = new Map<string, Hit[]>();
   const upgrades: Upgrade[] = [];
@@ -230,8 +238,11 @@ export async function inspect(root: string, inventory: Inventory, feed: Feed | n
           const artifact = coverage?.records.get(artifactKey(name, version, item.resolved, item.integrity));
           // Legacy locks can omit resolved. An explicit non-npm source must
           // never inherit coverage from a public name/version match.
-          if (!artifact && item.resolved !== undefined
-            && (typeof item.resolved !== "string" || !item.resolved.startsWith("https://registry.npmjs.org/"))) {
+          // The public feed is keyed by name and version, so a public entry
+          // is covered only when its download is exactly that package's
+          // registry tarball. A registry prefix alone let an entry named for
+          // one package install another package's (or version's) tarball.
+          if (!artifact && item.resolved !== undefined && item.resolved !== registryTarball(name, version)) {
             throw new Error("Uncovered package source");
           }
           const entry = record(name, version, dir, item.dev ? "development" : "production", artifact);
