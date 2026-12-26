@@ -1,232 +1,237 @@
 # Architecture: Enforced security review on pull requests
 
-Source: [PRD.md](PRD.md). The operator approved its five choices on 2026-12-25 (decision card): private store repository, feed promoted by two agreeing collections, a separate cloud Claude reviewer session, no new paid service, required for Arcane and opt-in for installed projects. That approval covers the plan. Revised the same day for the operator's added requirement (Codex and Copilot as reviewers, guided setup): D3, D4, D5 and the operator actions changed, and D11 and D12 are new. The revised D3 replaces choice 3 as approved and awaits his confirmation. The approval does not cover any change to repository settings, secrets, required checks or the manifest, each of which is listed under [Operator actions](#operator-actions) and waits for its own yes.
+Source: [PRD.md](PRD.md). **Revision 4, 2026-12-26.** It awaits the operator's confirmation and replaces revision 3, which he did not confirm.
 
-Evidence labels: **checked**, **inferred**, **told**, as in the PRD.
+How it got here. On 2026-12-25 the operator approved five choices, then asked that Codex and Copilot be supported and that Arcane guide the setup (revision 2, merged in #573), then asked for the best affordable design instead of the smallest change (revision 3, review inside CI, never committed). An independent re-review of revision 3 found it right at the core and short in three places: outside contributors could never pass, "prevents a self-review" was untested, and the private store was most of the setup cost. The operator asked for the plan to be revised and proposed that outside contributors' pull requests be security-reviewed when he approves them. This revision does that.
+
+Approval of the plan never covers a change to repository settings, secrets, required checks or the manifest. Each is listed under [Operator actions](#operator-actions) and waits for its own yes.
+
+Evidence labels: **checked** (read or run in this feature's sessions), **inferred** (follows from what was read, not tested), **told** (a web page read through a fetch, the operator, or another session).
 
 ## Overview
 
-A trusted workflow on `main` evaluates every pull request with a pinned, published Arcane CLI, reading the pull request's commits as data. It keeps its evidence in a private store repository. When the evaluator asks for a review, a separate agent session, in Claude, Codex or Copilot, working in the store repository and not in the project repository, performs `spell-security-review` and records the verdict with a new CLI command. The gate is re-run on the same commits and turns green. A counts-only record of each review lands in `docs/security/reviews/` through record-only pull requests that the evaluator can validate mechanically.
+A workflow on `main` evaluates every pull request, from any author and any tool. Its deterministic checks need no secret, so they run for forks too. When the evaluator asks for a review, the same run performs it: one job lets the model read the pull request with read-only tools and holds the only secret, the operator's Claude subscription token; a secret-free job turns the model's enumerated verdict into the required check. For a pull request from someone without write access, the model review waits until the operator approves it, which is his proposal built into the gate. Findings on lines a pull request adds are shown on the pull request; everything else stays private. A counts-only record of each review lands in `docs/security/reviews/`.
 
-The existing evaluator (`src/modules/security-readiness.ts`) is kept. Four things are added around it: a hosted gate template, a feed agreement step, a record command, and a ledger.
+No agent session, in any tool, writes anything the gate trusts.
 
 ## Decisions
 
 ### D1: Where the gate runs
 
-- **Options:** (A) `pull_request_target` workflow in `codemagicianhq/arcane`, on a GitHub-hosted runner. (B) A workflow in the private store repository that clones the public repository and reports a commit status through a GitHub App pinned as the check's source. (C) Today's templates on a self-hosted runner.
-- **Decision:** A, with B as the fallback if SR-01 shows A is unavailable.
-- **Rationale:** Under `pull_request_target` the workflow file comes from the default branch, so a pull request cannot edit the gate, and the job may hold the store credential. GitHub's condition for using it safely is that pull request code is only inspected as data and never executed, which is exactly how the evaluator works (`PLAN.md:124`, checked). C contradicts GitHub's guidance for public repositories (told) and needs a machine. B needs a GitHub App and a way to start runs from outside the public repository, which is more to build and to operate.
-- **Known limits:** GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02 (told: two GitHub Changelog titles; not read against this repository). Using A means the operator re-allows the event for the gate's one workflow file: repository Settings, then Policies under Actions in the sidebar, a new policy whose "Restrict events" section permits `pull_request_target`, targeted at that file (told: GitHub's "control workflow execution" page, stored copy of 2026-10-27; the targeting syntax is not given there). A pull request could also add a second workflow whose job reuses the required check's name. That weakness exists for the four required checks today. It is closed only by an organization ruleset that requires a named workflow, whose availability on this organization's plan I could not check. Until then it is covered by the evaluator demanding a full review for any workflow change and by the operator merging by hand.
+- **Options:** (A) a `pull_request_target` workflow on a GitHub-hosted runner. (B) a `workflow_run` workflow that follows an unprivileged `pull_request` run. (C) the shipped templates on a self-hosted runner.
+- **Decision:** A, with B as the fallback SR-01 tests.
+- **Rationale:** Under `pull_request_target` the workflow file comes from the default branch, so a pull request cannot edit the gate. GitHub's condition for using it safely is that pull request code is inspected as data and never executed, which is how the evaluator works (`docs/plans/security-coverage/PLAN.md:124`, checked). C contradicts GitHub's guidance for public repositories (told), and the organization has no self-hosted runners (told: operator).
+- **Known limits:** GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02; it can be re-allowed for one workflow file through an Actions event policy: repository Settings, Policies under Actions, a policy whose "Restrict events" section permits the event for that file (told: GitHub Changelog and docs, stored copies). Whether an organization on GitHub Free can create that policy is unknown and is the first thing SR-01 tests, because everything else depends on it.
 - **ADR:** Needs new ADR (ARC-066).
 
-### D2: The store
+### D2: Who reviews
 
-- **Options:** one private repository; a private repository for evidence plus a public one for records; a storage bucket.
-- **Decision:** one private repository in the organization, proposed name `arcane-security-store`, with this layout:
-
-  | Path | Written by | Content |
-  | --- | --- | --- |
-  | `catalog.json` | operator | approved public package names |
-  | `feed/live.json`, `feed/inbox/` | feed workflow | promoted feed, candidates |
-  | `evidence/pr-<binding>.json` | gate | full evaluator evidence |
-  | `reviews/review-<binding>.json` | reviewer | the record the gate reads |
-  | `reports/<binding>.md` | reviewer | the full `spell-security-review` report |
-  | `ledger/pr-<number>-<binding8>.json` | reviewer | public-safe record awaiting sync |
-
-- **Rationale:** Approved by the operator. One repository keeps one credential boundary. History gives an audit trail of who wrote each record.
-- **ADR:** Covered by ARC-066.
-
-### D3: Reviewer separation
-
-- **Options:** (A) by GitHub identity. (B) by a credential held in a dedicated cloud environment (approved on 2026-12-25). (C) by repository: the reviewer is a session whose workspace is the store repository. (D) reviewer inside CI with an API key.
-- **Decision:** C, replacing B. Awaits the operator's confirmation.
-- **Rationale:** The operator requires the review to work from Codex and Copilot as well as Claude. B does not carry over: Copilot gives its agent secrets to every session in a repository (PRD F12, told), and Codex removes secrets before the agent works (PRD F13, told). All three tools do share one boundary: a session works in a repository. Under C the store repository is an Arcane-initialized repository that carries the reviewer's spells for every client Arcane generates wrappers for. A review is a task started in the store repository. It reads the project repository's pull request, which is public, and writes its record into its own workspace. No reviewer credential exists to leak or to configure.
-- **What each tool can and cannot do:**
-
-  | Tool | How a review is started | How the record lands in the store | Separation | Evidence |
-  | --- | --- | --- | --- | --- |
-  | Claude, cloud session | A session given the store repository | Push or pull request from the session | Detected, not prevented: cloud sessions act on GitHub as the operator, so a session that attaches the store to itself could write there | told (project memory), not tested |
-  | Codex, cloud task | A task in an environment for the store repository, with agent internet access enabled for the Git host so it can read the project repository | Pull request from the task | By repository, if a Codex task cannot push to a repository other than its own, which the page read does not state | told (legacy page), not tested |
-  | Copilot, cloud agent | An issue or task assigned in the store repository | A pull request that the operator merges | By repository, and the operator's merge is a second check. Whether its firewall lets it fetch the project repository is not stated | told, not tested |
-  | Any tool run locally | The operator opens the store's clone in that tool | Push or pull request | None between sessions of one user on one machine. The operator starting it is the control | inferred |
-
-- **Fallback for a tool or setup that cannot meet the separation:** strict mode. The store's default branch accepts review records only through a pull request the operator merges. It costs him one click per review and works with every tool. `spell security setup` asks which mode to use and records it in the store; the gate reads it. A second fallback, review inside CI with an API key (option D), stays out of this iteration.
-- **What this does not enforce:** for Claude cloud sessions in default mode, a deliberate self-review is visible in the store's history and in the ledger, not blocked. The ADR must say this in these words.
-- **Unproven:** every row of the table. SR-01 tests Claude; SR-18 tests Codex and Copilot with the operator.
+- **Options:** (A) a separate agent session. (B) the trusted workflow. (C) the operator by hand.
+- **Decision:** B for authors with write access, B after the operator's approval for everyone else (D5).
+- **Why not A:** tested on 2026-12-25. A session with only the project repository was refused by the store; a second session attached the store to itself with one call and no prompt, and pushed (checked, and told: `sr-01b-reviewer-access-test.md`). Separation between sessions is a convention.
+- **Cost:** a token from `claude setup-token` lets the action run on a Pro, Max, Team or Enterprise subscription instead of API billing (told: code.claude.com/docs/en/github-actions). Standard hosted runners are free for public repositories (told: GitHub billing docs). Reviews draw on the operator's plan limits, which the documentation does not state. The documentation advises against that token for a secret shared across an organization, because it is tied to one person; here there is one operator and one environment.
 - **ADR:** Needs new ADR (ARC-067).
 
-### D4: Recording a review
+### D3: Jobs and secrets
 
-- **Options:** the reviewer writes the JSON by hand; a CLI command writes it.
-- **Decision:** `spell security review record --pr <n> --binding <b> --scope <focused|full> --verdict <pass|fail|incomplete> --counts <critical,high,medium,low> --report <path>`, run from the reviewer's workspace, the store repository. `ARCANE_SECURITY_STORE` defaults to that workspace when it carries the store marker written by `spell security store init`. It refuses unless `evidence/pr-<binding>.json` exists in the store, names the same repository, and lists `review-required`. It writes the review record only for `pass`, and always writes the report and the ledger record.
-- **Rationale:** The gate trusts this file. A deterministic writer removes hand-made JSON and stops a hostile pull request from steering free-form reviewer output into the record: the reviewer's only inputs to the command are enumerated values and numbers.
+- **Decision:** one workflow, three jobs, one secret.
+
+  | Job | Reads pull request text | Secret | Token permissions | Output |
+  | --- | --- | --- | --- | --- |
+  | `evaluate` | as Git objects, by the pinned CLI only | none | contents: read, actions: read | binding, scope, blockers; evidence in a runner temp directory |
+  | `review` (only when the sole blocker is `review-required`) | by the model, with file-read and search tools only | model token | contents: read, security-events: write | verdict, scope, four counts |
+  | `gate` | as Git objects, by the pinned CLI only | none | contents: read, pull-requests: write | the required check; one counts-only comment |
+
+- **`evaluate` and `gate` need nothing private.** The feed comes from the feed workflow's latest successful run on `main` (D8). Evidence and the review record live in the runner's temp directory for the length of the run. The check on the commit and the ledger comment are the durable record.
+- **`review`:** the workspace holds `main`, which supplies the prompt, the schema and the CLI. The pull request is fetched into a separate data directory, as the action's guidance for this event requires (told). No shell, network or write tool. The answer must match a JSON schema. A CLI step validates it, sends the findings to the report sink (D6) and passes on only `verdict`, `scope` and four counts, each matched against a strict pattern. Nothing of the answer is printed.
+- **`gate`:** runs `spell security review record` with those values into the temp review directory, then the evaluator again. It never sees free text from the model.
+- **The model token's environment** is limited to the default branch. A deployment branch rule is matched against the run's ref (told: GitHub docs), so a pull request that edits the workflow, which runs under `pull_request` with a pull request ref, gets no secret. That this event's run carries the base branch ref is for SR-01 to confirm.
+- **Model call:** `claude-code-action` with `CLAUDE_CODE_OAUTH_TOKEN`, a `--json-schema` argument and its `structured_output` output (told). It refuses bot actors unless `allowed_bots` names them, and users without write access unless `allowed_non_write_users` does (told), so both are set deliberately. If the action cannot be confined to read-only tools, the fallback is the Claude Code CLI run headless.
+- **When the plan's limit is reached:** the model call fails, the check stays red, nothing is recorded. Re-running the failed job is the recovery.
 - **ADR:** Covered by ARC-067.
 
-### D5: The public ledger (PRD open question 1)
+### D4: What is prevented, and what is only claimed
 
-- **Options:** (A) commit the record to the pull request it describes. (B) a protected branch holding only records. (C) record-only pull requests that the evaluator validates.
-- **Decision:** C. Records live at `docs/security/reviews/<year>/pr-<number>-<binding8>.json`, with a generated `docs/security/reviews/README.md` index. `spell security ledger sync`, run by the reviewer session at the end of a review, copies records for merged or closed pull requests from the store into one open ledger pull request. The evaluator gives scope `none` to a change that consists only of added files at that path which pass the schema, plus the regenerated index.
-- **Rationale:** A voids the review it records (PRD F8). B keeps the information out of `main`, where the operator asked for it. C terminates: a ledger pull request needs no review, so it creates no further record.
-- **Schema (every field enumerated, numeric, a date or a hex digest; no free text):** `pr`, `base`, `head`, `binding`, `scope`, `verdict`, `counts{critical,high,medium,low}`, `reviewed_at`, `reviewer_tool` (`claude|codex|copilot|other`), `reviewer_place` (`cloud|local|ci`), `store_mode` (`default|strict`), `reviewer_ref` (an opaque session or task id, 8 to 128 characters from `[A-Za-z0-9_.:-]`), `model_source` (`configured|security|docs|generic`), `renewed_from` and `carried_from` (binding or null).
-- **Limit:** modifying or deleting an existing record is an ordinary change and gets a full review.
+- **Stated precisely:** no agent session can write a review record, because no record exists outside a workflow run on `main` and no session holds a credential the gate reads.
+- **Not yet earned, to be tested in SR-01 before anything is built on it:**
+  1. *A look-alike check.* A pull request could add a workflow whose job reuses the required check's name. If GitHub accepts that for the ruleset, the gate's result is reported instead by a small dedicated GitHub App and the ruleset's required check is pinned to that app as its source (told: the independent re-review says a ruleset can name the expected source; I have not read that page). An app is free and adds one secret in one small job.
+  2. *Sessions acting as the operator.* Reading the ruleset works from a session (checked). Whether a session can change a ruleset or an environment has not been tried. The test is a write that changes nothing, and it needs the operator's explicit approval first.
+- **Not prevented, by design:** a pull request can try to talk the model into a false `pass`. The model has no tools to reach beyond reading, secrets, blocking advisories and coverage gaps are decided by the evaluator and no verdict overrides them, and the operator's merge is the last check. A repository administrator can change the rules.
+- **ADR:** Covered by ARC-067, in these words.
+
+### D5: Outside contributors
+
+- **Options:** (A) forks cannot pass (revision 3). (B) no gate for outside contributors; the operator reviews by hand when approving (the operator's proposal). (C) deterministic checks for everyone; the model review for an outside contributor runs when the operator approves it.
+- **Decision:** C. It is B with the tooling attached.
+- **How:** `evaluate` and `gate` are secret-free, so they run for every pull request. For an author without write access the `review` job uses a second environment that names the operator as required reviewer. He opens the run and approves; the review then runs on his subscription, against that head commit. Until he does, the check waits. He can also decline to run it and use the override (D7). Required reviewers on environments are available on public repositories on every plan (told: GitHub docs).
+- **Why not plain B:** it would make the required check meaningless for exactly the pull requests written by strangers, and leave the operator reviewing without the gate's help. Under C his approval is still the trigger, and nothing is asked of the contributor.
+- **Collaborators with write access** need no setup. Their pull requests are reviewed automatically.
+- **Built after the 31-fix test.** Until then a fork's pull request gets the deterministic result and a clear message that the review needs the maintainer.
+- **Unknown:** how Dependabot's pull requests are treated under this event, including which secrets they receive. SR-01 includes one.
+- **ADR:** Covered by ARC-067.
+
+### D6: Where findings go
+
+- **Options:** (A) a private store repository, with the report encrypted between jobs. (B) GitHub code scanning, by uploading the findings as SARIF from the `review` job. (C) counts only.
+- **Decision:** B if SR-01's spike passes, A as the fallback. C is always on.
+- **Rationale:** With code scanning, alerts are visible to people with write access, and annotations appear on the lines a pull request changes (from my general knowledge of the product and the re-review's suggestion; no page was read for this, so treat it as unverified). That gives the author the feedback loop without a store, a deploy key, a second environment or encryption, and it answers the earlier question of how an author learns what to fix: findings on lines the pull request adds are shown there, findings about existing code stay in the alerts. Lines a pull request adds are already public and unmerged.
+- **This relaxes a rule.** The first plan said no finding text on GitHub. Under this decision, findings about a pull request's own added lines are visible on it. Findings about existing code are not.
+- **Not verified:** upload from this event type, how alerts attach to a pull request ref, and that the model's file and line references are precise enough to annotate. Code scanning is free for public repositories and needs a paid add-on for private ones (inferred, not read).
+- **The store repository** `codemagicianhq/arcane-security-store` already exists. If the spike passes it is not needed and can be deleted by the operator. If it fails, the store returns as the report archive with a deploy key, a sealing key pair and the Claude GitHub App removed from it, as in revision 3.
+- **ADR:** Covered by ARC-067.
+
+### D7: A recorded override for a wrong fail
+
+- **Decision:** the ruleset has no bypass list (checked), so a wrong `fail` would otherwise end with the check being switched off. A label `security-override:false-positive` or `security-override:accepted-risk` on the pull request makes the run add an approval job in an environment that names the operator as required reviewer. After he approves, `gate` records `verdict: overridden` with that reason for that binding. Only the model's verdict can be overridden. A secret, a blocking advisory or a coverage gap cannot.
+- **Why an environment approval and not a comment:** sessions act on GitHub as the operator and could post a comment or add a label. Whether a session can approve a deployment is part of D4's second test.
+- **ADR:** Covered by ARC-067.
+
+### D8: The advisory feed
+
+- **Decision:** a scheduled workflow on `main` collects the feed in two independent jobs, compares them with a new `spell security refresh-feed agree`, and publishes the agreed feed as an artifact of that run. `evaluate` takes the artifact only from the latest successful run of that workflow file on `main`, checks it against the digest that run printed, and refuses one older than 24 hours. The catalog of package names is a file on `main`; a change to it takes effect only after it merges, and its path joins the evaluator's full-review paths.
+- **Rationale:** the feed is public data. It needs integrity, not secrecy. A pull request cannot produce a run of that workflow on `main`.
+- **What agreement proves:** that one job's output was not altered and that a transient response did not skew it. Not that the collector is correct or that npm and GitHub served true data.
+- **Unproven:** selecting an artifact by workflow, branch and event from another workflow, and whether the built-in token may run the collector's GraphQL query. Both in SR-01.
+- **ADR:** Needs new ADR (ARC-069), amending the approval rule at `PLAN.md:74`.
+
+### D9: The public ledger
+
+- **Decision:** `gate` posts one comment per run carrying a counts-only record. `spell security ledger sync`, run by any session with no credential, accepts only comments from the Actions bot that pass the schema and writes them to `docs/security/reviews/<year>/pr-<number>-<binding8>.json` in a record-only pull request, with a generated index. The evaluator gives scope `none` to a change consisting only of valid added records and the index.
+- **Schema, no free text:** `pr`, `base`, `head`, `binding`, `scope`, `verdict` (`pass|fail|incomplete|overridden`), `override_reason` (`false-positive|accepted-risk|null`), `counts`, `reviewed_at`, `reviewer_tool`, `reviewer_place` (`ci`), `reviewer_ref` (the run id), `author_access` (`write|outside`), `model_source`, `renewed_from`, `carried_from`.
 - **ADR:** Needs new ADR (ARC-068).
 
-### D6: How the author learns what to fix (PRD open question 2)
+### D10: Arcane's threat model
 
-- **Options:** (A) the reviewer posts findings on the pull request. (B) the operator relays them. (C) author sessions get read-only access to the store.
-- **Decision:** C, pending the operator's confirmation. On GitHub the reviewer posts only verdict, counts and binding.
-- **Rationale:** A publishes finding text on a public repository. B puts the operator in every loop. Read-only access cannot forge a record. How read-only access is granted differs per tool and is part of the setup spell; where a tool cannot have it, B applies.
-- **ADR:** Covered by ARC-067.
+- **Decision:** `threatModel()` resolves the self-hosted manifest the way `declaration()` does (`src/modules/security-readiness.ts:52-65`, checked), and `src/assets/.arcane.json` declares `security.threat_model: ".arcane/governance/threat-model.md"`. Without it every Arcane pull request is reviewed against the generic fallback. The manifest line is an operator-approved change.
+- **ADR:** Extends ARC-065.
 
-### D7: Feed approval
+### D11: Guided setup, verification and a support matrix
 
-- **Options:** as approved in PRD choice 2.
-- **Decision:** a scheduled workflow on `main` runs `spell security refresh-feed prepare` in two separate jobs, then a new `spell security refresh-feed agree` compares the two candidates after normalizing collection times, and emits the approved digest for `promote` only when package membership, version lists and advisories are identical. The catalog stays operator-approved: its digest is a repository variable only he sets.
-- **What it proves:** that one job's output was not altered and that a transient upstream response did not skew it. It does not prove the collector is correct or that npm and GitHub served true data. The current rule has the same blind spots, plus a human who cannot check them.
-- **Unproven:** whether the workflow's built-in token may read the GraphQL advisory data the collector needs. SR-01 checks it. If not, the operator adds a read-only token.
-- **ADR:** Needs new ADR (ARC-069). It amends the approval rule in `PLAN.md:74`.
+- **Decision:** `spell-security-setup` gives one step at a time and runs `spell security setup verify` after each. Verify prints each requirement as `met`, `not met` or `cannot check from here`, and prints the support matrix row that applies. Arcane never changes a setting or a secret itself, and never asks for a secret value in a chat.
+- **Support matrix, to be corrected by SR-01's results:**
 
-### D8: Review expiry (PRD open question 3)
+  | Repository | GitHub plan | Enforced? | Reviewing provider |
+  | --- | --- | --- | --- |
+  | Public | any | Yes, with a ruleset and an environment | Claude on a subscription, no API bill (told). Codex needs an API key, billed (told). Copilot as reviewer is not built. |
+  | Private | Pro, Team, Enterprise | Yes (inferred from the plan pages read) | Same; findings need the store sink unless code scanning is licensed |
+  | Private | Free | No. The review can run; nothing can require it | Same |
 
-- **Options:** keep 24 hours and re-review; drop the expiry; renew.
-- **Decision:** keep the evaluator's 24-hour rule unchanged. Add `spell security review record --renew <binding>`, which reissues a record when the gate's current binding is identical and the original report exists.
-- **Rationale:** The binding already covers the commits, the findings and the advisories (`security-readiness.ts:276`, checked), so an unchanged binding means nothing reviewed has changed. Renewal keeps a trail and leaves the gate's rule alone.
-- **ADR:** Covered by ARC-067. Needs the operator's confirmation, because it softens a rule he accepted.
-
-### D9: Arcane's threat model
-
-- **Decision:** `threatModel()` resolves the self-hosted manifest the way `declaration()` already does (`security-readiness.ts:52-65`, checked), and `src/assets/.arcane.json` declares `security.threat_model: ".arcane/governance/threat-model.md"`.
-- **Rationale:** Without it every Arcane pull request is reviewed against the generic fallback (PRD F5).
-- **ADR:** Extends ARC-065. The manifest line is an operator-approved change.
-
-### D10: Reviews when only the target moved (PRD S3)
-
-- **Decision:** deferred to its own ADR and the last story. Proposed rule: `--carry-from <binding>` is allowed only when the earlier scope was `focused`, the pull request's own patch is byte-identical, and findings and advisories are unchanged. A `full` review is never carried.
-- **ADR:** Needs new ADR (ARC-070). Not built if rejected.
-
-### D11: Guided setup and verification
-
-- **Options:** (A) documentation only (PRD S4 as first written). (B) a setup spell plus a verify command. (C) a command that performs the setup itself.
-- **Decision:** B. `spell-security-setup` walks the operator through the steps one at a time, in every client, and after each step runs `spell security setup verify`, which checks what can be checked from where it runs and prints each requirement as `met`, `not met` or `cannot check from here`, with the exact next action. `spell security store init` writes the store's layout, marker, mode and reviewer spells into an empty store repository.
-- **Rationale:** The steps that matter are settings and secrets only the operator may change, so C is ruled out. A leaves a user to discover each gap from a red check. The operator asked for one step at a time.
-- **What verify can check:** the manifest declaration and threat model; that the gate and feed workflows exist on the default branch and match the rendered templates; the feed's age and the store's layout when run from the store; that the last gate run produced evidence. It cannot read secrets or the Actions event policy, and says so instead of guessing.
-- **How a user learns setup is needed:** a project that declares `security.readiness: "required"` and gets a blocked result for missing feed, store or reviews now also gets `setup: "incomplete"` and the line `Run spell security setup verify`. `spell doctor` reports the same. Projects that never declared the check keep the `not-set-up` result of ARC-065 unchanged.
+- **Setup for an adopter under this revision:** allow the event for one workflow file, create one environment with the model token, add two workflow files, declare the check, add the required check. Five steps, against about ten in revision 3.
 - **ADR:** Covered by ARC-066.
 
-### D12: Tool neutrality of the rest
+### D12: Tool neutrality, stated honestly
 
-- **Decision:** nothing else in the design may name a tool. The gate, feed, record command, ledger and setup are CLI and workflow only. Spells are edited at their canonical source and reach each client through `spell agents sync`. Any step a tool cannot perform is listed in D3's table, not worked around silently.
+- **Authoring:** met. The gate reviews a pull request whatever wrote it.
+- **Reviewing:** a known gap. Only Claude reviews without an API bill. Codex is a template variant that costs money. Copilot is not built. A project with only a Copilot or Codex subscription can run a session review, which is advisory and proves nothing about independence.
 - **ADR:** Covered by ARC-067.
+
+### D13: Deferred
+
+- Carrying a focused review across a rebase that moved only the target: decided after the 31-fix run shows what repeated reviews cost.
 
 ## Component Diagram
 
 ```mermaid
 flowchart LR
-    subgraph Public [Public: codemagicianhq/arcane]
-        PR[Pull request commits]
-        Gate[Gate workflow on main<br/>pinned CLI, hosted runner]
-        Feed[Feed workflow on main<br/>two collections + agree]
-        Ledger[docs/security/reviews]
+    Author[Author: any tool or person] -->|pushes| PR[Pull request commits]
+    subgraph Main [Workflows on main]
+        Ev[evaluate<br/>no secret]
+        Rev[review<br/>model token only<br/>read-only tools]
+        G[gate<br/>no secret<br/>required check]
+        Feed[feed: two collections + agree]
+        Ap{{operator approval<br/>outside authors, overrides}}
     end
-    subgraph Private [Private: store repository]
-        Ev[evidence/]
-        Rv[reviews/]
-        Rp[reports/]
-        Fd[feed/]
-    end
-    subgraph Cloud [Agent sessions: Claude, Codex or Copilot]
-        Author[Author session<br/>workspace: project repository]
-        Reviewer[Reviewer session, any tool<br/>workspace: store repository]
-    end
-    Author -->|pushes| PR
-    PR -->|read as data| Gate
-    Gate -->|writes| Ev
-    Gate -->|reads| Rv
-    Gate -->|reads| Fd
-    Feed -->|promotes| Fd
-    Reviewer -->|reads| PR
-    Reviewer -->|reads| Ev
-    Reviewer -->|record command| Rv
-    Reviewer -->|report| Rp
-    Reviewer -->|ledger sync PR| Ledger
-    Author -.->|read-only| Rp
+    PR -->|Git objects| Ev
+    Feed -->|artifact from a run on main| Ev
+    Ev -->|review-required| Ap
+    Ap --> Rev
+    Ev -->|write access: straight through| Rev
+    PR -->|files, read only| Rev
+    Rev -->|verdict, scope, counts| G
+    Rev -->|findings as SARIF| CS[(Code scanning<br/>private alerts,<br/>annotations on added lines)]
+    G -->|counts-only comment| PR
+    PR -.->|ledger sync, no credential| Ledger[docs/security/reviews]
 ```
 
 ## Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant A as Author session
-    participant G as Gate
-    participant S as Store
-    participant R as Reviewer session
+    participant A as Author
+    participant E as evaluate
     participant O as Operator
-    A->>G: open or update pull request
-    G->>S: write evidence/pr-<binding>.json
-    G-->>A: check red, review-required, binding
-    A->>R: request review (pull request number)
-    R->>S: read evidence
-    R->>R: spell-security-review at the exact commits
-    R->>S: review record (pass only), report, ledger record
-    R->>G: re-run on the same commits
-    G->>S: read reviews/review-<binding>.json
-    G-->>O: check green
+    participant R as review
+    participant G as gate
+    A->>E: open or update pull request
+    E->>E: deterministic checks, no secret
+    alt author has write access
+        E-->>R: binding, scope
+    else outside contributor
+        E-->>O: review waits for approval
+        O-->>R: approve this head commit
+    end
+    R->>R: model reads the pull request, read-only
+    R-->>G: verdict, scope, counts
+    R-->>A: findings on added lines
+    G->>G: record in temp directory, evaluate again
+    G-->>A: required check, counts-only comment
     O->>G: merge
-    R->>O: ledger pull request (no review needed)
 ```
 
 ## Testing Strategy
 
-- Vitest, per `.arcane/governance/testing-standards.md`: 80% for new code, 95% for the record command, the ledger validator and the record-only rule, which are the paths the gate trusts.
-- Unit: schema acceptance and rejection (free text, extra keys, wrong digests); record command refusals (missing evidence, other repository, binding mismatch, non-pass verdict writes no review record); renewal only on an identical binding; feed agreement and disagreement; the record-only rule against mixed changes, modified records and look-alike paths; threat-model resolution through the self-hosted manifest.
-- Template tests in the style of `test/security-check.test.ts`: the rendered gate never checks out pull request code into an executed path, pins the CLI version, declares minimal permissions.
-- Live acceptance, run once by sessions with the operator watching (SR-15): a pull request with a planted fake credential is blocked; a record written from an author session is impossible or refused; a pull request that edits workflow files does not turn the check green.
-- The 31-fix run (SR-16) is the system test.
+- Vitest, per `.arcane/governance/testing-standards.md`: 80% for new code, 95% for the record command, the verdict check, the ledger validator and the record-only rule.
+- Unit: verdict check against hostile strings in every text field; record refusals; schema acceptance and rejection; feed agreement and disagreement; the record-only rule; threat-model resolution.
+- Template tests: no secret in `evaluate` or `gate`; the model token referenced only in `review`; no step resolves into the pull request data directory; no model output echoed; the outside-author path uses the approval environment; the CLI version pinned.
+- SR-01 is a real test of GitHub's behaviour, not a design review, and its results replace every "told" and "inferred" above.
+- Live negative tests (SR-15), then the 31-fix run (SR-16).
 
 ## Security Considerations
 
-- The reviewer reads untrusted pull request text while able to write to the store. Mitigation: D4's enumerated inputs, and `spell-security-review`'s existing rule to treat fetched content as data. Residual: a successful injection could still produce a false `pass`. The operator's manual merge remains the last check.
-- Reviewer separation is by repository, not identity, and its strength differs per tool (D3's table). Stated, not hidden. Strict mode is the fallback.
-- Check-name reuse by an added workflow (D1). Stated, with the hardening path.
-- The store holds finding detail for a public project. It must stay private, and its credentials must not be exposed to any job that runs pull request code. The gate runs none.
-- Fork pull requests remain unable to pass.
-- Per `.arcane/governance/threat-model.md`, this adds one new trust zone (the store) and one new privileged actor (a session working in the store). The threat model file is updated in SR-13.
+- The model reads untrusted text with read-only tools and one secret it has no tool to exfiltrate. Its influence on the gate is six enumerated values.
+- The `review` job holds `security-events: write` to upload findings. Without a shell or network tool the model cannot use it.
+- The public repository's logs, summaries and artifacts are readable by anyone. A template test asserts nothing of the model's answer is printed or uploaded as an artifact.
+- Prevention claims are limited to what D4 states. The two open tests are named there.
+- Per `.arcane/governance/threat-model.md`, this adds one privileged actor (the gate workflow on `main`) and one external dependency (the model provider). The threat model is updated in SR-13.
 
 ## Implementation Notes
 
-- New modules follow the existing split: `src/modules/security-ledger.ts`, `security-review.ts`, additions to `security-refresh.ts`, `security-template.ts` and `security-readiness.ts`; commands registered in `src/index.ts` beside `security readiness`.
+- New modules: `src/modules/security-ledger.ts`, `security-review.ts`, `security-setup.ts`; additions to `security-refresh.ts`, `security-template.ts` and `security-readiness.ts`; commands registered in `src/index.ts`.
 - No new runtime dependency.
-- Every story that touches `src/assets/` runs `spell-bump` and `npm run check:self-host-parity`.
-- Existing templates stay. The hosted ones are added as `github-pr-hosted` and `github-feed`.
-- In the cloud container: `npm ci --ignore-scripts` before running the CLI from source, and the root-user test caveat recorded in project memory.
+- Every story touching `src/assets/` runs `spell-bump` and `npm run check:self-host-parity`.
+- Existing templates stay; `github-pr-hosted` and `github-feed` are added.
+- In the cloud container: `npm ci --ignore-scripts` before running the CLI from source.
 
 ## Operator actions
 
-Nothing below has been done. Each needs the operator, either because only he can or because he reserved it.
+Nothing below has been done.
 
-**Before SR-01 can finish**
+**Now**
 
-- Confirm the revised D3 (reviewer works in the store repository, any tool), which replaces choice 3 as approved.
-- Create the private repository `codemagicianhq/arcane-security-store` (or name another), with the Claude GitHub App installed on it.
-- Say whether this repository currently allows `pull_request_target`, and whether he will re-allow it for the gate's one workflow file if blocked.
-- Tell me the organization's GitHub plan and whether any self-hosted runners are registered.
+- Confirm revision 4.
 
-No review environment and no reviewer credential are needed any more.
+**For SR-01, one at a time as the spike asks**
 
-**Before the cross-tool test (SR-18)**
-
-- Have Codex and Copilot access available for the store repository, and be present to start one review in each.
+- Allow `pull_request_target` for the spike's throwaway workflow file in the Actions event policy, and approve that file being added and removed.
+- Run `claude setup-token` on his own machine and save the token in a new Actions environment limited to `main`. He enters it himself.
+- Approve the write-that-changes-nothing test of whether a session can alter a ruleset or environment.
 
 **Before the gate goes live (SR-14)**
 
-- Add the gate's store credential as an Actions environment secret, and the catalog digest as a repository variable.
-- Approve adding the two workflows to `.github/workflows`.
+- Approve adding the two workflows, and allow the event for the gate's file.
 - Approve the `security.threat_model` line in `src/assets/.arcane.json`.
-- Confirm D6 (read-only store access for author sessions), D8 (renewal) and the store mode (default or strict).
+- If SR-01 shows a look-alike check works: create the small GitHub App and add its key.
+- If the code scanning spike fails: set up the store as the report archive.
 
 **After the 31-fix test (SR-16)**
 
 - Add the gate as a required check in the `protect main` ruleset.
+- Create the approval environment for outside contributors and overrides.
+
+**Housekeeping, whenever convenient**
+
+- The store's test branch `sessions/2026-12-25-reviewer-access-test` can be deleted. If the code scanning spike passes, the store repository itself is no longer needed.
+
+Already answered: the organization is on GitHub Free and has no self-hosted runners.
 
 Related: [[features/security-review-enforcement/PRD]], [[docs/plans/security-coverage/PLAN]], [[.arcane/governance/threat-model]], [[DECISIONS]].
