@@ -406,3 +406,21 @@
 
 ### Raw Notes
 > Source: `journal/2026-11-10-drift-cleanup.md`, lessons "An external-state claim in TODO.md was repeated as current" and "Skipped closes were found only by reading the context file against the changelog".
+
+---
+
+## Feedback — pr-readiness and action-required fragments (2026-12-26)
+
+**Session:** Record the missed security review warning ([PR #576](https://github.com/codemagicianhq/arcane/pull/576))
+**Rating:** N/A   **Would use again:** N/A
+**Submitted by:** developer
+
+### Friction Points
+- The operator merged a pull request while `spell security readiness` still returned `ready: false` on `review-required` (the readiness state is as told by the session that ran it). A review of the change alone existed and did not count, because a full repository review was required. No spell output showed the missing review at the moment of the merge: the `pr-readiness` fragment only tells the agent to keep the pull request in draft, and the `action-required` fragment lists merging as an operator action.
+
+### Improvement Items
+- [ ] Add a shared fragment that renders a framed `## 🛡️ Security review missing` block above `## 🚧 Action required`, and before any question that asks the operator to approve, mark ready or merge, whenever a pull request may be approved or merged without its security review; include it in every spell that carries `pr-readiness` and in `spell-review`, `spell-review-batch` and `spell-open-session`. Tracked in `TODO.md` under "PR Workflow and Prompt Integrity". <!-- upstream: filed https://github.com/codemagicianhq/arcane/issues/577 (2026-12-26) -->
+
+### Raw Notes
+> "we should add a todo for arcane to display some sort of warning, including an emoji like we have for Action Required [...] we can show this warning when approving a PR without the security review may happen or any related things that could be missed, as it relates to the security reviews."
+
