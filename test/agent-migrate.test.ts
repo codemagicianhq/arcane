@@ -191,6 +191,22 @@ describe("planRosterMigration", () => {
     expect(parse(text)).toMatchObject({ schema_version: 3 });
   });
 
+  it("refuses an entry that already carries a key the migration writes, naming the keys", async () => {
+    const result = await plan(`${HEAD}roster:\n  - definition: x\n    name: A\n    id: a\n    slug: old\n    binding: owned\n`);
+    expect(result).toEqual({
+      kind: "refused",
+      issues: ['roster[0] "A" (id: a): it already has `slug`, `binding`, which a version 2 entry does not use and the migration writes itself. Remove it, then sync again'],
+    });
+  });
+
+  it("reports an invalid slug and a shared workspace name in the same run", async () => {
+    const result = await plan(`${HEAD}roster:\n  - definition: x\n    name: Dr. A\n    id: a\n  - definition: y\n    name: B\n    id: a\n`);
+    expect(result.kind === "refused" && result.issues).toEqual([
+      expect.stringContaining('roster[0] "Dr. A" (id: a): its agent file is named "dr.-a"'),
+      'roster[0] "Dr. A" (id: a) and roster[1] "B" (id: a) would share the OpenClaw workspace name "a"',
+    ]);
+  });
+
   it("names an unnamed entry's slug from its definition", async () => {
     const { text } = await migrated(V2.replace("name: Zed", "name: null"));
     expect(validateAgentRoster(parse(text), "agents.yaml").roster[2]).toMatchObject({ slug: "house-style", name: null, aliases: [{ value: "zed", context: "openclaw" }] });
@@ -311,6 +327,44 @@ describe("spell agents sync migrates a v2 roster (AI-03)", () => {
     expect(await everyFile(repo)).toEqual([rosterPath()]);
     expect(await everyFile(home)).toEqual([]);
   });
+
+  it("refuses an entry that already has a slug key without claiming a migration", async () => {
+    const withSlug = BUNDLED_V2.replace("    id: main\n", "    id: main\n    slug: boss\n");
+    await writeRoster(withSlug);
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+
+    await runAgentsSync({}, repo, ASSETS_DIR);
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(err.join("\n")).toContain('roster[0] "Kellar" (id: main): it already has `slug`');
+    expect(out.join("\n")).not.toContain("Migrated");
+    expect(await fs.readFile(rosterPath(), "utf8")).toBe(withSlug);
+  });
+
+  it("replaces the roster by rename: its mode is kept and no temporary file is left", async () => {
+    await writeRoster(BUNDLED_V2);
+    await fs.chmod(rosterPath(), 0o640);
+
+    await runAgentsSync({}, repo, ASSETS_DIR);
+
+    expect((await loadRoster(repo)).schema_version).toBe(3);
+    expect(await fs.readdir(join(repo, ".arcane"))).not.toContainEqual(expect.stringMatching(/\.tmp$/));
+    if (process.platform !== "win32") expect((await fs.stat(rosterPath())).mode & 0o777).toBe(0o640);
+  }, HEAVY_TEST_TIMEOUT);
+
+  it.skipIf(process.platform === "win32")("a linked user-tier roster stays a link and its target is migrated", async () => {
+    const store = userTierRoot(home);
+    await fs.mkdir(store, { recursive: true });
+    await writeManifest(store, { version: "1.3.0", profile: "full", installedAt: "2026-09-11T00:00:00.000Z", components: [] });
+    const target = join(home, "dotfiles-agents.yaml");
+    await fs.writeFile(target, BUNDLED_V2, "utf8");
+    await fs.symlink(target, join(store, "agents.yaml"));
+
+    await runAgentsSync({ scope: "user" }, store, ASSETS_DIR);
+
+    expect((await fs.lstat(join(store, "agents.yaml"))).isSymbolicLink()).toBe(true);
+    expect(parse(await fs.readFile(target, "utf8"))).toMatchObject({ schema_version: 3 });
+  }, HEAVY_TEST_TIMEOUT);
 
   it("the read-only commands leave a v2 roster byte-identical", async () => {
     await writeRoster(BUNDLED_V2);

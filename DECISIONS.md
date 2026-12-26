@@ -3746,10 +3746,12 @@ never named from `id`; they were named from the display name's slug (`agentSlug(
 operator chose on 2026-12-25 (architecture D2, option A): on migration `slug` is the display name's
 slug, and the v2 `id` is kept as `{ value: <id>, context: "openclaw" }` whenever it differs from that
 slug, not only when it is `main`. Two further refusals follow from decision 7 and are added to
-decision 4's hard errors: two entries that would share an OpenClaw workspace name, and (an
-implementation choice the operator has been told of and has not ruled on) a v2 entry whose
-display name does not make a valid slug (a name with a dot or an accent, for example), which is
-refused with the entry named instead of having its file renamed silently.
+decision 4's hard errors: two entries that would share an OpenClaw workspace name, and a v2 entry
+whose display name does not make a valid slug (a name with a dot or an accent, for example), which
+is refused with the entry named instead of having its file renamed silently. The operator accepted
+that refusal on 2026-12-25, over converting the name automatically, and on 2026-12-26 asked for it
+to be recorded here. A refused roster is not rendered at all until it is edited: `spell agents
+sync` has no way to keep rendering it as version 2.
 
 **Reasoning:**
 

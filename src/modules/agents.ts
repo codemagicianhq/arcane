@@ -8,7 +8,8 @@
  */
 
 import { select, checkbox, Separator } from "@inquirer/prompts";
-import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile, copyFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parse, stringify } from "yaml";
 import type {
@@ -506,6 +507,26 @@ export async function runAgentsInit(
 }
 
 /**
+ * Replaces a file's content without a moment at which it is half written:
+ * the new text goes to a temporary file beside it, which is then renamed
+ * over it. A run killed part-way leaves the old file whole. The user tier's
+ * roster is in no repository, so a truncated one could not be recovered. A
+ * linked file is replaced where it really lives, and keeps its mode.
+ */
+async function replaceFile(path: string, text: string): Promise<void> {
+  const real = await realpath(path);
+  const { mode } = await stat(real);
+  const temp = `${real}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, text, { encoding: "utf8", mode: mode & 0o777, flag: "wx" });
+    await rename(temp, real);
+  } catch (err) {
+    await rm(temp, { force: true });
+    throw err;
+  }
+}
+
+/**
  * Rewrites this scope's version 1 or 2 roster as version 3 and returns the
  * roster to render, or null after printing why it was refused (ARC-059
  * decision 5). Nothing is written under `--dry-run`: the rewritten file is
@@ -532,6 +553,8 @@ async function migrateRosterFile(
     return null;
   }
 
+  // What is rendered is the roster as rewritten, validated by the loader every reader uses.
+  const roster = validateAgentRoster(parse(plan.text), rosterPath);
   const verb = dryRun ? "Would migrate" : "Migrated";
   console.log(`  ${verb} ${label} to roster version ${CURRENT_ROSTER_SCHEMA_VERSION} (ARC-059): ${plan.minted.length} agent reference(s) minted.\n`);
   for (const entry of plan.minted) {
@@ -540,8 +563,6 @@ async function migrateRosterFile(
   }
   console.log();
 
-  // What is rendered is the roster as rewritten, validated by the loader every reader uses.
-  const roster = validateAgentRoster(parse(plan.text), rosterPath);
   if (dryRun) {
     console.log(`  [dry-run] ${label} would become (the references above are examples; a real run mints its own):\n`);
     console.log(plan.text.replace(/^/gm, "      "));
@@ -551,7 +572,7 @@ async function migrateRosterFile(
   // A repository's roster is never written through a linked .arcane; the
   // user tier's store follows its links, as `spell agents init` does.
   if (scope === "repo") validateRealTargetFile(targetDir, ".arcane/agents.yaml");
-  await writeFile(rosterPath, plan.text, "utf8");
+  await replaceFile(rosterPath, plan.text);
   console.log(
     `    ${label} changed: commit it. Output paths are unchanged. An older Arcane CLI refuses a version ${CURRENT_ROSTER_SCHEMA_VERSION} roster,` +
       "\n    so collaborators upgrade before their next sync.\n",

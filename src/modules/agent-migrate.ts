@@ -62,7 +62,11 @@ interface Candidate {
   definition: string;
   id: string;
   slug: string;
+  validSlug: boolean;
 }
+
+/** The keys the migration adds to an entry. */
+const IDENTITY_KEYS = ["ref", "slug", "aliases", "derived_from", "binding"] as const;
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 
@@ -116,18 +120,29 @@ export function planRosterMigration(source: string, deps: MigrationDeps): Migrat
     }
     const name = text(item.get("name")) ?? definition;
     const label = describe(index, name, id);
+    // A version 2 loader accepts keys it does not know, so an entry may already
+    // carry one of the keys this rewrite adds. Writing a second would make the
+    // file invalid YAML, and guessing which value the operator meant is not ours to do.
+    const taken = IDENTITY_KEYS.filter((key) => item.has(key));
+    if (taken.length > 0) {
+      issues.push(
+        `${label}: it already has ${taken.map((key) => `\`${key}\``).join(", ")}, which a version 2 entry does not use ` +
+          "and the migration writes itself. Remove it, then sync again",
+      );
+    }
     const slug = displayNameSlug(name);
-    if (!ROSTER_SLUG_PATTERN.test(slug)) {
+    const validSlug = ROSTER_SLUG_PATTERN.test(slug);
+    if (!validSlug) {
       issues.push(
         `${label}: its agent file is named "${slug}", which is not a valid slug ` +
           "(lowercase letters, digits and single hyphens). Change the name, move the file it renders to, then sync again",
       );
-      return;
     }
-    candidates.push({ index, map: item, label, name, definition, id, slug });
+    candidates.push({ index, map: item, label, name, definition, id, slug, validSlug });
   });
 
-  findDuplicates(candidates, (c) => c.slug, "slug", issues);
+  // Every problem is reported in one run: an entry refused for its own slug still counts in the workspace check.
+  findDuplicates(candidates.filter((c) => c.validSlug), (c) => c.slug, "slug", issues);
   findDuplicates(candidates, (c) => c.id, "OpenClaw workspace name", issues);
   if (issues.length > 0) return { kind: "refused", issues };
 

@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.36.0] - 2026-12-25
+## [1.36.0] - 2026-12-26
 
 ### Added
 
@@ -29,6 +29,8 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ### Changed
 
+- **Upgrade note: `spell agents sync` now stops on a roster it cannot migrate.** After upgrading, a version 2 roster is migrated on its next sync, and the sync exits 1 without writing or rendering anything when an agent's display name does not make a valid slug (lowercase letters, digits and single hyphens: `Dr. Strange` and `José` do not), when two agents share a display name or an `id`, or when an entry already has a `ref`, `slug`, `aliases`, `derived_from` or `binding` key. Every problem is listed in one run, with the entry named. Edit the roster, then sync again; there is no option to keep rendering it as version 2.
+- The migration replaces `agents.yaml` by writing a temporary file beside it and renaming it, so an interrupted run leaves the old roster whole. A linked roster is replaced where it really lives.
 - `naming-conventions.md`: unique persona names are recommended for clarity and are never identity. Two independent rosters may both have a Merlin, and they are two agents.
 - `spell ward` and the org-token lint ignore a well-formed reference when they match denylist terms, so a term that occurs by chance in a reference's hex is not a finding. The same term outside a reference still is, and a malformed reference gets no exemption.
 - The presence channel reads agent profiles through the same roster resolution as every other command, so a report on a version 3 roster carries the agent's own slug and reference.
