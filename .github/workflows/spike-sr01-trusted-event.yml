@@ -1,0 +1,36 @@
+# TEMPORARY. Spike SR-01 test 1 (features/security-review-enforcement/stories.json).
+# Question: can this organization allow the pull_request_target event for one
+# workflow file, and does the workflow then run on a pull request?
+# It holds no secret, requests no permission, checks out nothing and runs no
+# code from a pull request. Remove this file when the spike's tests are recorded.
+name: Spike SR-01 trusted event
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Spike SR-01 probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report what the run was given
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          echo "event=$EVENT"
+          echo "ref=$REF"
+          echo "workflow_ref=$WORKFLOW_REF"
+          echo "workflow_sha=$WORKFLOW_SHA"
+          echo "pr_head_sha=$HEAD_SHA"
+          echo "from_fork=$FROM_FORK"
+          echo "author_association=$ASSOCIATION"
