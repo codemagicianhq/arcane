@@ -35,9 +35,25 @@ export async function isShallowRepository(cwd: string): Promise<boolean> {
   return out === "true";
 }
 
+/**
+ * Resolves text from a plan (its `baseline:` field) to the full SHA of the
+ * commit it names, or null when it names none. Plan front matter is
+ * repository content, not trusted input: handed to `git show` or `git log` as
+ * written, `baseline: --output=<path>` was read as an option and wrote files
+ * wherever it pointed. Anything that could be read as an option is refused
+ * here, `--end-of-options` backs that up, and every later git call receives
+ * the 40-hex SHA this returns instead of the plan's own text.
+ */
+export async function resolveCommit(cwd: string, ref: string): Promise<string | null> {
+  if (ref === "" || ref.startsWith("-")) return null;
+  const sha = await runGitTextOrNull(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
+  return sha !== null && /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
+}
+
 /** Reads `package.json`'s `version` field as it existed at `ref`, without touching the working tree. */
 export async function getVersionAtRef(cwd: string, ref: string): Promise<string | null> {
-  const content = await runGitTextOrNull(cwd, ["show", `${ref}:package.json`]);
+  if (ref.startsWith("-")) return null;
+  const content = await runGitTextOrNull(cwd, ["show", "--end-of-options", `${ref}:package.json`]);
   if (content === null) return null;
   try {
     const parsed: unknown = JSON.parse(content);
@@ -143,10 +159,12 @@ export async function getCast(
   generatedOutputs: string[] = [],
 ): Promise<Map<string, number>> {
   const ETX = "\x03";
+  if (fromRef.startsWith("-") || toRef.startsWith("-")) return new Map();
   const log = await runGitTextOrNull(cwd, [
     "log",
     "--no-merges",
     `--format=%B${ETX}`,
+    "--end-of-options",
     `${fromRef}..${toRef}`,
     ...(generatedOutputs.length > 0
       ? ["--", ".", ...generatedOutputs.map((p) => `:(exclude)${p}`)]

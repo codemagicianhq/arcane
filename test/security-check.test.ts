@@ -383,6 +383,59 @@ it("rejects substitution of a still-fresh feed after promotion", async () => {
   }
 });
 
+it("audits a public lock entry only when its download is the registry tarball of that name and version", async () => {
+  const path = join(root, "package-lock.json");
+  const original = await readFile(path, "utf8");
+  const withSample = async (entry: object) => {
+    const lock = JSON.parse(original);
+    lock.packages["node_modules/sample"] = entry;
+    await writeFile(path, JSON.stringify(lock));
+    // The untouched nested root always audits: 2 means this root did too.
+    return (await run()).summary.audited === 2 ? "audited" : "failed";
+  };
+  const registry = "https://registry.npmjs.org/";
+  // The honest shapes: the canonical tarball, and a legacy entry with no source.
+  expect(await withSample({ version: "1.0.0", resolved: registry + "sample/-/sample-1.0.0.tgz" })).toBe("audited");
+  expect(await withSample({ version: "1.0.0" })).toBe("audited");
+  // Another package's tarball, another version's tarball, and near-miss addresses.
+  for (const resolved of [
+    registry + "indirect/-/indirect-1.0.0.tgz",
+    registry + "sample/-/sample-1.0.1.tgz",
+    registry + "sample/-/sample-1.0.0.tgz?x=1",
+    registry + "sample/-/sample-1.0.0.tgz#x",
+    registry + "sample/../indirect/-/sample-1.0.0.tgz",
+    registry + "@scope/sample/-/sample-1.0.0.tgz",
+    "https://registry.npmjs.org.example.invalid/sample/-/sample-1.0.0.tgz",
+  ]) {
+    expect(await withSample({ version: "1.0.0", resolved }), resolved).toBe("failed");
+  }
+  // An entry that names another package is audited as that package, so its
+  // download must be that package's tarball, not the folder's.
+  expect(await withSample({ name: "indirect", version: "1.0.0", resolved: registry + "indirect/-/indirect-1.0.0.tgz" }))
+    .toBe("audited");
+  expect(await withSample({ name: "indirect", version: "1.0.0", resolved: registry + "sample/-/sample-1.0.0.tgz" }))
+    .toBe("failed");
+  expect(await withSample({ name: "../indirect", version: "1.0.0", resolved: registry + "../indirect/-/../indirect-1.0.0.tgz" }))
+    .toBe("failed");
+}, VERY_HEAVY_TEST_TIMEOUT);
+
+it("accepts the registry tarball of a scoped package and rejects its unscoped twin", async () => {
+  const pkg = { dependencies: { "@scope/sample": "^1.0.0" } };
+  const registry = "https://registry.npmjs.org/";
+  await writeFile(feed, JSON.stringify({ generated_at: new Date().toISOString(),
+    packages: { "@scope/sample": { versions, advisories: [] } } }));
+  const status = async (resolved: string) => {
+    for (const dir of [root, join(root, "nested")]) {
+      await writeFile(join(dir, "package.json"), JSON.stringify(pkg));
+      await writeFile(join(dir, "package-lock.json"), JSON.stringify({ lockfileVersion: 3,
+        packages: { "": pkg, "node_modules/@scope/sample": { version: "1.0.0", resolved } } }));
+    }
+    return (await run()).summary.audited === 2 ? "audited" : "failed";
+  };
+  expect(await status(registry + "@scope/sample/-/sample-1.0.0.tgz")).toBe("audited");
+  expect(await status(registry + "sample/-/sample-1.0.0.tgz")).toBe("failed");
+}, VERY_HEAVY_TEST_TIMEOUT);
+
 it("requires pinned independent evidence for the exact private artifact in daily and weekly audits", async () => {
   const artifact = { version: "1.0.0", resolved: "https://packages.example.invalid/sample.tgz",
     integrity: "sha512-" + Buffer.alloc(64).toString("base64") };

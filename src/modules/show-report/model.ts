@@ -33,7 +33,7 @@ import {
 import { parseOperatorQueue, type ParsedQueueEntry } from "./queue-parser.js";
 import { parseVerificationLedgerSection, type ParsedLedgerRow } from "./ledger-parser.js";
 import { parseAdrs, countAcceptedAdrsInWindow } from "../state/decisions.js";
-import { getVersionAtRef, getCloseCommit, getCast } from "./sources.js";
+import { getVersionAtRef, getCloseCommit, getCast, resolveCommit } from "./sources.js";
 
 export interface BuildShowReportModelOptions {
   rootDir: string;
@@ -205,8 +205,12 @@ export async function buildShowReportModel(options: BuildShowReportModelOptions)
 
   let versionSpan: { from: string; to: string } | undefined;
   const cast = new Map<string, number>();
-  if (frontmatter.baseline) {
-    const baselineSha = extractSha(frontmatter.baseline);
+  // The plan's text never reaches git past this line: only the commit it
+  // resolves to does. A baseline naming no commit is no baseline.
+  const baselineSha = frontmatter.baseline
+    ? await resolveCommit(options.rootDir, extractSha(frontmatter.baseline))
+    : null;
+  if (baselineSha) {
     // A finished program's close is the commit `main` stood at when its own
     // `completed:` day ended (any path, by landing date) -- see getCloseCommit
     // for why neither "last commit touching PLAN.md" nor author dates hold up.
