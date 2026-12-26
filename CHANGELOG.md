@@ -13,6 +13,13 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-26
+
+### Fixed
+
+- Security: `spell report` no longer hands a plan's `baseline:` field to git as written. A plan whose front matter read `baseline: --output=<path>` made git treat the value as an option, and `spell report` wrote two files at that path, outside the repository, and still exited 0. The baseline is now resolved to the commit it names before any other git call, a value that names no commit is treated as no baseline (the report omits its version span and cast), and a value beginning with `-` is refused. Baselines that name a commit, by SHA, tag or branch, behave as before.
+- Security: the dependency audit (`spell security check`) no longer accepts a lockfile entry on its name alone. An entry's download only had to begin with `https://registry.npmjs.org/`, so an entry named for one package could point at another package's tarball, or at another version of its own, and still be reported as checked against the advisory list. A public entry's `resolved` must now be exactly the registry tarball for its name and version (`https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`). Anything else fails that folder's audit, as an unrecognised source already did. Entries with no `resolved` and entries covered by private advisory evidence are unchanged.
+
 ## [1.36.0] - 2026-12-26
 
 ### Added

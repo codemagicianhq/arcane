@@ -237,6 +237,87 @@ describe("show-report model: buildShowReportModel (end to end against a real git
     expect(model.corrections).toBeUndefined(); // no verification-ledger.md file at all
   });
 
+  it("never lets a plan's baseline reach git as an option: `baseline: --output=<path>` writes nothing", async () => {
+    dir = await createFixtureDir("show-report-model-option-baseline");
+    runGit(dir, ["init", "-b", "main"]);
+    runGit(dir, ["config", "user.name", "Arcane Tests"]);
+    runGit(dir, ["config", "user.email", "arcane-tests@example.invalid"]);
+
+    // A second fixture directory stands in for "anywhere outside the repository".
+    const outsideDir = await createFixtureDir("show-report-model-outside");
+    const outside = join(outsideDir, "escaped");
+    await writePackageVersion(dir, "1.0.0");
+    await writeFile(
+      dir,
+      PLAN_RELPATH,
+      [
+        "---",
+        "title: Option Baseline Program",
+        "status: draft",
+        "created: 2026-09-01",
+        `baseline: --output=${outside}`,
+        "---",
+        "",
+        "## Wave Plan",
+        "",
+        "- [ ] **OB-01 — Only epic.** Not started yet.",
+      ].join("\n"),
+    );
+    runGit(dir, ["add", "-A"]);
+    runGit(dir, ["commit", "-m", "chore: seed\n\nAgent: Fixture"]);
+
+    try {
+      const model = await buildShowReportModel({
+        rootDir: dir,
+        slug: "option-baseline",
+        planRelPath: PLAN_RELPATH,
+        queueRelPath: QUEUE_RELPATH,
+        ledgerProgramName: "Option Baseline Program",
+        compiledAt: "2026-09-03T00:00:00Z",
+        templateVersion: "0.0.0-test",
+      });
+
+      const leaked = await fs.readdir(outsideDir);
+      expect(leaked).toEqual([]);
+      // An unresolvable baseline is treated as no baseline at all.
+      expect(model.program.versionSpan).toBeUndefined();
+      expect(model.cast).toEqual([]);
+    } finally {
+      await removeFixtureDir(outsideDir);
+    }
+  });
+
+  it("resolves a baseline that names a tag, and ignores one that names no commit", async () => {
+    dir = await createFixtureDir("show-report-model-tag-baseline");
+    runGit(dir, ["init", "-b", "main"]);
+    runGit(dir, ["config", "user.name", "Arcane Tests"]);
+    runGit(dir, ["config", "user.email", "arcane-tests@example.invalid"]);
+    await writePackageVersion(dir, "1.0.0");
+    runGit(dir, ["add", "-A"]);
+    runGit(dir, ["commit", "-m", "chore: seed baseline"]);
+    runGit(dir, ["tag", "start"]);
+    const plan = (baseline: string) =>
+      ["---", "title: Tag Program", "status: draft", "created: 2026-09-01", `baseline: ${baseline}`, "---", "",
+        "## Wave Plan", "", "- [ ] **TB-01 — Only epic.** Not started yet."].join("\n");
+    await writePackageVersion(dir, "1.1.0");
+    await writeFile(dir, PLAN_RELPATH, plan("start (tag)"));
+    runGit(dir, ["add", "-A"]);
+    runGit(dir, ["commit", "-m", "feat: work\n\nAgent: Fixture"]);
+    const build = () =>
+      buildShowReportModel({
+        rootDir: dir!, slug: "tag-baseline", planRelPath: PLAN_RELPATH, queueRelPath: QUEUE_RELPATH,
+        ledgerProgramName: "Tag Program", compiledAt: "2026-09-03T00:00:00Z", templateVersion: "0.0.0-test",
+      });
+    const tagged = await build();
+    expect(tagged.program.versionSpan).toEqual({ from: "1.0.0", to: "1.1.0" });
+    expect(tagged.cast.map((c) => c.name)).toEqual(["Fixture"]);
+
+    await writeFile(dir, PLAN_RELPATH, plan("no-such-ref"));
+    const missing = await build();
+    expect(missing.program.versionSpan).toBeUndefined();
+    expect(missing.cast).toEqual([]);
+  });
+
   it(
     "the close is the commit main stood at when the completed day ended -- any path, by landing date -- so neither a later bump-only commit nor a later edit to the finished plan is misattributed",
     async () => {
