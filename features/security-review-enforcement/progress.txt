@@ -1,0 +1,36 @@
+# Progress: security review enforcement
+
+Evidence labels: checked (read or run in this feature's sessions), told (the operator, another
+session, or a fetched web page), inferred (follows from the above, not tested).
+
+## SR-01 spike
+
+### Observed before the spike, 2026-12-25 (session separation)
+- checked, 20:55 UTC, a session with only the project repository: reading the store
+  (codemagicianhq/arcane-security-store) by API, writing by API and `git ls-remote` were refused.
+- told, a separate test thread, 20:55 to 20:58 UTC: that session attached the store to itself
+  with one call and no prompt, cloned, and pushed a new branch; deleting the branch over git was
+  refused (403). Its write-up is kept outside the repository by the operator's project.
+- Conclusion: separation between agent sessions is a convention, not a control (architecture D2).
+
+### Test 1: the trusted event on a GitHub Free organization
+- 2026-12-26 06:59 UTC, checked: the probe `.github/workflows/spike-sr01-trusted-event.yml`
+  merged to main in #575 (0574da3). GitHub lists it as active.
+- told, the operator's project, from the live settings pages with nothing saved: the event is
+  blocked by default here, no Actions policy existed at repository or organization level, and
+  the "New actions policy" form on this GitHub Free organization offers an enforcement status,
+  a workflow path pattern and a "Restrict events" list that includes pull_request_target.
+- Baseline before any policy, checked through the API: three pull request events produced a
+  probe run that ended `startup_failure` with zero jobs.
+    51917555687  2026-12-26T07:47:37Z  head sessions/2026-12-25-agent-identity 8dea902
+    51928486926  2026-12-26T09:30:34Z  head sessions/2026-12-26-security-review-warning-todo 3b918fe
+    51929133665  2026-12-26T09:36:27Z  head sessions/2026-12-26-security-review-warning-todo 13b8991
+  The API gives no reason text for the failure. That the block is the cause is inferred.
+- 2026-12-26 09:55 UTC, told: the operator created an Actions policy for the probe's file
+  (asked for: status Active, path `.github/workflows/spike-sr01-trusted-event.yml`,
+  pull_request_target allowed). The policy's saved contents are not readable from a session.
+- After the policy: the pull request that adds this file is the first event. Result to be
+  appended here.
+
+### Tests 2 to 8
+Not started.
