@@ -1,0 +1,104 @@
+## Iteration 1 — ID-01 — 2026-12-25T09:09Z
+### What was done
+- Loader accepts roster v3 and validates its identity fields; agent-identity.ts adds entryFileKey and entryOpenClawId, and the generator, list and state collector read them.
+### What was learned
+- Agent files were named from the display name, never from id; id only names the OpenClaw workspace and the patch entry.
+### What to watch for
+- CURRENT_ROSTER_SCHEMA_VERSION is now 3 but nothing writes v3 until ID-05 and ID-06.
+
+## Iteration 2 — ID-02 — 2026-12-25T09:11Z
+### What was done
+- Minted twelve template references into src/assets/agents, accepted template_ref in validateAgentDefinition, added loadBundledTemplates and contentRevision.
+### What was learned
+- npm version runs fix:demos and stages assets/demo; src/assets changes need the bump committed first or check:version-bump --staged halts.
+### What to watch for
+- The pinned references in test/agent-templates.test.ts must never be re-minted.
+
+## Iteration 3 — ID-03 — 2026-12-25T09:14Z
+### What was done
+- resolveRoster returns origin and profiles with definition_revision; the state collector and the presence seam read them; closed TODO.md's on-disk v3 alias item.
+### What was learned
+- test/presence-agent.test.ts pins which module agent.ts may import; it now pins ../agents.js.
+### What to watch for
+- presence-client.test.ts:49 fails before and after this work in this container (EPERM case); unrelated.
+
+## Iteration 4 — ID-04 — 2026-12-25T09:15Z
+### What was done
+- Tests for v3 outputs: file names from slug, workspaces and patch ids from the openclaw alias or slug, a rename changes content and not path, user-tier fan-out from slug. The generator change itself landed with ID-01's accessors.
+### What was learned
+- OpenClaw's default agent main renders to workspace/ with no suffix; the OpenClaw root also holds .arcane-agent-files.json.
+### What to watch for
+- Output-tree comparisons must include that record file; it is keyed by path.
+
+## Iteration 5 — ID-05 — 2026-12-25T09:16Z
+### What was done
+- runAgentsInit writes schema_version 3: a minted ref, a slug, the orchestrator's main as an openclaw alias, binding owned and derived_from with the bundled file's sha256. slugifyName and uniqueSlugs added to agent-identity.ts.
+### What was learned
+- A custom name can contain punctuation or no usable character at all; init now always produces a valid slug and falls back to the definition id.
+### What to watch for
+- init is the only place a slug collision is resolved by suffixing; the migration must refuse instead.
+
+## Iteration 6 — ID-06 — 2026-12-25T09:21Z
+### What was done
+- agent-migrate.ts plans the rewrite on the YAML document; runAgentsSync migrates the roster its own scope owns, refuses collisions with both entries named, prints what it minted, shows the rewrite under --dry-run, and writes through validateRealTargetFile.
+### What was learned
+- yaml's Document keeps comments and blank lines; an entry's first key loses the dash to ref; whitespace before a trailing comment is normalized to one space.
+### What to watch for
+- A comment that explained the old id now sits on the slug line; the migration cannot know what a comment meant.
+
+## Iteration 7 — ID-07 — 2026-12-25T09:22Z
+### What was done
+- Parity test comparing the whole repository tree and the whole OpenClaw root before and after migration, and a rename after migration.
+### What was learned
+- The in-suite baseline renders the v2 roster with this branch's generator; the comparison against the released code was run by hand, once, from a worktree of f3cf7c4.
+### What to watch for
+- If the v2 rendering path changes, the in-suite baseline changes with it; re-run the by-hand comparison against a released tag.
+
+## Iteration 8 — ID-08 — 2026-12-25T09:25Z
+### What was done
+- State schema 1.1.0: agents.schema is an enum, entries carry the identity keys, capabilities is a required top-level key before warnings; README states the current version.
+### What was learned
+- The built-CLI tests read dist, so a stale build fails them; rebuild before running test/state-command.test.ts.
+### What to watch for
+- Any further envelope key must be added to STATE_SHAPE in schema order or the key-order walker fails.
+
+## Iteration 9 — ID-09 — 2026-12-25T09:27Z
+### What was done
+- wellFormedRefPattern in agent-ref.ts; searchableLine in denylist-scan.ts strips placeholders and well-formed references and is used by scanFile and by ward's own scan.
+### What was learned
+- ward has its own per-line scan, separate from scanFile, so the strip had two sites; they now share one function.
+### What to watch for
+- Denylist rules match on word boundaries, so a term is only found in hex when it is a whole hyphen-delimited group.
+
+## Iteration 10 — ID-10 — 2026-12-25T09:28Z
+### What was done
+- Persona-Ref (Conditional) added to git-conventions.md's Required Commit Trailers table and to spell-commit-work's trailer template and rules, in src/assets and, through fix:self-host-parity, in the root copies.
+### What was learned
+- The root .arcane copies are generated: edit src/assets and run npm run fix:self-host-parity.
+### What to watch for
+- This repository has no roster, so its own commits carry no Persona and therefore no Persona-Ref.
+
+## Iteration 11 — ID-11 — 2026-12-25T09:28Z
+### What was done
+- naming-conventions.md's Assignment Rules now say names are recommended for clarity and never identity, identity is the reference, and two rosters may both have a Merlin; the Enforcement line names the loader's ref and slug checks.
+### What was learned
+- Enforcement lines must name a real check; the name-uniqueness part stays advisory because no code checks it.
+### What to watch for
+- None.
+
+## Iteration 12 — ID-12 — 2026-12-25T09:30Z
+### What was done
+- spell agents list has Slug and Ref columns; OpenClaw ID is the openclaw alias on v3 (blank when none) and the id on v2; a v2 roster gets one line naming spell agents sync.
+### What was learned
+- The PRD says only that Ref is blank on v2; Slug is blank there too because a v2 roster has none and a reader does not invent one.
+### What to watch for
+- The Ref column makes the table about 100 columns wide.
+
+## Iteration 13 — ID-13 — 2026-12-25T09:37Z
+### What was done
+- CHANGELOG 1.36.0 entry completed, README roster paragraph and state example, PRD implementation_status in-progress, ARC-059 status line and decision 5 amendment drafted for the operator
+### What was learned
+- ARC-059 decision 5 as written contradicted decision 7 for hand-edited ids; the amendment records the operator's choice
+### What to watch for
+- The amendment is a draft until the operator accepts it; PRD acceptance checkboxes are ticked in review, not here
+

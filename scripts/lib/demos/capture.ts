@@ -128,6 +128,25 @@ function escapeRegExp(value: string): string {
  * each path in `replacements` (longest first, so a path is replaced before its
  * prefix) becomes its placeholder, spelled with forward or back slashes.
  */
+/**
+ * An agent reference is minted at random (ARC-059), so a capture that prints
+ * one would differ on every run. The returned function gives each distinct
+ * reference a fixed stand-in, numbered in the order the scenario first prints
+ * it, and keeps giving the same reference the same stand-in.
+ */
+export function referenceStabilizer(): (output: string) => string {
+  const seen = new Map<string, string>();
+  return (output) =>
+    output.replace(/arcane:agent:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, (reference) => {
+      let stable = seen.get(reference);
+      if (stable === undefined) {
+        stable = `arcane:agent:01900000-0000-7000-8000-${String(seen.size + 1).padStart(12, "0")}`;
+        seen.set(reference, stable);
+      }
+      return stable;
+    });
+}
+
 export function normalizeOutput(output: string, replacements: ReadonlyArray<readonly [string, string]>): string {
   let result = output.replace(/\r\n/g, "\n");
   const ordered = [...replacements].filter(([from]) => from.length > 0).sort((a, b) => b[0].length - a[0].length);
@@ -404,6 +423,7 @@ export async function captureScenario(scenario: DemoScenario, cliPath: string): 
       // The checkout the CLI runs from, should it ever print its own location.
       [dirname(dirname(cliPath)), "<arcane-cli>"],
     ];
+    const stabilize = referenceStabilizer();
     const events: DemoEvent[] = [];
     for (const [index, command] of scenario.commands.entries()) {
       const segments = await runCommand({
@@ -413,7 +433,7 @@ export async function captureScenario(scenario: DemoScenario, cliPath: string): 
         args: command.args,
         keys: command.keys ?? [],
       });
-      const normalized = segments.map((segment) => normalizeOutput(segment, replacements));
+      const normalized = segments.map((segment) => stabilize(normalizeOutput(segment, replacements)));
       events.push(...commandEvents(command, normalized, index === 0 ? 600 : 400));
     }
     events.push({ output: SHELL_PROMPT, holdMs: 1_500 });

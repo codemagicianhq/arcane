@@ -12,6 +12,7 @@ import {
   commandEvents,
   framesFromEvents,
   normalizeOutput,
+  referenceStabilizer,
   revealByLine,
   runCommand,
   stripEscapes,
@@ -76,6 +77,25 @@ if (process.argv.includes("--prompt")) {
   setInterval(() => {}, 1000);
 }
 `;
+
+describe("referenceStabilizer", () => {
+  const A = "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d";
+  const B = "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e";
+
+  it("numbers references in first-seen order and keeps each one's stand-in across calls", () => {
+    const stabilize = referenceStabilizer();
+    expect(stabilize(`${A} ${B} ${A}`)).toBe(
+      "arcane:agent:01900000-0000-7000-8000-000000000001 arcane:agent:01900000-0000-7000-8000-000000000002 arcane:agent:01900000-0000-7000-8000-000000000001",
+    );
+    expect(stabilize(B)).toBe("arcane:agent:01900000-0000-7000-8000-000000000002");
+  });
+
+  it("leaves template references and malformed references alone", () => {
+    const stabilize = referenceStabilizer();
+    const text = "arcane:template:01a2ac77-7437-74e1-9196-6c319208dff5 arcane:agent:not-a-uuid";
+    expect(stabilize(text)).toBe(text);
+  });
+});
 
 describe("normalizeOutput", () => {
   it("rewrites temporary paths to their placeholders, longest first, in either slash style", () => {

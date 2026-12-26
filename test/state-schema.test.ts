@@ -11,11 +11,11 @@ import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
 const ROOT = REPO_ROOT;
 
 describe("state schema (ST-02, ST-10)", () => {
-  it("carries the agreed $id, a 1.0.0 schema version and a closed envelope", async () => {
+  it("carries the agreed $id, a 1.1.0 schema version and a closed envelope", async () => {
     const schema = await loadSchema();
     expect(schema.$id).toBe(STATE_SCHEMA_ID);
     expect(STATE_SCHEMA_ID).toBe("urn:arcane:state:v1");
-    expect(STATE_SCHEMA_VERSION).toBe("1.0.0");
+    expect(STATE_SCHEMA_VERSION).toBe("1.1.0");
     expect(schema.additionalProperties).toBe(false);
   });
 
@@ -25,6 +25,29 @@ describe("state schema (ST-02, ST-10)", () => {
     const schema = await loadSchema();
     expect(schema.examples).toHaveLength(1);
     expect(validate(schema.examples![0])).toEqual([]);
+  });
+
+  it("declares the capability descriptor and rejects an action outside the vocabulary (AI-08)", async () => {
+    const validate = await compileStateSchema();
+    expect(minimalDocument().capabilities).toEqual({ observe: true, actions: [] });
+    for (const action of ["open", "resume", "instruct"]) {
+      expect(validate({ ...minimalDocument(), capabilities: { observe: true, actions: [action] } })).toEqual([]);
+    }
+    expect(validate({ ...minimalDocument(), capabilities: { observe: true, actions: ["delete"] } }).join("\n")).toContain("capabilities/actions/0");
+    expect(validate({ ...minimalDocument(), capabilities: { observe: true } }).join("\n")).toContain("actions");
+    expect(validate({ ...minimalDocument(), capabilities: { observe: "yes", actions: [] } }).length).toBeGreaterThan(0);
+    const without = minimalDocument() as Partial<StateDocument>;
+    delete without.capabilities;
+    expect(validate(without).join("\n")).toContain("capabilities");
+  });
+
+  it("is additive over 1.0.0: every key a 1.0.0 document required is still required, and nothing was retyped", async () => {
+    const schema = (await loadSchema()) as JsonSchema & { required: string[] };
+    for (const key of ["schema_version", "generated_at", "generator", "repository", "versions", "git", "indexes", "config", "registry", "features", "agents", "warnings"]) {
+      expect(schema.required).toContain(key);
+    }
+    const text = JSON.stringify(schema);
+    for (const key of ["definition", "name", "id", "epithet", "origin", "definition_revision"]) expect(text).toContain(`"${key}"`);
   });
 
   it("rejects a document with an extra envelope key", async () => {

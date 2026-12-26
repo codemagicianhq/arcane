@@ -67,11 +67,12 @@ Agents get persona names paired with a role. The persona name is the primary ide
 
 ### Assignment Rules
 
-- One persona name per agent, globally unique across all projects.
-- An agent may serve multiple projects but keeps the same name and role everywhere.
-- If an agent's role changes significantly, it gets a new name (don't reuse names for different roles).
-- If you collaborate with other operators who run their own Arcane instances, reserve names across instances so they don't collide.
-- **Enforcement: explicitly advisory prose (ARC-023) — no code checks persona-name uniqueness within a roster, across projects, or across Arcane instances; `agent-schema.ts`'s roster validation checks each entry's shape only.**
+- Unique persona names are recommended for clarity and are never identity. An agent's identity is its reference: the `ref` in its roster entry, `arcane:agent:<uuid>`, minted once when the agent joins a roster (ARC-059).
+- Two independent rosters may both have a Merlin. They are two agents, unless one is explicitly shared into the other roster; sharing is never inferred from a name, a role or an avatar.
+- A rename is a display change. Edit `name` in the roster: the reference, the `slug` and every output path stay where they are, and earlier `Persona-Ref:` trailers still resolve.
+- If an agent's role changes significantly, give it a new name (don't reuse names for different roles): that keeps a reader from mistaking one for the other.
+- If you collaborate with other operators who run their own Arcane instances, agreeing on distinct names avoids confusion in conversation. Nothing breaks when names collide, because references do not.
+- **Enforcement: executable check (ARC-023) — on a version 3 roster `agent-schema.ts` refuses a malformed or duplicate `ref`, a malformed or duplicate `slug`, and two entries that resolve to one OpenClaw workspace name, each as a hard error naming the entries; `spell agents sync` refuses to migrate a version 2 roster whose entries would share a slug or a workspace name. Persona-name uniqueness itself stays explicitly advisory prose: no code checks it within a roster, across projects, or across Arcane instances.**
 
 ### Default Roster (Arcane personas)
 

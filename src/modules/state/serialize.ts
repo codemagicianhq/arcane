@@ -127,12 +127,18 @@ export const STATE_SHAPE: ObjectShape = object({
         epithet: undefined,
         origin: undefined,
         definition_revision: undefined,
+        ref: undefined,
+        slug: undefined,
+        aliases: array(object({ value: undefined, context: undefined })),
+        derived_from: object({ template: undefined, revision: undefined }),
+        binding: undefined,
         accent: object({ primary: undefined, secondary: undefined }),
       }),
     ),
   }),
   security: object({ status: undefined, checked_at: undefined, roots: undefined, skipped: undefined, unlocked: undefined, failed: undefined,
     mode: undefined, audited: undefined, advisories: undefined, code: undefined, secrets: undefined, tool_gaps: undefined, excluded: undefined }),
+  capabilities: object({ observe: undefined, actions: array(undefined) }),
   warnings: array(undefined, []),
 });
 

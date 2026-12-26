@@ -6,6 +6,7 @@
  *   - targetDir/.arcane/agents/  — project's installed/customized definitions (used during sync)
  */
 
+import { createHash } from "node:crypto";
 import { readFile, readdir, access } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -97,6 +98,47 @@ export async function loadAllAgentDefinitions(
     definitions.push(validateAgentDefinition(parseYaml(content, filePath), filePath));
   }
   return definitions;
+}
+
+// ─── Bundled templates ────────────────────────────────────────────────────────
+
+/** `sha256:` + the hex digest of a file's bytes: the revision form ARC-059 uses for a definition. */
+export function contentRevision(content: string | Uint8Array): string {
+  return `sha256:${createHash("sha256").update(content).digest("hex")}`;
+}
+
+export interface BundledTemplate {
+  /** The template's own reference, `arcane:template:<uuid>`. */
+  ref: string;
+  /** The revision of the bundled file as this CLI ships it. */
+  revision: string;
+}
+
+/**
+ * The bundled role definitions that carry a template reference, by definition
+ * id (ARC-059 decision 6). `spell agents init` records each entry's lineage
+ * from this map and the v2 migration looks a definition id up in it. A file
+ * without `template_ref` is left out; a malformed one is a hard error, since
+ * it ships with the CLI.
+ */
+export async function loadBundledTemplates(assetsDir: string): Promise<Map<string, BundledTemplate>> {
+  const dir = join(assetsDir, "agents");
+  const templates = new Map<string, BundledTemplate>();
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return templates;
+  }
+  for (const file of entries.sort()) {
+    if (!file.endsWith(".yaml")) continue;
+    const filePath = join(dir, file);
+    const bytes = await readFile(filePath);
+    const definition = validateAgentDefinition(parseYaml(bytes.toString("utf8"), filePath), filePath);
+    if (definition.template_ref === undefined) continue;
+    templates.set(definition.id, { ref: definition.template_ref, revision: contentRevision(bytes) });
+  }
+  return templates;
 }
 
 // ─── Roster loaders ───────────────────────────────────────────────────────────

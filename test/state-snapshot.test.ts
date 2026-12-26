@@ -16,6 +16,7 @@ import {
   USERINFO_CREDENTIAL,
   buildConsumerFixture,
   buildHubFixture,
+  buildRosterV3Fixture,
   buildSelfHostedFixture,
 } from "./helpers/state-snapshot-fixtures.js";
 import { VERY_HEAVY_TEST_TIMEOUT } from "./helpers/timeouts.js";
@@ -38,6 +39,7 @@ let parent: string;
 let consumer: string;
 let hub: string;
 let selfHosted: string;
+let rosterV3: string;
 let noHome: string;
 
 beforeAll(async () => {
@@ -47,6 +49,7 @@ beforeAll(async () => {
   consumer = await buildConsumerFixture(parent);
   hub = await buildHubFixture(parent);
   selfHosted = await buildSelfHostedFixture(parent);
+  rosterV3 = await buildRosterV3Fixture(parent);
 }, VERY_HEAVY_TEST_TIMEOUT * 2);
 
 afterAll(async () => {
@@ -67,6 +70,7 @@ const cases: Array<{ name: string; dir: () => string; overrides?: Partial<Collec
   { name: "hub", dir: () => hub },
   { name: "hub-with-local-paths", dir: () => hub, overrides: { includeLocalPaths: true } },
   { name: "self-hosted", dir: () => selfHosted },
+  { name: "roster-v3", dir: () => rosterV3 },
 ];
 
 describe("state export snapshots (ST-09, ST-10, ST-11)", () => {
@@ -100,6 +104,21 @@ describe("state export snapshots (ST-09, ST-10, ST-11)", () => {
     expect(repos(plain).every((r) => !("local_path" in r))).toBe(true);
     expect(repos(withPaths).map((r) => r.local_path)).toEqual([FIXTURE_CLONE_PATH, null]);
     expect(serializeState(withPaths)).not.toContain(FOREIGN_CLONE_PATH);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("roster-v3: the entries carry their references and the hub's v2 entries carry nulls (AI-06)", async () => {
+    const v3 = await collectState(rosterV3, PACKAGE_VERSION, options());
+    expect(v3.agents?.schema).toBe("roster-v3");
+    expect(v3.agents?.entries.map((e) => [e.ref, e.slug, e.id])).toEqual([
+      ["arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d", "kellar", "main"],
+      ["arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e", "merlin", "merlin"],
+    ]);
+    const v2 = await collectState(hub, PACKAGE_VERSION, options());
+    expect(v2.agents?.schema).toBe("roster-v2");
+    for (const entry of v2.agents?.entries ?? []) {
+      expect(entry).toMatchObject({ ref: null, slug: null, aliases: [], derived_from: null, binding: null });
+    }
+    for (const doc of [v3, v2]) expect(doc.capabilities).toEqual({ observe: true, actions: [] });
   }, VERY_HEAVY_TEST_TIMEOUT);
 
   it("consumer: the remote URL is exported without its userinfo", async () => {

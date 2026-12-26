@@ -220,6 +220,7 @@ reviewer. PR completion has its own authority gate. A vote or commit sign-off do
 
    Agent: [runtime/tool name only -- claude, copilot, codex -- never a persona name]
    Persona: [roster identity operated as, ONLY if a roster exists (.arcane/agents.yaml) and one was assigned this session -- omit entirely otherwise, never guess]
+   Persona-Ref: [the Persona's `ref` from its roster entry (arcane:agent:<uuid>) -- present whenever Persona is present and the entry carries one; omit on a version 2 roster, never guess or mint one]
    Role: [Persona's own AgentDefinition.role value, resolved from the roster -- never typed by hand. Present only if Persona is present]
    Model: [model identifier, e.g., claude-opus-4-20250918 -- or `withheld` when the runtime forbids disclosing it]
    Model-Source: [self-reported -- marks Model/Agent as self-reported, not independently verified; or withheld-by-runtime, paired with Model: withheld -- see git-conventions.md, "When the runtime withholds the model"]
@@ -236,7 +237,7 @@ reviewer. PR completion has its own authority gate. A vote or commit sign-off do
    - Body is optional but useful for complex changes
    - Reference ADRs if applicable (e.g., "Implements ADR-028")
    - Trailers go after a blank line following the body (standard Git footer position)
-   - Without a repository-declared convention, required trailers for agent commits: `Agent`, `Model`, `Model-Source`, `Provider`. `Persona`/`Role` are conditional -- see `.arcane/governance/git-conventions.md`'s Agent Attribution Model for the full rule and the grading-probe example of what happens when `Role` is guessed instead of sourced.
+   - Without a repository-declared convention, required trailers for agent commits: `Agent`, `Model`, `Model-Source`, `Provider`. `Persona`/`Role` are conditional, and `Persona-Ref` goes with `Persona` whenever the roster entry carries a `ref` (roster v3; ARC-059 decision 11) -- see `.arcane/governance/git-conventions.md`'s Agent Attribution Model for the full rule and the grading-probe example of what happens when `Role` is guessed instead of sourced.
    - Without a repository-declared convention, required trailer for Arcane-vendored commits: `Vendor: arcane-cli`; include `Vendor-Version` only when derived from the installed CLI at commit time
    - If a run grant authorizes the commit, add `Approval: grant` and `Grant: <validated-grant-id>` to the resolved attribution trailers.
    - Human-authored commits: trailers are optional

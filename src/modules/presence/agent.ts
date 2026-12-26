@@ -3,22 +3,22 @@
  *
  * The only presence file that touches a roster. It works on resolved
  * profiles, the shape the agent-identity PRD's AI-07 gives `resolveRoster`,
- * from one provider. Today's provider reads a v2 roster through the state
- * export's `collectAgents`, which already applies the roster precedence and
- * computes `origin` and `definition_revision`: `slug` is the entry's v2 `id`,
- * `ref` is null and `aliases` is [] (ARC-060 decision 13). A reader never
- * mints a reference and never writes a roster (ARC-059 decision 5).
+ * from one provider: `resolveRoster`, which applies the roster precedence and
+ * computes `origin` and `definition_revision` (ARC-059 decision 8).
  *
- * TODO(agent-identity AI-02, AI-07): when the loader accepts roster v3,
- * replace `v2Profiles` with a provider over `resolveRoster`'s resolved
- * profiles; `matchAgent` and `defaultAgent` stay as they are.
+ * - On a v3 roster a profile carries the entry's own `ref`, `slug` and
+ *   `aliases`, so `--agent main` resolves through the `openclaw` alias.
+ * - On a v2 roster `slug` is the entry's v2 `id`, `ref` is null and `aliases`
+ *   is [] (ARC-060 decision 13). A reader never mints a reference and never
+ *   writes a roster (ARC-059 decision 5).
  *
  * No roster, a roster the loader refuses, an unmatched `--agent` and an
  * ambiguous one all yield the null block: the reporter never fails a spell
  * over a roster, and an identity is never guessed.
  */
 
-import { collectAgents } from "../state/agents.js";
+import { entryOpenClawId } from "../agent-identity.js";
+import { resolveRoster } from "../agents.js";
 import { nullAgentBlock, type AgentAlias, type AgentBlock } from "./types.js";
 
 export interface ResolvedProfile {
@@ -40,19 +40,18 @@ export interface AgentDeps {
   homeDir?: string;
 }
 
-/** Profiles from a v2 roster (ARC-060 decision 13). Empty when no roster applies or it cannot be loaded. */
-export async function v2Profiles(targetDir: string, homeDir?: string): Promise<ResolvedProfile[]> {
+/** Profiles from the resolved roster, v2 or v3. Empty when no roster applies or it cannot be loaded. */
+export async function rosterProfiles(targetDir: string, homeDir?: string): Promise<ResolvedProfile[]> {
   try {
-    const { agents } = await collectAgents(targetDir, homeDir === undefined ? {} : { homeDir });
-    if (agents === null) return [];
-    return agents.entries.map((e) => ({
-      ref: null,
-      slug: e.id,
-      name: e.name,
-      origin: e.origin,
-      definition_revision: e.definition_revision,
-      aliases: [],
-      definition: e.definition,
+    const { profiles } = await resolveRoster(targetDir, "repo", homeDir);
+    return profiles.map(({ entry, origin, definition_revision }) => ({
+      ref: entry.ref ?? null,
+      slug: entry.slug ?? entryOpenClawId(entry),
+      name: entry.name,
+      origin,
+      definition_revision,
+      aliases: (entry.aliases ?? []).map((a) => ({ value: a.value, context: a.context })),
+      definition: entry.definition,
     }));
   } catch {
     return [];
@@ -87,7 +86,7 @@ export function toAgentBlock(profile: ResolvedProfile | null): AgentBlock {
 }
 
 export async function resolveSessionAgent(targetDir: string, agentFlag: string | undefined, deps: AgentDeps = {}): Promise<AgentBlock> {
-  const provider = deps.profiles ?? ((dir: string) => v2Profiles(dir, deps.homeDir));
+  const provider = deps.profiles ?? ((dir: string) => rosterProfiles(dir, deps.homeDir));
   let profiles: ResolvedProfile[];
   try {
     profiles = await provider(targetDir);

@@ -82,3 +82,28 @@ describe("spell-commit-work.md: trailer template matches the split (I3/BC-27d)",
     expect(commitWork).toContain("Without a repository-declared convention, required trailers for agent commits: `Agent`, `Model`, `Model-Source`, `Provider`");
   });
 });
+
+describe("the Persona-Ref trailer (ARC-059 decision 11, agent-identity AI-09)", () => {
+  it("is a Conditional row of the Required Commit Trailers table, directly under Persona", () => {
+    const rows = gitConventions.split("\n").filter((line) => line.startsWith("| `"));
+    const persona = rows.findIndex((line) => line.startsWith("| `Persona`      | Conditional"));
+    expect(persona).toBeGreaterThanOrEqual(0);
+    const row = rows[persona + 1] ?? "";
+    expect(row.startsWith("| `Persona-Ref`  | Conditional | `arcane:agent:")).toBe(true);
+    expect(row).toContain("Present whenever `Persona` is present and the entry carries a `ref`");
+    expect(row).toContain("omitted on a version 2 roster");
+    expect(row).toContain("Never guessed");
+    // The rows this table had before are all still there.
+    for (const trailer of ["Agent", "Persona", "Role", "Model", "Model-Source", "Provider", "Task-Type", "Approval", "Grant", "Channel", "Risk-Class", "Request-ID", "Session", "Rollback-Ref"]) {
+      expect(rows.some((line) => line.startsWith(`| \`${trailer}\``))).toBe(true);
+    }
+  });
+
+  it("is in spell-commit-work's trailer template and its rules, with the same condition", () => {
+    const lines = commitWork.split("\n");
+    const persona = lines.findIndex((line) => line.trimStart().startsWith("Persona: [roster identity operated as"));
+    expect(lines[persona + 1]?.trimStart().startsWith("Persona-Ref: [the Persona's `ref` from its roster entry")).toBe(true);
+    expect(lines[persona + 1]).toContain("omit on a version 2 roster, never guess or mint one");
+    expect(commitWork).toContain("`Persona-Ref` goes with `Persona` whenever the roster entry carries a `ref`");
+  });
+});

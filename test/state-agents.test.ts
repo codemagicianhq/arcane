@@ -51,6 +51,9 @@ async function writeRoster(base: string, roster: AgentRoster, definitions: strin
   for (const id of definitions) await copyFile(join(ASSETS_AGENTS, `${id}.yaml`), join(base, "agents", `${id}.yaml`));
 }
 
+/** What every entry of a roster-v2 document carries for the 1.1.0 identity keys. */
+const NO_IDENTITY = { ref: null, slug: null, aliases: [], derived_from: null, binding: null };
+
 describe("collectAgents (ST-12, D10)", () => {
   it("exports a repository's own roster as roster-v2 with origin repo and sha256 definition revisions", async () => {
     const dir = await fixture("state-agents-repo");
@@ -68,13 +71,13 @@ describe("collectAgents (ST-12, D10)", () => {
         epithet: "the Archmage",
         origin: "repo",
         definition_revision: await sha256(join(dir, ".arcane", "agents", "architecture-lead.yaml")),
+        ...NO_IDENTITY,
       },
-      { definition: "qa-lead", name: null, id: "qa", epithet: null, origin: "repo", definition_revision: null },
+      { definition: "qa-lead", name: null, id: "qa", epithet: null, origin: "repo", definition_revision: null, ...NO_IDENTITY },
     ]);
     expect(warnings).toEqual(['agents: the definition file for "qa-lead" (qa) is missing from its definitions directory; definition_revision is null']);
-    for (const entry of agents!.entries) {
-      for (const v3 of ["ref", "slug", "aliases", "derived_from", "binding"]) expect(entry).not.toHaveProperty(v3);
-    }
+    // The export never mints: a v2 roster's identity keys are present and null (ARC-059 decision 9).
+    for (const entry of agents!.entries) expect(entry).toMatchObject(NO_IDENTITY);
     const validate = await compileStateSchema();
     const doc = await collectState(dir, "1.0.0", { online: false, includeLocalPaths: false });
     expect(validate(doc)).toEqual([]);
@@ -170,5 +173,79 @@ describe("spell state with a malformed roster (ST-12)", () => {
     const message = errorSpy.mock.calls[0][0] as string;
     expect(message).toContain("Invalid agent configuration in");
     expect(message).toContain("naming_strategy");
+  }, HEAVY_TEST_TIMEOUT);
+});
+
+describe("collectAgents on a roster v3 (AI-06, ARC-059 decision 9)", () => {
+  const TEMPLATE = "arcane:template:01a2ac77-7434-71c0-b319-8e05f2414489";
+  const V3: Record<string, unknown> = {
+    schema_version: 3,
+    naming_strategy: "arcanos",
+    agent_profile: "base",
+    openclaw: { enabled: false, workspace_root: "~/.openclaw/never-written" },
+    roster: [
+      {
+        ref: "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+        slug: "kellar",
+        name: "Kellar",
+        definition: "orchestrator",
+        aliases: [{ value: "main", context: "openclaw" }],
+        binding: "owned",
+      },
+      {
+        ref: "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e",
+        slug: "merlin",
+        name: "Merlin",
+        epithet: "the Archmage",
+        definition: "architecture-lead",
+        derived_from: { template: TEMPLATE, revision: null },
+        aliases: [],
+        binding: "owned",
+      },
+    ],
+  };
+
+  it("exports roster-v3 with each entry's own identity, and id as the OpenClaw id", async () => {
+    const dir = await fixture("state-agents-v3");
+    await writeManifest(dir, MANIFEST);
+    await writeRoster(join(dir, ".arcane"), V3 as unknown as AgentRoster, ["architecture-lead", "orchestrator"]);
+    const before = await readFile(join(dir, ".arcane", "agents.yaml"));
+
+    const { agents, warnings } = await collectAgents(dir);
+    expect(warnings).toEqual([]);
+    expect(agents?.schema).toBe("roster-v3");
+    expect(agents?.entries).toEqual([
+      {
+        definition: "orchestrator",
+        name: "Kellar",
+        id: "main",
+        epithet: null,
+        origin: "repo",
+        definition_revision: await sha256(join(dir, ".arcane", "agents", "orchestrator.yaml")),
+        ref: "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+        slug: "kellar",
+        aliases: [{ value: "main", context: "openclaw" }],
+        derived_from: null,
+        binding: "owned",
+      },
+      {
+        definition: "architecture-lead",
+        name: "Merlin",
+        id: "merlin",
+        epithet: "the Archmage",
+        origin: "repo",
+        definition_revision: await sha256(join(dir, ".arcane", "agents", "architecture-lead.yaml")),
+        ref: "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e",
+        slug: "merlin",
+        aliases: [],
+        derived_from: { template: TEMPLATE, revision: null },
+        binding: "owned",
+      },
+    ]);
+
+    const doc = await collectState(dir, "1.1.0", { online: false, includeLocalPaths: false });
+    expect((await compileStateSchema())(doc)).toEqual([]);
+    expect(doc.capabilities).toEqual({ observe: true, actions: [] });
+    expect((await readFile(join(dir, ".arcane", "agents.yaml"))).equals(before)).toBe(true);
   }, HEAVY_TEST_TIMEOUT);
 });

@@ -72,6 +72,68 @@ async function reported(dir: string, agent?: string): Promise<SessionRecord> {
   return (outcome as { record: SessionRecord }).record;
 }
 
+const V3_ROSTER = {
+  schema_version: 3,
+  naming_strategy: "arcanos",
+  agent_profile: "base",
+  openclaw: { enabled: false, workspace_root: "~/.openclaw/never-written" },
+  roster: [
+    {
+      ref: "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+      slug: "kellar",
+      name: "Kellar",
+      definition: "orchestrator",
+      aliases: [{ value: "main", context: "openclaw" }],
+      binding: "owned",
+    },
+    {
+      ref: "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e",
+      slug: "merlin",
+      name: "Merlin",
+      definition: "architecture-lead",
+      aliases: [],
+      binding: "owned",
+    },
+  ],
+};
+
+describe("a v3 roster on disk (PC-05; agent-identity AI-02, AI-07)", () => {
+  async function v3Repo(): Promise<string> {
+    const dir = await arcaneRepo("presence-agent-v3");
+    fixtures.push(dir);
+    await writeRoster(join(dir, ".arcane"), V3_ROSTER, ["orchestrator", "architecture-lead"]);
+    return dir;
+  }
+
+  it("--agent main resolves the openclaw alias to the entry's own slug and reference, through a report", async () => {
+    const dir = await v3Repo();
+    const record = await reported(dir, "main");
+    expect(record.agent).toEqual({
+      ref: "arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d",
+      slug: "kellar",
+      name: "Kellar",
+      origin: "repo",
+      definition_revision: await sha256(join(dir, ".arcane", "agents", "orchestrator.yaml")),
+      aliases: [{ value: "main", context: "openclaw" }],
+    });
+    expect((await compilePresenceSchema())("record", record)).toEqual([]);
+  }, HEAVY_TEST_TIMEOUT);
+
+  it("--agent <slug> and the orchestrator default report the same v3 identity fields", async () => {
+    const dir = await v3Repo();
+    const merlin = await resolveSessionAgent(dir, "merlin", { homeDir: home });
+    expect(merlin).toMatchObject({ ref: "arcane:agent:019a3f2c-7b1f-7d4a-9c0b-3e5f6a7b8c9e", slug: "merlin", aliases: [] });
+    expect((await resolveSessionAgent(dir, undefined, { homeDir: home })).slug).toBe("kellar");
+  });
+
+  it("never writes the roster", async () => {
+    const dir = await v3Repo();
+    const before = await readFile(join(dir, ".arcane", "agents.yaml"));
+    await resolveSessionAgent(dir, "main", { homeDir: home });
+    expect((await readFile(join(dir, ".arcane", "agents.yaml"))).equals(before)).toBe(true);
+  });
+});
+
 describe("a v2 roster fills the agent block (ARC-060 decision 13, PC-04)", () => {
   it("--agent <id> reports that entry's slug, name, origin and revision, with ref null and aliases []", async () => {
     const dir = await v2Repo();
@@ -203,13 +265,13 @@ describe("matching resolved v3 profiles at the seam (PC-05; on-disk v3 is the ag
 });
 
 describe("agent.ts is the only presence file that reads a roster", () => {
-  it("no other file under src/modules/presence imports the roster, the loader or the state agents collector", async () => {
+  it("no other file under src/modules/presence imports the roster, the loader or the state agents collector, and agent.ts reads through resolveRoster", async () => {
     const dir = join(REPO_ROOT, "src/modules/presence");
     for (const file of await readdir(dir)) {
       const source = await readFile(join(dir, file), "utf8");
       const imports = [...source.matchAll(/from "([^"]+)";/g)].map((m) => m[1] ?? "");
       const roster = imports.filter((i) => ["../agents.js", "../state/agents.js", "../agent-loader.js", "../agent-schema.js"].includes(i));
-      expect({ file, roster }).toEqual({ file, roster: file === "agent.ts" ? ["../state/agents.js"] : [] });
+      expect({ file, roster }).toEqual({ file, roster: file === "agent.ts" ? ["../agents.js"] : [] });
     }
   });
 });

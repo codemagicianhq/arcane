@@ -1,4 +1,5 @@
 id: security-ops
+template_ref: arcane:template:01a2ac77-7438-7258-844e-f99655beac39
 role: Security Operations
 category: quality
 

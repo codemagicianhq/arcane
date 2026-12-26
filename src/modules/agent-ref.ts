@@ -24,6 +24,19 @@ export type RefType = (typeof REF_TYPES)[number];
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ANY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/**
+ * Every well-formed reference in a string: a registered type and a version 7
+ * UUID, bounded so it is not cut out of a longer token. For the scanners
+ * (ARC-059 decision 12), which drop references from a line before matching.
+ * A fresh RegExp per call, because a global one carries `lastIndex`.
+ */
+export function wellFormedRefPattern(): RegExp {
+  return new RegExp(
+    `(?<![0-9a-z:-])arcane:(?:${REF_TYPES.join("|")}):[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![0-9a-z-])`,
+    "g",
+  );
+}
+
 export interface UuidV7Options {
   /** Milliseconds since the epoch. Defaults to `Date.now`. */
   now?: () => number;

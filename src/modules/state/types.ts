@@ -12,7 +12,7 @@
 
 import type { AgentAccent, ExternalProvider, HubRole, InstallScope, PushPolicy, TrackingMode, ContentSensitivity } from "../../types.js";
 
-export const STATE_SCHEMA_VERSION = "1.0.0";
+export const STATE_SCHEMA_VERSION = "1.1.0";
 export const STATE_SCHEMA_ID = "urn:arcane:state:v1";
 /** The schema's path under the assets directory (`src/assets/` in source, `dist/assets/` when packaged). */
 export const STATE_SCHEMA_ASSET_PATH = "schemas/state.schema.json";
@@ -175,11 +175,44 @@ export interface AgentEntry {
   origin: "repo" | "user";
   /** `sha256:` + hex digest of the role definition file; null with a warning when missing. */
   definition_revision: string | null;
+  /**
+   * The identity fields (1.1.0, ARC-059 decision 9). On a roster-v2 document
+   * they are null (`aliases`: []), because the export never mints; on
+   * roster-v3 they are the roster entry's own.
+   */
+  ref: string | null;
+  slug: string | null;
+  aliases: AgentEntryAlias[];
+  derived_from: { template: string; revision: string | null } | null;
+  binding: "owned" | "shared" | null;
   accent?: AgentAccent;
 }
 
+export interface AgentEntryAlias {
+  value: string;
+  context: "openclaw" | "slug";
+}
+
+/** The action identifiers a source may declare (ARC-059 decision 10); extended by decision record only. */
+export const CAPABILITY_ACTIONS = ["open", "resume", "instruct"] as const;
+export type CapabilityAction = (typeof CAPABILITY_ACTIONS)[number];
+
+/**
+ * What a client may do with a source (1.1.0, ARC-059 decision 10). `observe`:
+ * the source reports state or presence. `actions`: the actions it accepts. A
+ * client renders a control only for a declared action.
+ */
+export interface CapabilityDescriptor {
+  observe: boolean;
+  actions: CapabilityAction[];
+}
+
+/** The state export reports and accepts nothing. */
+export const STATE_CAPABILITIES: CapabilityDescriptor = { observe: true, actions: [] };
+
 export interface AgentsSection {
-  schema: "roster-v2";
+  /** Which roster shape is on disk: tells a client whether references are present. */
+  schema: "roster-v2" | "roster-v3";
   naming_strategy: string;
   agent_profile: string;
   entries: AgentEntry[];
@@ -198,5 +231,6 @@ export interface StateDocument {
   features: FeatureEntry[] | null;
   agents: AgentsSection | null;
   security?: import("../security.js").SecuritySummary;
+  capabilities: CapabilityDescriptor;
   warnings: string[];
 }

@@ -1,7 +1,7 @@
 ---
 title: "PRD: Agent identity — stable references and the roster v3 write path"
 status: draft
-implementation_status: planned
+implementation_status: in-progress
 tracking:
   tracking_mode: internal
   external_provider: null

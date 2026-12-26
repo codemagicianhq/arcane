@@ -324,6 +324,8 @@ Twelve legendary agents ship with Arcane — **the Arcanos**. Each is a **role**
 
 Use the roster as-is, rename them to your own universe, or define new roles entirely — it's just a starting point. <sub>Agent portraits © Code Magician LLC.</sub>
 
+**A name is a label; the reference is the identity.** Each roster entry in `.arcane/agents.yaml` (roster `schema_version: 3`) carries a `ref` such as `arcane:agent:019a3f2c-7b1e-7d4a-9c0b-3e5f6a7b8c9d`, minted once and never changed, and a `slug` that every generated agent file is named from. Change an agent's `name` and its files keep their paths. The entry also records `aliases` (for example OpenClaw's `main`), `derived_from` (the bundled role it started as) and `binding`. A roster written by an older version is migrated by `spell agents sync`, which writes the same files as before; `spell agents sync --dry-run` shows the rewrite first. Two entries with the same reference, slug or OpenClaw workspace name are refused rather than rendered over each other ([ARC-059](DECISIONS.md#arc-059--agent-identity-opaque-typed-references-roster-v3-by-write-path-only-and-a-neutral-identity-export)).
+
 ---
 
 ## Quick start
@@ -386,7 +388,7 @@ The document is derived, never authoritative, and deterministic: two runs differ
 
 ```json
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "generated_at": "2026-11-04T12:00:00.000Z",
   "generator": { "name": "arcane-cli", "version": "1.17.0" },
   "repository": { "root": "/home/dev/ordovica", "scope": "repo", "role": "consumer", "profile": "full" },
@@ -395,11 +397,11 @@ The document is derived, never authoritative, and deterministic: two runs differ
            "remote": { "provider": "github", "url": "https://github.com/ordovica/survey.git" }, "worktrees": [{ "path": ".", "branch": "sessions/2026-11-04-survey" }], "pull_request": null },
   "indexes": { "decisions": [{ "id": "ADR-001", "title": "Geothermal survey cadence", "status": "Accepted", "date": "2026-10-01", "anchor": "adr-001--geothermal-survey-cadence" }], "todos": { "open": 1, "done": 0, "items": [] }, "ideas": null, "done": null, "journal": [] },
   "config": { "tracking_mode": "internal", "external_provider": null, "push_policy": "open", "role": null, "business_root": null, "spell_scope": null, "content_sensitivity": null },
-  "registry": null, "features": [], "agents": null, "warnings": []
+  "registry": null, "features": [], "agents": null, "capabilities": { "observe": true, "actions": [] }, "warnings": []
 }
 ```
 
-The shape is the JSON Schema at [`src/assets/schemas/state.schema.json`](src/assets/schemas/state.schema.json) (`$id` `urn:arcane:state:v1`), shipped in the package as `dist/assets/schemas/state.schema.json`. Schema `1.0.0` is additive-only: a field is never removed or retyped; a breaking change is a new major version and a new decision record ([ARC-044](DECISIONS.md#arc-044--client-architecture-files-first-state-contract-and-a-local-presence-channel)).
+The shape is the JSON Schema at [`src/assets/schemas/state.schema.json`](src/assets/schemas/state.schema.json) (`$id` `urn:arcane:state:v1`), shipped in the package as `dist/assets/schemas/state.schema.json`. The schema is additive-only after `1.0.0`: a field is never removed or retyped; a breaking change is a new major version and a new decision record ([ARC-044](DECISIONS.md#arc-044--client-architecture-files-first-state-contract-and-a-local-presence-channel)). The current version is `1.1.0`, which added each agent's identity fields (`ref`, `slug`, `aliases`, `derived_from`, `binding`; `null` when the roster on disk is version 2, as `agents.schema` says) and a top-level `capabilities` descriptor, `{ observe: true, actions: [] }` for this export ([ARC-059](DECISIONS.md#arc-059--agent-identity-opaque-typed-references-roster-v3-by-write-path-only-and-a-neutral-identity-export)).
 
 To share an agent's display colors with consumers, add an optional `accent` pair to its roster entry in `agents.yaml`. Put `primary` and `secondary` under `accent` and quote six-digit hex strings such as `"#336699"`. `spell state --json` exposes the pair under `agents.entries[].accent` when present.
 
