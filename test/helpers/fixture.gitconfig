@@ -1,0 +1,9 @@
+# Read as the system-level git config by every fixture git call
+# (test/helpers/git-fixture.ts). Keep it to settings that make fixtures
+# deterministic; it must never carry identity or repository context.
+[maintenance]
+	auto = false
+[gc]
+	auto = 0
+[receive]
+	autogc = false
