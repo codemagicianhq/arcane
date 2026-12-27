@@ -25,6 +25,7 @@ jobs:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
           echo "event=$EVENT"
@@ -34,3 +35,11 @@ jobs:
           echo "pr_head_sha=$HEAD_SHA"
           echo "from_fork=$FROM_FORK"
           echo "author_association=$ASSOCIATION"
+          # Test 2 (look-alike check): this job fails for one named branch, so
+          # that a pull request from it can try to satisfy a required check of
+          # this name with a job of its own. The branch name is compared as
+          # data and never executed.
+          if [ "$HEAD_REF" = "sessions/2026-12-26-lookalike-check-test" ]; then
+            echo "Failing on purpose for the look-alike check test."
+            exit 1
+          fi
