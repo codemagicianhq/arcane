@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { createFixtureDir, removeFixtureDir, runGit } from "./helpers/git-fixture.js";
+import { createFixtureDir, fixtureGitEnv, removeFixtureDir, runGit } from "./helpers/git-fixture.js";
 
 /**
  * EF-34 negative regression: point GIT_DIR at a decoy repository (simulating
@@ -185,5 +185,60 @@ describe("EF-34 tripwire under a symlinked temp root", () => {
         await redirectGitDir(fixture, join(sibling, ".git"));
 
         expect(() => runGit(fixture, ["init"])).toThrow(/EF-34 tripwire/);
+    });
+});
+
+/**
+ * Git ends `commit`, `fetch` and the receiving side of `push` by starting
+ * `git maintenance run --auto --detach`, which outlives the command. In the
+ * self-hosted state fixture that background run repacked the bare upstream
+ * and deleted its loose objects while the next step cloned it, which failed
+ * `Sign-in tests (macos-26-intel)` at random (2026-12-26). Whether the run
+ * does anything depends on the git version and the repository's hashes; that
+ * it is started at all does not, so this reads git's own trace of the
+ * processes it started rather than waiting to see what a background run did.
+ */
+describe("fixture git starts no background maintenance", () => {
+    interface TraceEvent {
+        event: string;
+        argv?: string[];
+    }
+
+    function tracedGit(dir: string, args: string[], trace: string): void {
+        const env = { ...fixtureGitEnv(), GIT_TRACE2_EVENT: trace };
+        const result = spawnSync("git", args, { cwd: dir, encoding: "utf8", env });
+        if (result.status !== 0) throw new Error(result.stderr || `git ${args.join(" ")} failed`);
+    }
+
+    it("not after a commit, and not in the repository a push lands in", async () => {
+        const parent = await createFixtureDir("fixture-maintenance");
+        tempDirs.push(parent);
+        const trace = join(parent, "trace.jsonl");
+        const work = join(parent, "work");
+        const upstream = join(parent, "upstream.git");
+        await fs.mkdir(work);
+        await fs.mkdir(upstream);
+        runGit(upstream, ["init", "-q", "--bare", "-b", "main"]);
+        runGit(work, ["init", "-q", "-b", "main"]);
+        runGit(work, ["config", "user.name", "Arcane Tests"]);
+        runGit(work, ["config", "user.email", "arcane-tests@example.invalid"]);
+        runGit(work, ["config", "commit.gpgsign", "false"]);
+        await fs.writeFile(join(work, "README.md"), "# Fixture\n", "utf8");
+        runGit(work, ["add", "-A"]);
+
+        tracedGit(work, ["commit", "-q", "-m", "test: seed"], trace);
+        tracedGit(work, ["push", "-q", upstream, "main"], trace);
+
+        const started = (await fs.readFile(trace, "utf8"))
+            .split("\n")
+            .filter((line) => line.trim() !== "")
+            .map((line) => JSON.parse(line) as TraceEvent)
+            .filter((entry) => entry.event === "start")
+            .map((entry) => (entry.argv ?? []).join(" "));
+
+        // The trace reaches the far side of the push, where the upstream's
+        // maintenance would start: without this the next line proves nothing.
+        expect(started.some((argv) => argv.includes("receive-pack"))).toBe(true);
+        expect(started.filter((argv) => / (maintenance run|gc --auto)\b/.test(argv))).toEqual([]);
     });
 });

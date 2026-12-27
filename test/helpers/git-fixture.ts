@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export { createFixtureDir, removeFixtureDir } from "./fixture-dir.js";
 
@@ -13,6 +14,31 @@ export { createFixtureDir, removeFixtureDir } from "./fixture-dir.js";
 // was written. "/dev/null" is the portable choice across every platform git
 // itself runs on, including Windows.
 const GIT_NULL_CONFIG = "/dev/null";
+
+/**
+ * The one config file fixture git reads, as its system tier: it turns
+ * automatic maintenance off (`maintenance.auto`; `gc.auto` and
+ * `receive.autogc` for git old enough to run `git gc --auto` there instead).
+ *
+ * `git commit`, `git fetch` and -- on the receiving side of a `git push` --
+ * `git receive-pack` each finish by starting `git maintenance run --auto
+ * --detach`, which carries on in the background after the command returned.
+ * Git 2.55 estimates a repository's loose objects as 256 times the files in
+ * `objects/17` and repacks above 256, so a fixture whose pinned commit puts
+ * two objects in that one directory gets a background `git repack -d` that
+ * deletes loose objects under whatever the fixture runs next. The self-hosted
+ * state fixture is such a repository: its `git clone` of the bare upstream
+ * died with "failed to copy file to '.../objects/e6/2fb1...': No such file
+ * or directory" on the Intel Mac runner (pull requests 575 and 579,
+ * 2026-12-26). A fixture has no use for background maintenance, so none runs.
+ *
+ * It has to be a config file, not `-c` or GIT_CONFIG_COUNT: git clears those
+ * from the environment of the `receive-pack` it spawns for a push, and that
+ * process is the one that starts maintenance in the upstream. System rather
+ * than global, so `git config --global` in a fixture still has nowhere to
+ * write.
+ */
+const FIXTURE_SYSTEM_CONFIG = fileURLToPath(new URL("./fixture.gitconfig", import.meta.url));
 
 /**
  * EF-34: git exports repository-context environment variables (GIT_DIR, and
@@ -47,17 +73,17 @@ export interface FixtureGitDates {
     committerDate?: string;
 }
 
-function fixtureGitEnv(dates: FixtureGitDates = {}): NodeJS.ProcessEnv {
+export function fixtureGitEnv(dates: FixtureGitDates = {}): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of Object.keys(env)) {
         if (key.startsWith("GIT_")) delete env[key];
     }
-    // Absence of a global/system config is a normal, silent no-op for git --
+    // Absence of a global config is a normal, silent no-op for git --
     // pointing at the null device (not just a nonexistent path) is git's own
     // documented way to disable a config tier, and is what the EF-34 proposed
-    // fix specifies.
+    // fix specifies. The system tier is the fixtures' own file instead.
     env.GIT_CONFIG_GLOBAL = GIT_NULL_CONFIG;
-    env.GIT_CONFIG_SYSTEM = GIT_NULL_CONFIG;
+    env.GIT_CONFIG_SYSTEM = FIXTURE_SYSTEM_CONFIG;
     if (dates.authorDate) env.GIT_AUTHOR_DATE = dates.authorDate;
     if (dates.committerDate) env.GIT_COMMITTER_DATE = dates.committerDate;
     return env;
