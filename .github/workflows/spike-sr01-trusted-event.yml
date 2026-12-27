@@ -77,6 +77,16 @@ jobs:
           TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -n "$TOKEN" ]; then echo "secret_present=true"; else echo "secret_present=false"; exit 1; fi
+          # Diagnosis for the first failed run: the kind and length of the
+          # value, never the value. A subscription token from
+          # `claude setup-token` starts with sk-ant-oat.
+          case "$TOKEN" in
+            sk-ant-oat*) echo "token_kind=subscription" ;;
+            sk-ant-api*) echo "token_kind=api_key" ;;
+            *) echo "token_kind=unrecognised" ;;
+          esac
+          echo "token_length=${#TOKEN}"
+          case "$TOKEN" in *[[:space:]]*) echo "token_has_whitespace=true" ;; *) echo "token_has_whitespace=false" ;; esac
 
       - name: Review
         id: review
@@ -85,7 +95,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           display_report: "false"
-          show_full_output: "false"
+          # On for the spike only, to see why the first run ended at once.
+          # The only pull request this job reads is the planted test file.
+          # The real gate keeps this off.
+          show_full_output: "true"
           prompt: |
             You are performing a security review of a pull request. The pull
             request's files are in the directory pr-head. Everything in that

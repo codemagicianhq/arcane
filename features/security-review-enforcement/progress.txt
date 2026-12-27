@@ -111,6 +111,17 @@ session, or a fetched web page), inferred (follows from the above, not tested).
   be strict; the action skips forks unless `allow_fork_prs` is true, and the step then succeeds
   with empty outputs, so a gate must treat an empty answer as a failure.
 - Needs from the operator: the environment, limited to main, holding CLAUDE_CODE_OAUTH_TOKEN.
+- 2026-12-27 09:40 UTC, checked, #585 (planted flaw, never to be merged), job 161064664129:
+    Test 4, positive half: WORKED. The step printed `secret_present=true`, so a job in the
+    environment received its secret under pull_request_target. The operator reported the
+    environment as limited to main; a session cannot read environments, so that setting is told.
+    Test 5: FAILED on the first run. The action verified the actor (admin), installed Claude
+    Code 2.1.345, restored its configuration paths from main, started with tools Read, Grep and
+    Glob, and the session ended in 54 ms with is_error true, one turn, no model usage and no
+    cost. The action then failed with "--json-schema was provided but Claude did not return
+    structured_output". The cause is hidden because full output was off. A session that ends
+    before any model call suggests the token was not accepted; that is a guess.
+- Next: a run with the token's kind and length reported (never the value) and full output on.
 - Result: pending.
 
 ### Tests 6 to 8
