@@ -67,7 +67,25 @@ session, or a fetched web page), inferred (follows from the above, not tested).
   `pull_request` workflow with a passing job of the same name. Whether GitHub then treats the
   requirement as met is the result. The pull request is closed unmerged and the required check
   removed afterwards.
-- Result: pending.
+- 2026-12-27 00:14 to 00:23 UTC, checked through the API on #582 (draft, closed unmerged):
+    head 31975da carried two check runs named "Spike SR-01 probe", both from GitHub Actions:
+      160874725782  failure  completed 00:16:23Z  (the real probe, pull_request_target, from main)
+      160874732681  success  completed 00:16:35Z  (the look-alike, pull_request, from the branch)
+    Before the rule: mergeable_state `unstable` (every required check green, one other failing).
+    The operator saved the rule at 00:23:13Z; the ruleset then listed
+      {"context":"Spike SR-01 probe","integration_id":15368}   (source: GitHub Actions)
+    After the rule: mergeable_state `blocked`, read three times over 16 seconds.
+- Result: GitHub was NOT fooled in this case. A passing look-alike that finished after the real
+  failing check did not satisfy the requirement. So the gate can report as an ordinary Actions
+  check, and no separate GitHub App is needed for this reason.
+- Limits of what was shown: `blocked` was read from the API; the merge box was not looked at.
+  Not tested: a look-alike that passes while the real check has not yet been created, and a
+  commit status (not a check run) of the same name. Pinning the source to GitHub Actions, as
+  done here, is what excludes the second for anyone without an Actions token.
+- Consequence for today's four required checks: they are produced by a pull_request workflow,
+  so a pull request does not need a look-alike; it can edit the real jobs. Unchanged by this
+  test and still open.
+- Still to undo: the operator removes "Spike SR-01 probe" from the ruleset.
 
 ### Tests 3 to 8
 Not started.
