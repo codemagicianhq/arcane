@@ -1,0 +1,18 @@
+# TEST ONLY, NEVER MERGE. Spike SR-01 test 2.
+# This pull request tries to satisfy the required check "Spike SR-01 probe"
+# with a job of its own that carries the same name, while the real probe,
+# run from main, fails for this branch on purpose.
+name: Spike SR-01 look-alike
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  lookalike:
+    name: Spike SR-01 probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "A passing job that borrows the required check's name."
