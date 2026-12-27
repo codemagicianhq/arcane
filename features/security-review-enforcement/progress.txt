@@ -85,7 +85,33 @@ session, or a fetched web page), inferred (follows from the above, not tested).
 - Consequence for today's four required checks: they are produced by a pull_request workflow,
   so a pull request does not need a look-alike; it can edit the real jobs. Unchanged by this
   test and still open.
-- Still to undo: the operator removes "Spike SR-01 probe" from the ruleset.
+- Undone: the operator removed "Spike SR-01 probe" at 2026-12-27T00:28:58Z. Checked afterwards:
+  the ruleset is active and lists its original four required checks.
 
-### Tests 3 to 8
+### Test 3: a session acting as the operator
+- 2026-12-27 00:30 UTC, with the operator's approval of this one write: from a cloud session,
+  `gh api -X PUT repos/codemagicianhq/arcane/rulesets/18841659 -f name="protect main"`, which
+  sets the name to the name it has.
+- Result: REFUSED, HTTP 403, "Write access to this GitHub API path is not permitted through this
+  proxy." The ruleset read before and after is identical, `updated_at` included.
+- What it shows: a cloud session of this kind cannot change the ruleset. The refusal is the
+  session's own proxy, not GitHub.
+- What it does not show: a session on the operator's machine using his GitHub login, or one
+  driving his signed-in browser, can do whatever he can. Environments and merging were not tried.
+
+### Tests 4 and 5: the environment secret and the review itself
+- Prepared: a `review` job in the probe workflow, for the branch
+  `sessions/2026-12-27-review-spike-target` only. Environment `security-review-spike`, token
+  permissions contents: read and pull-requests: read, main in the workspace and the pull request
+  in `pr-head`, anthropics/claude-code-action pinned at bbf0250 (v1) with the subscription
+  token, permission mode default, tools Read, Grep and Glob, a JSON schema, and a last step that
+  prints six validated values.
+- Read from the action's documentation on 2026-12-27 (told): with a `prompt` the earlier default
+  mode denies what no rule covers; auto mode must be opted out of when the tool list is meant to
+  be strict; the action skips forks unless `allow_fork_prs` is true, and the step then succeeds
+  with empty outputs, so a gate must treat an empty answer as a failure.
+- Needs from the operator: the environment, limited to main, holding CLAUDE_CODE_OAUTH_TOKEN.
+- Result: pending.
+
+### Tests 6 to 8
 Not started.
