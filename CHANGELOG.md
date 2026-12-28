@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.36.2] - 2026-12-28
+
+### Changed
+
+- Security: `spell security readiness` now finds the threat model of Arcane's own source checkout. It read the `security.threat_model` setting only from a root `.arcane.json`, which that checkout does not have, so its changes were always assessed against the generic fallback. The setting is now also read from `src/assets/.arcane.json` when that file declares `selfHosted: true` and `tracking_mode: "internal"`, the rule the readiness declaration already followed. A root `.arcane.json` still wins, the configured path is checked for safety as before, and installed projects are unaffected.
+
 ## [1.36.1] - 2026-12-26
 
 ### Fixed

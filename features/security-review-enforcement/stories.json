@@ -36,7 +36,7 @@
       "priority": 2,
       "passes": true,
       "assignedTo": "claude",
-      "testEvidence": "test/security-readiness.test.ts: 13 of 13 pass, including the new case 'resolves the threat model through the self-hosted manifest' (configured, both ignored forms, missing file, unsafe path, root manifest precedence). tsc and eslint clean on the two files. Line coverage of security-readiness.ts from this test file alone is 80%; the full suite was not run in the cloud container."
+      "testEvidence": "test/security-readiness.test.ts: 13 of 13 pass, including the new case 'resolves the threat model through the self-hosted manifest' (configured, both ignored forms, missing file, unsafe path, root manifest precedence). tsc and eslint clean on the two files. Version bumped to 1.36.2 after CI's version check failed on the first push. Line coverage of security-readiness.ts from this test file alone is 80%; the full suite was not run in the cloud container."
     },
     {
       "id": "SR-03",
