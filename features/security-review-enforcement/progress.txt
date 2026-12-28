@@ -189,6 +189,16 @@ session, or a fetched web page), inferred (follows from the above, not tested).
 - Result: WORKED as a sink, and it FAILS the rule that finding text must not be public. For a
   finding on a line the pull request changes, GitHub publishes the message on the pull
   request to everyone. D6 cannot be adopted as written.
+- CORRECTION, 2026-12-28, my error: the result line above is wrong where it says the test
+  "FAILS the rule" and that "D6 cannot be adopted as written". Revision 4's D6, which the
+  operator confirmed, already said findings on a pull request's own lines are shown on it and
+  called that a relaxation of the earlier rule. The test confirms D6. What it adds: the text
+  is readable without signing in, and the author's session can read it from the pull request
+  but cannot read alerts. Also withdrawn: the line below saying GitHub's check "could serve
+  as, or beside, the required check". A pull request's own workflow from a branch of this
+  repository could upload SARIF under the same tool name (inferred, not tested), and test 2
+  showed only that a failing real check still blocks, not that a check cannot be imitated.
+  Architecture revision 5 carries the corrected reading under D6.
 - Not tested: a finding on a line the pull request does not change (inferred, not checked:
   no comment, so not published); a SARIF whose message is a neutral sentence with the detail
   held elsewhere; what happens to the alert after the pull request closes; a fork.
