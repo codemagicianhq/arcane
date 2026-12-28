@@ -150,8 +150,23 @@ session, or a fetched web page), inferred (follows from the above, not tested).
     5. Usage is reported as a dollar figure (0.22 for this run) even on a subscription token;
        that it draws on the plan and not on API billing is told by the documentation, and
        `apiKeySource: none` is consistent with it. The operator can confirm on his usage page.
-- Not yet run: test 4's negative half (a pull_request run from a branch that edits the workflow
-  must not receive the secret). #585 is closed unmerged.
+- #585 is closed unmerged.
+
+### Test 4, negative half: a pull request's own workflow reaching for the token (2026-12-28)
+- Checked. #588 (closed unmerged) added `.github/workflows/spike-sr01-secret-reach.yml`, a
+  `pull_request` workflow whose one job named the environment `security-review-spike` and
+  reported only whether `CLAUDE_CODE_OAUTH_TOKEN` arrived.
+- Checked: run 52244327762, job 161560765128, concluded failure one second after it started,
+  with no runner assigned and no step run. Its two annotations: `Branch "refs/pull/588/merge"
+  is not allowed to deploy to security-review-spike due to environment protection rules.` and
+  `The deployment was rejected or didn't satisfy other protection rules.`
+- Result: REFUSED. GitHub rejected the job before any of the pull request's code ran, so the
+  token was never handed over. With the positive half, the environment's branch limit is now
+  observed from both sides and no longer only told.
+- Limits: one attempt, from a branch in this repository, on the `pull_request` event. Not
+  tried: a fork, or a workflow on another event. The limit holds only while the environment
+  keeps its branch rule; anyone who can edit the environment can remove it, and a session
+  cannot read that setting to notice.
 
 ### Tests 6 to 8
 Not started.
