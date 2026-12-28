@@ -181,3 +181,43 @@ jobs:
           fi
           echo "read_back=allowed alerts=$(jq length <<<"$alerts")"
           jq -r '.[] | "alert number=\(.number) state=\(.state) rule=\(.rule.id) path=\(.most_recent_instance.location.path) line=\(.most_recent_instance.location.start_line)"' <<<"$alerts"
+
+  # Test 8: can a job run from main pick the artifact of the feed workflow's latest
+  # successful run on main, and can the built-in token run the collector's advisory query?
+  feed:
+    name: Spike SR-01 feed consumer
+    if: github.event.pull_request.head.ref == 'sessions/2026-12-28-feed-artifact-target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          if ! run=$(gh api "repos/$REPO/actions/workflows/spike-sr01-feed.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0]' 2>&1); then
+            echo "select_run=refused"; echo "$run"; exit 0
+          fi
+          if [ "$run" = null ] || [ -z "$run" ]; then echo "select_run=none"; exit 0; fi
+          jq -r '"select_run=found id=\(.id) event=\(.event) head_branch=\(.head_branch) head_repo=\(.head_repository.full_name) path=\(.path) head_sha=\(.head_sha) created_at=\(.created_at)"' <<<"$run"
+          id=$(jq -r .id <<<"$run")
+          if ! art=$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name == "spike-feed")' 2>&1); then
+            echo "list_artifact=refused"; echo "$art"; exit 0
+          fi
+          jq -r '"list_artifact=found id=\(.id) expired=\(.expired) digest=\(.digest) run_branch=\(.workflow_run.head_branch)"' <<<"$art"
+          aid=$(jq -r .id <<<"$art")
+          if ! gh api "repos/$REPO/actions/artifacts/$aid/zip" > feed.zip 2> dl.err; then
+            echo "download=refused"; cat dl.err; exit 0
+          fi
+          echo "download=ok zip_sha256=$(sha256sum feed.zip | cut -d' ' -f1)"
+          unzip -o -q feed.zip && echo "feed_sha256=$(sha256sum feed.json | cut -d' ' -f1)"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if out=$(gh api graphql -f query='query { securityVulnerabilities(ecosystem: NPM, first: 3) { nodes { package { name } advisory { ghsaId } } pageInfo { hasNextPage } } }' 2>&1); then
+            echo "advisory_query=allowed nodes=$(jq '.data.securityVulnerabilities.nodes | length' <<<"$out") more=$(jq '.data.securityVulnerabilities.pageInfo.hasNextPage' <<<"$out")"
+          else
+            echo "advisory_query=refused"; echo "$out"
+          fi
