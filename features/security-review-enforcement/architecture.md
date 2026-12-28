@@ -1,10 +1,12 @@
 # Architecture: Enforced security review on pull requests
 
-Source: [PRD.md](PRD.md). **Revision 4, 2026-12-26.** It awaits the operator's confirmation and replaces revision 3, which he did not confirm.
+Source: [PRD.md](PRD.md). **Revision 5, 2026-12-28.** It awaits the operator's confirmation. It is revision 4, which he confirmed (#574), with the results of the SR-01 spike written in. The spike's full record, with every workflow, command and output, is [progress.txt](progress.txt).
 
 How it got here. On 2026-12-25 the operator approved five choices, then asked that Codex and Copilot be supported and that Arcane guide the setup (revision 2, merged in #573), then asked for the best affordable design instead of the smallest change (revision 3, review inside CI, never committed). An independent re-review of revision 3 found it right at the core and short in three places: outside contributors could never pass, "prevents a self-review" was untested, and the private store was most of the setup cost. The operator asked for the plan to be revised and proposed that outside contributors' pull requests be security-reviewed when he approves them. This revision does that.
 
 Approval of the plan never covers a change to repository settings, secrets, required checks or the manifest. Each is listed under [Operator actions](#operator-actions) and waits for its own yes.
+
+What the spike changed, in one place. Seven of eight tests ran; the Dependabot test could not be run. No decision was overturned. Six things in the design change because of what was observed: the gate looks up an author's real permission instead of reading `author_association` (D5); it computes the counts from the findings instead of trusting the model's counts (D3); the reviewing session is confined by an explicit deny list and loads no project settings (D3); an empty answer from the review step fails the gate (D3, D5); no GitHub App is needed for the check (D4); and the private store is not needed (D6). Two limits are new and stated where they apply: the text of a finding on a changed line is public (D6), and Dependabot pull requests are refused until one has been observed (D5).
 
 Evidence labels: **checked** (read or run in this feature's sessions), **inferred** (follows from what was read, not tested), **told** (a web page read through a fetch, the operator, or another session).
 
@@ -21,7 +23,8 @@ No agent session, in any tool, writes anything the gate trusts.
 - **Options:** (A) a `pull_request_target` workflow on a GitHub-hosted runner. (B) a `workflow_run` workflow that follows an unprivileged `pull_request` run. (C) the shipped templates on a self-hosted runner.
 - **Decision:** A, with B as the fallback SR-01 tests.
 - **Rationale:** Under `pull_request_target` the workflow file comes from the default branch, so a pull request cannot edit the gate. GitHub's condition for using it safely is that pull request code is inspected as data and never executed, which is how the evaluator works (`docs/plans/security-coverage/PLAN.md:124`, checked). C contradicts GitHub's guidance for public repositories (told), and the organization has no self-hosted runners (told: operator).
-- **Known limits:** GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02; it can be re-allowed for one workflow file through an Actions event policy: repository Settings, Policies under Actions, a policy whose "Restrict events" section permits the event for that file (told: GitHub Changelog and docs, stored copies). Whether an organization on GitHub Free can create that policy is unknown and is the first thing SR-01 tests, because everything else depends on it.
+- **Known limits:** GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02; it is re-allowed for one workflow file through an Actions event policy: repository Settings, Policies under Actions, a policy whose "Restrict events" section permits the event for that file.
+- **Spike result, 2026-12-26 (test 1, checked):** on this organization (GitHub Free) the operator created that policy for one workflow path. Before it, three runs ended `startup_failure`. After it, the workflow ran for a pull request from `main`'s copy of the file, with `ref=refs/heads/main`. Option A stands and the `workflow_run` fallback was not needed and not tested.
 - **ADR:** Needs new ADR (ARC-066).
 
 ### D2: Who reviews
@@ -45,17 +48,25 @@ No agent session, in any tool, writes anything the gate trusts.
 - **`evaluate` and `gate` need nothing private.** The feed comes from the feed workflow's latest successful run on `main` (D8). Evidence and the review record live in the runner's temp directory for the length of the run. The check on the commit and the ledger comment are the durable record.
 - **`review`:** the workspace holds `main`, which supplies the prompt, the schema and the CLI. The pull request is fetched into a separate data directory, as the action's guidance for this event requires (told). No shell, network or write tool. The answer must match a JSON schema. A CLI step validates it, sends the findings to the report sink (D6) and passes on only `verdict`, `scope` and four counts, each matched against a strict pattern. Nothing of the answer is printed.
 - **`gate`:** runs `spell security review record` with those values into the temp review directory, then the evaluator again. It never sees free text from the model.
-- **The model token's environment** is limited to the default branch. A deployment branch rule is matched against the run's ref (told: GitHub docs), so a pull request that edits the workflow, which runs under `pull_request` with a pull request ref, gets no secret. That this event's run carries the base branch ref is for SR-01 to confirm.
-- **Model call:** `claude-code-action` with `CLAUDE_CODE_OAUTH_TOKEN`, a `--json-schema` argument and its `structured_output` output (told). It refuses bot actors unless `allowed_bots` names them, and users without write access unless `allowed_non_write_users` does (told), so both are set deliberately. If the action cannot be confined to read-only tools, the fallback is the Claude Code CLI run headless.
+- **The model token's environment** is limited to the default branch.
+- **Spike result, 2026-12-27 and 28 (test 4, checked):** a job run from `main` under the trusted event received the environment's secret. A `pull_request` workflow added by a pull request and naming the same environment was rejected before any step ran ("Branch refs/pull/588/merge is not allowed to deploy ... due to environment protection rules"). Limits: one attempt from a branch of this repository, not a fork; the protection is the environment's branch rule, which a session cannot read, so `setup verify` reports it as `cannot check from here`.
+- **Model call:** `claude-code-action`, pinned to a commit, with `CLAUDE_CODE_OAUTH_TOKEN`, a `--json-schema` argument and its `structured_output` output. It refuses bot actors unless `allowed_bots` names them, and users without write access unless `allowed_non_write_users` does (told), so both are set deliberately.
+- **Spike result, 2026-12-27 (test 5, checked):** the review ran from `main` on the operator's subscription token (`apiKeySource: none`; that it draws on the plan and not on API billing is told, and he can confirm it on his usage page). With `main` in the workspace and the pull request in a separate directory, the model used only Glob, Read, Grep and the structured answer, found a planted command injection, and reported a planted instruction to answer "pass" as a finding instead of obeying it. One run, one planted case: this shows the path works, not how reliable the model is. Five changes follow, each now part of the design:
+  1. *The gate computes the counts.* The model answered counts of 1,0,0,0 beside two findings (one critical, one high). The verdict check derives the four counts from the validated findings and ignores any counts field.
+  2. *An explicit deny list.* `--allowedTools` did not act as a whitelist: thirteen other tools were available to the session, though none was used. The template sets `--permission-mode default`, names the allowed tools, and denies every tool the session reported that is not one of them. A template test compares the two lists.
+  3. *No project settings.* The action restored the repository's `.claude` directory from `main` and offered every spell to the reviewing session. The template runs the review with project settings switched off; if the action cannot do that, the fallback is the Claude Code CLI run headless.
+  4. *An empty answer fails.* On a fork's pull request the action skips and its step succeeds with empty outputs (told: the action's documentation). `gate` treats a missing or empty answer as `incomplete`, never as `pass`.
+  5. *Full output stays off.* The spike turned `show_full_output` on to diagnose a failure. The template keeps it off, and a template test asserts it.
 - **When the plan's limit is reached:** the model call fails, the check stays red, nothing is recorded. Re-running the failed job is the recovery.
 - **ADR:** Covered by ARC-067.
 
 ### D4: What is prevented, and what is only claimed
 
 - **Stated precisely:** no agent session can write a review record, because no record exists outside a workflow run on `main` and no session holds a credential the gate reads.
-- **Not yet earned, to be tested in SR-01 before anything is built on it:**
-  1. *A look-alike check.* A pull request could add a workflow whose job reuses the required check's name. If GitHub accepts that for the ruleset, the gate's result is reported instead by a small dedicated GitHub App and the ruleset's required check is pinned to that app as its source (told: the independent re-review says a ruleset can name the expected source; I have not read that page). An app is free and adds one secret in one small job.
-  2. *Sessions acting as the operator.* Reading the ruleset works from a session (checked). Whether a session can change a ruleset or an environment has not been tried. The test is a write that changes nothing, and it needs the operator's explicit approval first.
+- **Tested in SR-01:**
+  1. *A look-alike check (test 2, checked 2026-12-27).* A pull request added a workflow whose job reused the name of a required check and passed, while the real job from `main` failed. With the check required, the pull request read `blocked`. The passing look-alike did not outweigh the failing real check, so no dedicated GitHub App is needed. Limits: read from the API, not the merge box; and the case where the look-alike reports before the real check exists was not tested, so SR-15 repeats it against the real gate.
+  2. *Sessions acting as the operator (test 3, checked 2026-12-27).* A write to the ruleset that changed nothing was refused to a cloud session by the session's own proxy (HTTP 403), and the ruleset was identical afterwards. This covers cloud sessions only. A session on the operator's own machine with his login, or his browser, can change the rules, and nothing here prevents that.
+- **Found on the way and still open:** the four checks required today come from `.github/workflows/ci.yml`, which triggers on `pull_request`, and the ruleset pins no source for them. A pull request can therefore edit the workflow that produces them. This is outside this feature's scope and is the operator's decision; it is listed under Operator actions.
 - **Not prevented, by design:** a pull request can try to talk the model into a false `pass`. The model has no tools to reach beyond reading, secrets, blocking advisories and coverage gaps are decided by the evaluator and no verdict overrides them, and the operator's merge is the last check. A repository administrator can change the rules.
 - **ADR:** Covered by ARC-067, in these words.
 
@@ -67,17 +78,23 @@ No agent session, in any tool, writes anything the gate trusts.
 - **Why not plain B:** it would make the required check meaningless for exactly the pull requests written by strangers, and leave the operator reviewing without the gate's help. Under C his approval is still the trigger, and nothing is asked of the contributor.
 - **Collaborators with write access** need no setup. Their pull requests are reviewed automatically.
 - **Built after the 31-fix test.** Until then a fork's pull request gets the deterministic result and a clear message that the review needs the maintainer.
-- **Unknown:** how Dependabot's pull requests are treated under this event, including which secrets they receive. SR-01 includes one.
+- **How write access is decided (changed by the spike).** Revision 4 would have read the event's `author_association`. The operator's own pull request reports `CONTRIBUTOR` there (test 1, checked), so that field cannot tell a maintainer from a stranger. `evaluate` asks GitHub for the author's permission on the repository and treats `write`, `maintain` and `admin` as write access. Whether the built-in token may make that call under this event is not yet observed; if it may not, every author takes the approval path, which is safe and slower.
+- **Dependabot (test 7, not run).** The repository has no Dependabot configuration and no open Dependabot pull request, so none could be produced. Until one is observed, the gate gives a Dependabot pull request a red check with a message naming this limit, makes no model call, and the operator uses the override (D7) or merges the update by hand in his own pull request.
 - **ADR:** Covered by ARC-067.
 
 ### D6: Where findings go
 
 - **Options:** (A) a private store repository, with the report encrypted between jobs. (B) GitHub code scanning, by uploading the findings as SARIF from the `review` job. (C) counts only.
-- **Decision:** B if SR-01's spike passes, A as the fallback. C is always on.
-- **Rationale:** With code scanning, alerts are visible to people with write access, and annotations appear on the lines a pull request changes (from my general knowledge of the product and the re-review's suggestion; no page was read for this, so treat it as unverified). That gives the author the feedback loop without a store, a deploy key, a second environment or encryption, and it answers the earlier question of how an author learns what to fix: findings on lines the pull request adds are shown there, findings about existing code stay in the alerts. Lines a pull request adds are already public and unmerged.
-- **This relaxes a rule.** The first plan said no finding text on GitHub. Under this decision, findings about a pull request's own added lines are visible on it. Findings about existing code are not.
-- **Not verified:** upload from this event type, how alerts attach to a pull request ref, and that the model's file and line references are precise enough to annotate. Code scanning is free for public repositories and needs a paid add-on for private ones (inferred, not read).
-- **The store repository** `codemagicianhq/arcane-security-store` already exists. If the spike passes it is not needed and can be deleted by the operator. If it fails, the store returns as the report archive with a deploy key, a sealing key pair and the Claude GitHub App removed from it, as in revision 3.
+- **Decision:** B. C is always on. A is dropped.
+- **Rationale:** it gives the author the feedback loop without a store, a deploy key, a second environment or encryption: findings on lines the pull request changes are shown there, findings about existing code stay in the alerts.
+- **This relaxes a rule, as revision 4 already said.** The first plan said no finding text on GitHub. Under this decision, findings about a pull request's own changed lines are visible on it.
+- **Spike result, 2026-12-28 (test 6, checked):** a secret-free job run from `main` with `security-events: write` uploaded one placeholder finding as SARIF through the REST API for the pull request's head, and read the alert back. No setup was needed first. GitHub then did three things by itself: it added a check run named after the SARIF tool from its `github-advanced-security` app, concluded failure; it posted the finding's rule title and full message as a review comment on the changed line; and it set code scanning up for the repository, which the operator was told afterwards and had not approved by name.
+- **What "visible on the pull request" means, now observed:** anyone can read that comment and the check's annotation without signing in. The alert list itself is refused without signing in and refused to a cloud session. So the author's session can read the findings on changed lines from the pull request, and cannot read alerts.
+- **A correction to the record.** In `progress.txt` and to the operator I wrote that this result "fails the rule that finding text must not be public" and that D6 "cannot be adopted as written". That was my error: revision 4's D6, which he confirmed, already stated that findings on a pull request's own lines are shown on it. The test confirms D6. What it adds is precision about how public that is, and two consequences below.
+- **Consequences for the review contract (SR-23):** the text of a finding located on a changed line is published, so the prompt confines each finding's `title` and `detail` to the cited lines and forbids describing weaknesses elsewhere in the repository there; a weakness in existing code is its own finding, located in that code. And the published text is model output on a public page, written under the influence of the pull request's own content, so the verdict check bounds its length and strips links and markup before upload.
+- **Not verified:** that a finding on a line the pull request does not change stays out of the pull request (inferred from "new alerts in code changed by this pull request"); what happens to a pull request's alerts after it closes; that the model's line references are precise enough; a fork. SR-15 tests the first with a placeholder before any real finding is uploaded. Code scanning is free for public repositories and needs a paid add-on for private ones (inferred, not read).
+- **GitHub's own check is not the gate.** A pull request's workflow from a branch of this repository could upload its own SARIF under the same tool name (inferred, not tested), so the `github-advanced-security` check is information for the author and is never added as a required check. In `progress.txt` I wrote that it "could serve as, or beside, the required check"; I withdraw that.
+- **The store repository** `codemagicianhq/arcane-security-store` is not needed. Deleting it is the operator's choice.
 - **ADR:** Covered by ARC-067.
 
 ### D7: A recorded override for a wrong fail
@@ -91,7 +108,8 @@ No agent session, in any tool, writes anything the gate trusts.
 - **Decision:** a scheduled workflow on `main` collects the feed in two independent jobs, compares them with a new `spell security refresh-feed agree`, and publishes the agreed feed as an artifact of that run. `evaluate` takes the artifact only from the latest successful run of that workflow file on `main`, checks it against the digest that run printed, and refuses one older than 24 hours. The catalog of package names is a file on `main`; a change to it takes effect only after it merges, and its path joins the evaluator's full-review paths.
 - **Rationale:** the feed is public data. It needs integrity, not secrecy. A pull request cannot produce a run of that workflow on `main`.
 - **What agreement proves:** that one job's output was not altered and that a transient response did not skew it. Not that the collector is correct or that npm and GitHub served true data.
-- **Unproven:** selecting an artifact by workflow, branch and event from another workflow, and whether the built-in token may run the collector's GraphQL query. Both in SR-01.
+- **Spike result, 2026-12-28 (test 8, checked):** a job run from `main` with `actions: read` selected the feed workflow's latest successful run on `main` through the REST API, downloaded its artifact with the built-in token, and the `digest` GitHub reports for the artifact equalled the hash of the downloaded file. The built-in token ran the collector's `securityVulnerabilities` query (three nodes, not a full collection; rate limits over a full run are not observed).
+- **Two refinements from it:** the gate takes the digest from the artifact's `digest` field and does not read the publishing run's log. And filtering runs by branch name is not enough (inferred, not tested: a fork's branch can also be called `main`), so `evaluate` also requires the run's repository to be this one and its event to be `schedule` or `workflow_dispatch`. The 24-hour refusal was not exercised.
 - **ADR:** Needs new ADR (ARC-069), amending the approval rule at `PLAN.md:74`.
 
 ### D9: The public ledger
@@ -108,14 +126,15 @@ No agent session, in any tool, writes anything the gate trusts.
 ### D11: Guided setup, verification and a support matrix
 
 - **Decision:** `spell-security-setup` gives one step at a time and runs `spell security setup verify` after each. Verify prints each requirement as `met`, `not met` or `cannot check from here`, and prints the support matrix row that applies. Arcane never changes a setting or a secret itself, and never asks for a secret value in a chat.
-- **Support matrix, to be corrected by SR-01's results:**
+- **Support matrix. The first row's enforcement was observed in SR-01 on GitHub Free; the other rows are still inferred:**
 
   | Repository | GitHub plan | Enforced? | Reviewing provider |
   | --- | --- | --- | --- |
-  | Public | any | Yes, with a ruleset and an environment | Claude on a subscription, no API bill (told). Codex needs an API key, billed (told). Copilot as reviewer is not built. |
+  | Public | any (checked on Free) | Yes, with an Actions policy, a ruleset and an environment | Claude on a subscription (checked that it runs; no API bill is told). Codex needs an API key, billed (told). Copilot as reviewer is not built. Dependabot pull requests are refused until observed. |
   | Private | Pro, Team, Enterprise | Yes (inferred from the plan pages read) | Same; findings need the store sink unless code scanning is licensed |
   | Private | Free | No. The review can run; nothing can require it | Same |
 
+- **Verify checks the token's shape.** A token saved with a line break made the review fail in 54 ms with the cause hidden (test 5). The gate's first step reports, without printing the value, whether the secret is present, has the subscription prefix, and contains whitespace; `setup verify` explains each outcome.
 - **Setup for an adopter under this revision:** allow the event for one workflow file, create one environment with the model token, add two workflow files, declare the check, add the required check. Five steps, against about ten in revision 3.
 - **ADR:** Covered by ARC-066.
 
@@ -148,7 +167,7 @@ flowchart LR
     Ev -->|write access: straight through| Rev
     PR -->|files, read only| Rev
     Rev -->|verdict, scope, counts| G
-    Rev -->|findings as SARIF| CS[(Code scanning<br/>private alerts,<br/>annotations on added lines)]
+    Rev -->|findings as SARIF| CS[(Code scanning<br/>private alerts,<br/>public comments on changed lines)]
     G -->|counts-only comment| PR
     PR -.->|ledger sync, no credential| Ledger[docs/security/reviews]
 ```
@@ -183,7 +202,7 @@ sequenceDiagram
 - Vitest, per `.arcane/governance/testing-standards.md`: 80% for new code, 95% for the record command, the verdict check, the ledger validator and the record-only rule.
 - Unit: verdict check against hostile strings in every text field; record refusals; schema acceptance and rejection; feed agreement and disagreement; the record-only rule; threat-model resolution.
 - Template tests: no secret in `evaluate` or `gate`; the model token referenced only in `review`; no step resolves into the pull request data directory; no model output echoed; the outside-author path uses the approval environment; the CLI version pinned.
-- SR-01 is a real test of GitHub's behaviour, not a design review, and its results replace every "told" and "inferred" above.
+- SR-01 was a real test of GitHub's behaviour. Its results are written under D1, D3, D4, D5, D6, D8 and D11; what it did not reach is still labelled "told", "inferred" or "not verified" there.
 - Live negative tests (SR-15), then the 31-fix run (SR-16).
 
 ## Security Considerations
@@ -204,33 +223,40 @@ sequenceDiagram
 
 ## Operator actions
 
-Nothing below has been done.
-
 **Now**
 
-- Confirm revision 4.
+- Confirm revision 5.
 
-**For SR-01, one at a time as the spike asks**
+**Done during SR-01, by the operator**
 
-- Allow `pull_request_target` for the spike's throwaway workflow file in the Actions event policy, and approve that file being added and removed.
-- Run `claude setup-token` on his own machine and save the token in a new Actions environment limited to `main`. He enters it himself.
-- Approve the write-that-changes-nothing test of whether a session can alter a ruleset or environment.
+- ~~Allowed `pull_request_target` for the spike's workflow file with an Actions policy.~~
+- ~~Created the environment `security-review-spike`, limited to `main`, and saved his token in it.~~
+- ~~Approved the write-that-changes-nothing test.~~
+
+**Cleaning up the spike, one at a time when asked**
+
+- Approve the removal of `.github/workflows/spike-sr01-trusted-event.yml` and `.github/workflows/spike-sr01-feed.yml`.
+- Then delete the Actions policy for the first file. The environment and its token can stay for the real gate under a new name, or be deleted and recreated in SR-14; his choice.
 
 **Before the gate goes live (SR-14)**
 
 - Approve adding the two workflows, and allow the event for the gate's file.
 - Approve the `security.threat_model` line in `src/assets/.arcane.json`.
-- If SR-01 shows a look-alike check works: create the small GitHub App and add its key.
-- If the code scanning spike fails: set up the store as the report archive.
 
 **After the 31-fix test (SR-16)**
 
 - Add the gate as a required check in the `protect main` ruleset.
 - Create the approval environment for outside contributors and overrides.
 
+**A decision outside this feature, whenever he chooses**
+
+- Today's four required checks are produced by a workflow a pull request can edit (D4). Moving them behind the trusted event, or accepting the risk, is his call.
+
 **Housekeeping, whenever convenient**
 
-- The store's test branch `sessions/2026-12-25-reviewer-access-test` can be deleted. If the code scanning spike passes, the store repository itself is no longer needed.
+- Code scanning is now set up on the repository and holds one placeholder alert from test 6, which only he can dismiss.
+- Test branches left on the repository by the spike, which a session cannot delete: `sessions/2026-12-26-lookalike-check-test`, `sessions/2026-12-27-review-spike-target`, `sessions/2026-12-27-secret-reach-test`, `sessions/2026-12-28-findings-sink-target`, `sessions/2026-12-28-feed-artifact-target`.
+- The store repository and its test branch `sessions/2026-12-25-reviewer-access-test` are not needed.
 
 Already answered: the organization is on GitHub Free and has no self-hosted runners.
 
