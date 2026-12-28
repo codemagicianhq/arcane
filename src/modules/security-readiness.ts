@@ -152,8 +152,11 @@ async function committedFiles(ref: Awaited<ReturnType<typeof revision>>) {
 }
 
 async function threatModel(tree: Awaited<ReturnType<typeof committedFiles>>) {
-  const config = tree.files.has(".arcane.json") ? JSON.parse(await tree.read(".arcane.json")) : {};
+  // The same manifest rule as declaration(): the root one, else Arcane's own self-hosted marker.
+  const manifest = manifests.find(file => tree.files.has(file));
+  let config = manifest ? JSON.parse(await tree.read(manifest)) : {};
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("Invalid configuration");
+  if (manifest && manifest !== manifests[0] && (config.selfHosted !== true || config.tracking_mode !== "internal")) config = {};
   const configured = config.security?.threat_model ?? config.threat_model;
   const candidates = configured === undefined ? [] : [configured];
   candidates.push("security/threat-model.md", "docs/threat-model.md");
