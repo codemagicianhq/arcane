@@ -130,3 +130,54 @@ jobs:
           printf '%s' "$counts" | grep -Eqx '[0-9]{1,4}(,[0-9]{1,4}){3}' || { echo "counts rejected"; exit 1; }
           printf '%s' "$findings" | grep -Eqx '[0-9]{1,4}' || { echo "findings rejected"; exit 1; }
           echo "verdict=$verdict scope=$scope counts=$counts findings=$findings"
+
+  # Test 6: can a job run from main, with no secret, put a finding into GitHub code
+  # scanning for a pull request and read it back? The finding is a fixed placeholder.
+  sink:
+    name: Spike SR-01 findings sink
+    if: github.event.pull_request.head.ref == 'sessions/2026-12-28-findings-sink-target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      security-events: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          jq -n '{
+            version: "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            runs: [{
+              tool: {driver: {name: "arcane-security-review-spike",
+                rules: [{id: "spike/placeholder",
+                  shortDescription: {text: "Spike placeholder finding"}}]}},
+              results: [{ruleId: "spike/placeholder", level: "error",
+                message: {text: "SPIKE-SR01-MARKER placeholder finding, not a real issue"},
+                locations: [{physicalLocation: {
+                  artifactLocation: {uri: "features/security-review-enforcement/spike-sink-target.txt"},
+                  region: {startLine: 1}}}]}]
+            }]
+          }' > spike.sarif
+          gzip -c spike.sarif | base64 -w0 > spike.b64
+          if ! id=$(gh api -X POST "repos/$REPO/code-scanning/sarifs" \
+              -f commit_sha="$SHA" -f ref="refs/pull/$PR/head" -F sarif=@spike.b64 \
+              --jq .id 2>&1); then
+            echo "upload=refused"; echo "$id"; exit 0
+          fi
+          echo "upload=accepted"
+          status=pending
+          for _ in $(seq 1 18); do
+            status=$(gh api "repos/$REPO/code-scanning/sarifs/$id" --jq .processing_status 2>&1) || true
+            [ "$status" = pending ] || break
+            sleep 10
+          done
+          echo "processing_status=$status"
+          if ! alerts=$(gh api "repos/$REPO/code-scanning/alerts?ref=refs/pull/$PR/head&tool_name=arcane-security-review-spike" 2>&1); then
+            echo "read_back=refused"; echo "$alerts"; exit 0
+          fi
+          echo "read_back=allowed alerts=$(jq length <<<"$alerts")"
+          jq -r '.[] | "alert number=\(.number) state=\(.state) rule=\(.rule.id) path=\(.most_recent_instance.location.path) line=\(.most_recent_instance.location.start_line)"' <<<"$alerts"
