@@ -168,5 +168,39 @@ session, or a fetched web page), inferred (follows from the above, not tested).
   keeps its branch rule; anyone who can edit the environment can remove it, and a session
   cannot read that setting to notice.
 
-### Tests 6 to 8
+### Test 6: GitHub code scanning as the home for findings (2026-12-28)
+- Checked. #590 added the job `Spike SR-01 findings sink` to the spike workflow: run from
+  main, no secret, no environment, one permission (`security-events: write`). It uploads one
+  fixed placeholder finding as SARIF through the REST API for the pull request's head commit
+  and `refs/pull/<n>/head`, then reads the alert back. #591 (closed unmerged) triggered it.
+- Checked: job 161583276331 printed `upload=accepted`, `processing_status=complete`,
+  `read_back=allowed alerts=1`, and `alert number=1 state=open rule=spike/placeholder
+  path=features/security-review-enforcement/spike-sink-target.txt line=1`. No code scanning
+  setup was done beforehand.
+- Checked: GitHub then acted on its own. It added a check run named after the SARIF tool,
+  `arcane-security-review-spike`, from the app `github-advanced-security`, concluded failure,
+  title "1 new alert including 1 error" (check run 161583323719); and it posted a review
+  comment on the finding's line from `github-advanced-security[bot]` carrying the rule title
+  and the full message text. The pull request read `unstable`.
+- Checked: who can read it. Without signing in, the check run's annotations (HTTP 200) and the
+  pull request's review comments (HTTP 200) both return the finding's message text. The alert
+  list itself is refused without signing in (HTTP 403), and refused to a cloud session
+  (HTTP 403, "Resource not accessible by integration").
+- Result: WORKED as a sink, and it FAILS the rule that finding text must not be public. For a
+  finding on a line the pull request changes, GitHub publishes the message on the pull
+  request to everyone. D6 cannot be adopted as written.
+- Not tested: a finding on a line the pull request does not change (inferred, not checked:
+  no comment, so not published); a SARIF whose message is a neutral sentence with the detail
+  held elsewhere; what happens to the alert after the pull request closes; a fork.
+- Finding for the design: the check run GitHub adds comes from the `github-advanced-security`
+  app, which a pull request's workflow cannot impersonate (test 2). It could serve as, or
+  beside, the required check.
+- Side effect not foreseen: the first upload set code scanning up for the repository. GitHub
+  said so in a second comment on #591 ("GitHub Code Scanning has recently been set up for
+  this repository"). The Security tab now has a code scanning section. The operator approved
+  the test, not this effect by name; he was told afterwards.
+- Left on GitHub: alert 1 on the closed pull request's ref, placeholder text only, and the
+  two bot comments on #591.
+
+### Tests 7 and 8
 Not started.
