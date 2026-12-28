@@ -202,5 +202,44 @@ session, or a fetched web page), inferred (follows from the above, not tested).
 - Left on GitHub: alert 1 on the closed pull request's ref, placeholder text only, and the
   two bot comments on #591.
 
-### Tests 7 and 8
-Not started.
+### Test 7: a Dependabot pull request (2026-12-28)
+- NOT RUN. Checked: the repository has no `.github/dependabot.yml`, and its only Dependabot
+  pull request among the last 100, #502, closed on 2026-12-10, before the probe existed. No
+  Dependabot pull request could be produced on demand.
+- Consequence for the design: nothing about Dependabot's path or secrets is observed. The gate
+  must refuse a Dependabot pull request (red check, no model call) until one has been seen
+  live, and the support matrix must say so.
+
+### Test 8: the feed artifact and the advisory query (2026-12-28)
+- Checked. #593 added `.github/workflows/spike-sr01-feed.yml`, which on merge ran once on
+  `main` (run 52277792810, event `push`) and published a placeholder file as the artifact
+  `spike-feed`; and the job `Spike SR-01 feed consumer` in the spike workflow, with
+  `actions: read` only. #594 (closed unmerged) triggered the consumer.
+- Checked: consumer job 161670727564 printed
+    select_run=found id=52277792810 event=push head_branch=main
+      head_repo=codemagicianhq/arcane path=.github/workflows/spike-sr01-feed.yml
+    list_artifact=found id=18043171576 expired=false
+      digest=sha256:0272319a9cbe3da8697464f14cbb0e68e54ddc1180961f0061efd14fb2784070
+    download=ok zip_sha256=0272319a...84070
+    feed_sha256=b4329495adce5c3f59a969c1904ba618c9427794d553467b12f4499d7ede07a9
+    advisory_query=allowed nodes=3 more=true
+  The publishing run's own log printed the same two digests (`feed_sha256=b4329495...07a9` and
+  "SHA256 digest of uploaded artifact is 0272319a...84070").
+- Result: WORKED, both halves. A job run from main can select the feed workflow's latest
+  successful run on `main` through the REST API, download its artifact with the built-in
+  token and match it against the digest GitHub reports for the artifact. The built-in token
+  can run the collector's `securityVulnerabilities` GraphQL query.
+- Finding for the design: the artifact's `digest` field from the API equals the hash of the
+  downloaded zip, so the gate need not read the publishing run's log to get a digest.
+- Limits: the query was run with `actions: read` as the job's only permission and for 3
+  nodes, not a full collection; rate limits over a full run are not observed. The run filter
+  `branch=main` alone is not enough (inferred, not tested): a fork's branch may also be
+  named `main`, so the gate must also require the run's repository to be this one and its
+  event to be `schedule` or `workflow_dispatch`. Age refusal (24 hours) was not exercised.
+- Left on GitHub: the artifact `spike-feed`, which expires after 3 days.
+
+### Spike status
+Tests 1 to 6 and 8 are run and recorded. Test 7 is not run. Still temporary on main and to
+be removed: `.github/workflows/spike-sr01-trusted-event.yml` and
+`.github/workflows/spike-sr01-feed.yml`. For the operator to remove: the Actions policy for
+the trusted-event file, the environment `security-review-spike` and its token.
