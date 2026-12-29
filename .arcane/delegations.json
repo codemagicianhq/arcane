@@ -524,7 +524,7 @@
         "critical coverage",
         "human shipping approval before completion"
       ],
-      "status": "active",
+      "status": "ended",
       "revocation": "Stop on operator withdrawal or completion. Revoke or end this record and commit the change."
     }
   ]
