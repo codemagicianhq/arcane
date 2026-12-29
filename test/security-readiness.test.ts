@@ -103,6 +103,33 @@ it("uses configured model precedence and escalates broad trust changes", async (
   expect((await readiness(root, opts)).ready).toBe(true);
 }, HEAVY_TEST_TIMEOUT);
 
+it("resolves the threat model through the self-hosted manifest", async () => {
+  await mkdir(join(root, "src", "assets"), { recursive: true });
+  await mkdir(join(root, "governance"));
+  await writeFile(join(root, "governance", "model.md"), "Self-hosted model");
+  const manifest = (extra: object) => JSON.stringify({ selfHosted: true, tracking_mode: "internal", ...extra });
+  const configured = { security: { threat_model: "governance/model.md" } };
+  opts.head = await commit("src/assets/.arcane.json", manifest(configured));
+  expect(await readiness(root, opts)).toMatchObject({ threat_model: "configured", missing_model: false });
+
+  // Without both markers the manifest is ignored, as declaration() ignores it.
+  for (const ignored of [{ ...configured, selfHosted: false }, { ...configured, tracking_mode: "external" }]) {
+    opts.head = await commit("src/assets/.arcane.json", manifest(ignored));
+    expect(await readiness(root, opts)).toMatchObject({ threat_model: "docs", missing_model: false });
+  }
+
+  opts.head = await commit("src/assets/.arcane.json", manifest({ security: { threat_model: "governance/absent.md" } }));
+  expect(await readiness(root, opts)).toMatchObject({ threat_model: "docs", missing_model: true });
+
+  opts.head = await commit("src/assets/.arcane.json", manifest({ security: { threat_model: "../outside.md" } }));
+  await expect(readiness(root, opts)).rejects.toThrow("Unsafe model path");
+
+  // A root manifest still wins over the self-hosted one.
+  await writeFile(join(root, "src", "assets", ".arcane.json"), manifest(configured));
+  opts.head = await commit(".arcane.json", '{"security":{"threat_model":"docs/threat-model.md"}}');
+  expect(await readiness(root, opts)).toMatchObject({ threat_model: "configured", missing_model: false });
+}, VERY_HEAVY_TEST_TIMEOUT);
+
 it("identifies fallback and never lets review clear secrets or uncovered files", async () => {
   await git("rm", "docs/threat-model.md");
   const dummy = "synthetic-value-only";

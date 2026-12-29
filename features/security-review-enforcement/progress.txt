@@ -253,3 +253,26 @@ Tests 1 to 6 and 8 are run and recorded. Test 7 is not run. Still temporary on m
 be removed: `.github/workflows/spike-sr01-trusted-event.yml` and
 `.github/workflows/spike-sr01-feed.yml`. For the operator to remove: the Actions policy for
 the trusted-event file, the environment `security-review-spike` and its token.
+
+## Iteration 1 — SR-02 — 2026-12-28
+### What was done
+- `threatModel()` in `src/modules/security-readiness.ts` now finds its configuration by the
+  same rule as `declaration()`: the root `.arcane.json`, else `src/assets/.arcane.json` when
+  that file declares `selfHosted: true` and `tracking_mode: "internal"`. `safePath` is
+  unchanged.
+- One new test case in `test/security-readiness.test.ts` covers the five acceptance criteria
+  and root-manifest precedence. 13 of 13 pass in that file.
+### What was learned
+- An unsafe configured path makes `readiness()` reject with "Unsafe model path"; it does not
+  return a report with a blocker. My first assertion expected a blocker and was wrong.
+- CORRECTION, 2026-12-28, my error: I first wrote here that `npm run check:version-bump`
+  reported no distributable path changed, so no bump was made. I had run it without
+  `--staged` before committing, where it cannot see uncommitted work, and took a false pass
+  as the answer. CI failed "Lint, typecheck, test, build" on #598 with "Version bump
+  required" for `src/modules/security-readiness.ts`. Fixed through `spell-bump`: 1.36.1 to
+  1.36.2 (patch), with a changelog entry. Before a commit, the check to run is
+  `npm run check:version-bump -- --staged`.
+### What to watch for
+- Arcane's own behaviour does not change until SR-03 adds the `threat_model` line to
+  `src/assets/.arcane.json`, which needs the operator's approval of that exact line.
+- Only this test file was run, not the whole suite; CI runs the rest.
