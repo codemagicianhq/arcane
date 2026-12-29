@@ -48,9 +48,9 @@
         "Run from source against two commits of this repository with a feed and store configured in a scratch directory, readiness reports threat_model 'configured'"
       ],
       "priority": 3,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "Operator approved the exact line on a decision card, 2026-12-28 23:53:54 UTC (recorded in progress.txt). test/manifest.test.ts: 68 pass, 1 skipped, with a new case showing a project's manifest gets no security object and no component installs .arcane.json. Run from source in a scratch clone (base = main at the time, head = base plus this change, placeholder feed, empty store): threat_model 'configured', missing_model false; blockers there were failed-audit (the placeholder feed) and review-required (a manifest change takes a full review). Version 1.36.3."
     },
     {
       "id": "SR-04",

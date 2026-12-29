@@ -149,8 +149,9 @@ describe("anything that shows the check is configured", () => {
     expect(await unset(await commit({
       [marker]: JSON.stringify({ selfHosted: true, tracking_mode: "internal", security }),
     }))).toBe(false);
-    // This repository uses the check, so it must keep declaring it.
-    expect(JSON.parse(await readFile(marker, "utf8")).security).toEqual(security);
+    // This repository uses the check, so it must keep declaring it, with its own threat model.
+    expect(JSON.parse(await readFile(marker, "utf8")).security)
+      .toEqual({ ...security, threat_model: ".arcane/governance/threat-model.md" });
   }, HEAVY_TEST_TIMEOUT);
 });
 

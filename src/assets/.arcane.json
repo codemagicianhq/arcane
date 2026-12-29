@@ -3,7 +3,8 @@
     "tracking_mode": "internal",
     "external_provider": null,
     "security": {
-        "readiness": "required"
+        "readiness": "required",
+        "threat_model": ".arcane/governance/threat-model.md"
     },
     "secretsScanExcludePrefixes": [
         "test/copy-assets.test.ts",

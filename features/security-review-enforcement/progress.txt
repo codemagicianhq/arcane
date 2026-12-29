@@ -276,3 +276,34 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - Arcane's own behaviour does not change until SR-03 adds the `threat_model` line to
   `src/assets/.arcane.json`, which needs the operator's approval of that exact line.
 - Only this test file was run, not the whole suite; CI runs the rest.
+
+## Iteration 2 — SR-03 — 2026-12-29
+### Approval, recorded before the file changed
+- 2026-12-28 23:53:54 UTC: the operator chose "Yes, add that line" on the card asking
+  "Approve adding this line to Arcane's own manifest: 'threat_model':
+  '.arcane/governance/threat-model.md'?". The edit was made on 2026-12-29, after #598 merged.
+### What was done
+- Added that line inside the `security` object of `src/assets/.arcane.json`. Nothing else in
+  the manifest changed.
+- Checked whether the manifest reaches installs. `scripts/copy-assets.ts` copies every file
+  under `src/assets/` into `dist/assets/`, so the file is inside the npm package. It is not
+  installed into a project: `createManifest()` (`src/modules/manifest.ts`) writes a project's
+  `.arcane.json` with `version`, `profile`, `installedAt` and `components` only, and no
+  component in `src/modules/registry.ts` lists `.arcane.json` or copies the assets root.
+  `test/manifest.test.ts` now asserts both.
+- Run from source in a scratch clone, with a placeholder feed and an empty store, base at
+  main and head at this change: `threat_model: "configured"`, `missing_model: false`,
+  `scope: "full"`, blockers `failed-audit` and `review-required`.
+- Version 1.36.2 to 1.36.3 through `spell-bump`, checked with `--staged` this time.
+### What was learned
+- The scratch run's `failed-audit` comes from the placeholder feed, which lists no packages;
+  it says nothing about Arcane's dependencies. `review-required` is expected: a manifest
+  change is a trust change and takes a full review.
+- `test/security-not-set-up.test.ts` asserted the manifest's `security` object exactly, so it
+  failed on the new line. Its expectation now names both settings, still exactly. I found
+  this by running the neighbouring test files before asking for the commit, not the whole
+  suite.
+### What to watch for
+- From this version on, a pull request to Arcane is reviewed against
+  `.arcane/governance/threat-model.md`. If that file is moved or emptied, readiness reports
+  `missing_model: true`.
