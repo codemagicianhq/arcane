@@ -485,6 +485,47 @@
       ],
       "status": "active",
       "revocation": "Set status to revoked or remove this entry; commit the change."
+    },
+    {
+      "id": "security-recovery-rollout-20261229",
+      "grantedBy": "payini",
+      "operatorWords": "Let's go with all your recommended options. I authorize recording and committing the temporary grant itself and the scoped GitHub actions as described. Go ahead and start the unattended rollout.",
+      "grantedAt": "2026-12-29T08:59:09.000Z",
+      "expiresAt": "2026-12-30T08:59:09.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "security-recovery-rollout",
+        "branchPrefix": "sessions/2026-12-26-security-controls"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr",
+        "complete-pr"
+      ],
+      "excludedActions": [
+        "force-push",
+        "assign-pr",
+        "approve-pr",
+        "delete-remote-branch",
+        "run-dev-pipeline",
+        "settings-change",
+        "production-deploy",
+        "publication",
+        "spend"
+      ],
+      "requiredChecks": [
+        "Lint, typecheck, test, build",
+        "PR branch is rebased on target",
+        "Review round clear",
+        "Fixture tests (macos-latest)",
+        "security readiness for current base and head",
+        "independent security review",
+        "critical coverage",
+        "human shipping approval before completion"
+      ],
+      "status": "active",
+      "revocation": "Stop on operator withdrawal or completion. Revoke or end this record and commit the change."
     }
   ]
 }
