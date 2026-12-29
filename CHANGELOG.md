@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-29
+
+### Added
+
+- Expanded the machine-readable capability catalog to cover 100 capabilities and four limits. Profile metadata now reports when interactive setup offers an agent team.
+
 ## [1.37.0] - 2026-12-29
 
 ### Added

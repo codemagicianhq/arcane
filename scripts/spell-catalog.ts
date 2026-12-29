@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { getAllComponents, getComponent, listProfiles } from "../src/modules/registry.js";
 import { MARKER_START, MARKER_END } from "../src/modules/merger.js";
+import { offersAgentSetup } from "../src/config/profiles.js";
 import { AGENT_ROLES } from "../src/config/agent-roles.js";
 import { loadAllAgentDefinitions } from "../src/modules/agent-loader.js";
 import { applyArcanosNames } from "../src/modules/naming.js";
@@ -74,6 +75,8 @@ export interface GovernanceCatalogEntry {
 }
 
 export interface ProfileCatalogEntry {
+  /** Whether interactive init offers agent setup, independently of installed assets. */
+  offersAgentSetup: boolean;
   id: string;
   displayName: string;
   description: string;
@@ -301,6 +304,7 @@ function catalogProfiles(): ProfileCatalogEntry[] {
     }
     return {
       id: profile.id,
+      offersAgentSetup: offersAgentSetup(profile.id),
       displayName: profile.displayName,
       description: profile.description,
       spellIds,
@@ -356,7 +360,10 @@ async function catalogAssetDirectories(assetsDir: string): Promise<AssetDirector
     const profiles = [...(profilesByDirectory.get(directory) ?? [])];
     if (profiles.length > 0) return { directory, init: "profile", profiles };
     // Full and Lite offer agent setup separately from their registered components.
-    if (directory === "agents") return { directory, init: "optional-agent-setup", profiles: ["full", "lite"] };
+    if (directory === "agents") {
+      const offered = listProfiles().filter((profile) => offersAgentSetup(profile.id));
+      return { directory, init: "optional-agent-setup", profiles: offered.map((profile) => profile.id) };
+    }
     return { directory, init: "package-only", profiles: [] };
   });
 }
@@ -440,7 +447,7 @@ export async function generateSpellCatalog(assetsDir: string): Promise<SpellCata
  * Validates src/config/capabilities.ts before it is rendered anywhere: ids
  * unique, every line under a declared theme and every theme with at least
  * one line, every hold in the vocabulary, every line with a non-empty
- * headline, text and source, and -- the one semantic rule -- a line with no
+ * headline, text and source. A partial claim requires a limit. A line with no
  * mechanism belongs to the `limits` theme and a line in it has none, since a
  * non-claim rendered with a "CLI" marker would read as a checked claim.
  */
@@ -462,6 +469,7 @@ export function catalogCapabilities(
   const lineIds = new Set<string>();
   const linesPerTheme = new Map<string, number>();
   for (const line of source.lines) {
+    if (line.partial && !line.limit?.trim()) throw new Error(`capabilities.ts: partial line "${line.id}" needs a limit`);
     if (lineIds.has(line.id)) throw new Error(`capabilities.ts: duplicate line id "${line.id}"`);
     lineIds.add(line.id);
     if (!themeIds.has(line.theme)) throw new Error(`capabilities.ts: line "${line.id}" names unknown theme "${line.theme}"`);
@@ -497,7 +505,7 @@ export const CAPABILITIES_MARKER_END = "<!-- arcane:capabilities:end -->";
 
 /**
  * Renders the README's "What the framework does" block: the legend with the
- * hold vocabulary, then each theme as a bold heading over its lines, each
+ * hold vocabulary, then each theme as a bold heading over its overview lines, each
  * line as its text, qualifier and limit in that order, followed by the
  * italic marker(s) of what holds it. A line with no hold ends without a
  * marker.
@@ -510,7 +518,7 @@ export function renderCapabilitiesBlock(capabilities: CapabilityCatalog): string
   const labelFor = new Map(capabilities.holds.map((hold) => [hold.id, hold.label]));
   const sections = capabilities.themes.map((theme) => {
     const lines = capabilities.lines
-      .filter((line) => line.theme === theme.id)
+      .filter((line) => line.theme === theme.id && !line.detail)
       .map((line) => {
         const prose = [line.text, line.qualifier, line.limit].filter((part) => part !== undefined).join(" ");
         const marker = line.holds.map((hold) => labelFor.get(hold)).join(" · ");
