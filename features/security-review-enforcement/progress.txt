@@ -307,3 +307,29 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - From this version on, a pull request to Arcane is reviewed against
   `.arcane/governance/threat-model.md`. If that file is moved or emptied, readiness reports
   `missing_model: true`.
+
+## Iteration 3 — SR-04 — 2026-12-29
+### What was done
+- Added `src/modules/security-ledger.ts`: `validateRecord(bytes)`, `recordPath(record)` and
+  `serialize(record)`, the one accepted byte form (keys in the fixed order, two-space indent,
+  one final newline). `validateRecord` accepts a record only if serializing it again gives
+  the same bytes, so reordered keys, other whitespace, duplicate keys, `598.0` for `598` and
+  trailing content are all rejected as "not in canonical form".
+- Added `test/security-ledger.test.ts`, 8 tests. Coverage of the module from that file alone:
+  100% statements, branches, functions and lines.
+- Version 1.36.3 to 1.36.4 through `spell-bump`, checked with `--staged`.
+### Where the story and the architecture disagree, and what I chose
+- Key order. The story lists `author_access` before `reviewer_ref`; architecture D9 lists
+  `reviewer_ref` first. I followed the architecture, the confirmed document. The story's
+  text was not edited.
+- `reviewer_place`. D9 names only `ci`; the story allows `ci|cloud|local`. I followed the
+  story, the wider set. Which places the gate accepts is for the gate (SR-08 on) to decide.
+- `serialize` is not named in the story. It is exported because the writer of a record
+  (SR-06) must produce exactly the bytes the validator accepts.
+### What was learned
+- A rejection reason names a key at most, never a value, so text from a rejected record
+  cannot travel into a log or a check through the reason.
+- `reviewed_at` is checked against the calendar, not only a pattern: `2026-02-30` is refused.
+### What to watch for
+- Nothing calls this module yet. It ships in the package but no command reads or writes a
+  record until SR-05 and SR-06.

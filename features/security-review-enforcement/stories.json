@@ -64,9 +64,9 @@
         "Coverage of the new module is at least 95%"
       ],
       "priority": 4,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-ledger.test.ts: 8 tests pass; v8 coverage of src/modules/security-ledger.ts from that file alone is 100% statements, branches, functions and lines (2026-12-29). Key order follows architecture D9 (reviewer_ref before author_access), which differs from this story's listing; see progress.txt Iteration 3."
     },
     {
       "id": "SR-05",
