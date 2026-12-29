@@ -343,3 +343,50 @@ the trusted-event file, the environment `security-review-spike` and its token.
   here on, before asking for a commit I run every command of CI's "Lint, typecheck, test,
   build" job, in its order, including the build and the full suite. Run that way on this
   fix, all sixteen passed in the container.
+
+## Iteration 4 — SR-05 — 2026-12-29
+### What was done
+- `readiness()` (`src/modules/security-readiness.ts`) now asks `ledgerChange()` which changed
+  files under `docs/security/reviews/` are acceptable as they stand: a record that is absent
+  at base, passes `validateRecord` and sits at its `recordPath`; and the index when its text
+  equals `ledgerIndex()` of every record at head. If every changed file is acceptable, the
+  content rules are skipped and the scope stays `none`. Any ledger file that is not
+  acceptable raises the scope to `full`.
+- Added `ledgerIndex()`, `ledgerDir` and `ledgerIndexPath` to `src/modules/security-ledger.ts`.
+  The story needs an index to compare against and SR-04 did not define one.
+- ARC-068 written in `DECISIONS.md`; one line added to `docs/plans/security-coverage/PLAN.md`.
+- `test/security-readiness-ledger.test.ts`, 5 tests; one more test in
+  `test/security-ledger.test.ts` for the index. Version 1.36.4 to 1.36.5.
+### Where I departed from the story, and why
+- The story says to skip the sensitive-content scan for acceptable files. I kept the secret
+  scan on them, because the story also says secret blockers are unaffected and a record's
+  `reviewer_ref` (up to 128 letters, digits and `_ . : -`) can be shaped like a token. A
+  record whose reference looks like a GitHub token is blocked with `secret`; tested.
+- Acceptance criterion 2 cannot hold as written. It asks that a valid record plus an
+  unrelated file get "the scope the unrelated file would get alone" and also that "the
+  record's content is scanned normally". Scanned normally, a record's field name
+  `author_access` matches the content rule's `auth`, so the scope is `focused` even when the
+  unrelated file alone gets `none`. I kept the description's rule (any other changed file
+  falls back to the existing rules, for every file) and the test asserts what happens.
+  The cost is one focused review when records are mixed with other work, which the
+  collector (`ledger sync`) never does.
+- A file under the ledger folder that is neither a valid record nor the index (a note, a
+  stray JSON file) takes a full review, and while it exists no index can match. The story
+  names only records and the index; I chose the strict reading.
+### What was learned
+- First attempt at an invalid-record test used `serialize()` on an object with an extra key.
+  `serialize()` drops unknown keys, so the file was valid and the test failed. The test now
+  writes the extra key with plain JSON.
+- The limit of this rule, written into ARC-068: it checks a record's form, not its truth. A
+  pull request can add a well-formed record of a review that never happened without being
+  asked for a review. The ledger must never be read as evidence by a readiness decision.
+### What to watch for
+- SR-06 onward must not treat a committed record as proof of review.
+- The index text contains none of the content rule's words today. If its wording changes,
+  a regenerated index could start to read as sensitive when mixed with other files.
+### Merge with main, 2026-12-29 10:55 UTC
+- Main moved to 1.38.0 (#603, #605) while #601 was open, and the two conflicted in the
+  version files, the changelog and the three demo images. Resolved by taking main's
+  version files and images, then bumping again on top: this story now ships as 1.38.1, not
+  1.36.5. The changelog entry moved under 1.38.1. No source line of this story changed in
+  the merge; `DECISIONS.md` and the plan merged without conflict.

@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.38.1] - 2026-12-29
+
+### Changed
+
+- Security: `spell security readiness` has a rule for the public review ledger under `docs/security/reviews/` (ARC-068). A change made only of new review records that pass the record format at their own path, with or without the index when it equals the generated one, gets scope `none` and needs no review. Any other change under that folder (a modified or deleted record, a file that is not a valid record, an index that differs from the generated one) takes a full review; before, such a file was classified like any document. Dependency, feed and secret blockers are unchanged, and the secret scan still reads every record. A project with nothing under that folder is unaffected.
+
 ## [1.38.0] - 2026-12-29
 
 ### Added

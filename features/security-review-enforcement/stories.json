@@ -81,9 +81,9 @@
         "ARC-068 exists in DECISIONS.md with options, decision and the stated limit"
       ],
       "priority": 5,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-readiness-ledger.test.ts: 5 tests pass (2026-12-29), covering criteria 1, 3, 4 and 5. Criterion 2 is met only in part: a valid record changed with an unrelated file is read by the usual rules, and its field name author_access matches the content rule, so the scope is at least focused even when the unrelated file alone would get none; see progress.txt Iteration 4. ARC-068 is in DECISIONS.md."
     },
     {
       "id": "SR-06",

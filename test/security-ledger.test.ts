@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordPath, serialize, validateRecord, type LedgerRecord } from "../src/modules/security-ledger.js";
+import { ledgerIndex, ledgerIndexPath, recordPath, serialize, validateRecord, type LedgerRecord } from "../src/modules/security-ledger.js";
 
 const valid: LedgerRecord = {
   pr: 598,
@@ -56,6 +56,23 @@ describe("a valid record", () => {
     const reversed = Object.fromEntries(Object.entries(valid).reverse()) as unknown as LedgerRecord;
     reversed.counts = { low: 2, medium: 1, high: 0, critical: 0 };
     expect(serialize(reversed)).toBe(bytes(valid));
+  });
+});
+
+describe("the generated index", () => {
+  it("depends only on the records, lists them by review time, and holds no free text", () => {
+    const later = { ...valid, pr: 7, binding: "f".repeat(64), reviewed_at: "2027-01-02T03:04:05Z", verdict: "fail" as const };
+    const same = { ...valid, pr: 12, binding: "e".repeat(64) };
+    const text = ledgerIndex([later, same, valid]);
+    expect(text).toBe(ledgerIndex([valid, later, same]));
+    expect(text.split("\n").slice(-4)).toEqual([
+      "| 12 | 2026-12-29T05:00:00Z | focused | pass | 0 | 0 | 1 | 2 | [pr-12-eeeeeeee.json](2026/pr-12-eeeeeeee.json) |",
+      "| 598 | 2026-12-29T05:00:00Z | focused | pass | 0 | 0 | 1 | 2 | [pr-598-01234567.json](2026/pr-598-01234567.json) |",
+      "| 7 | 2027-01-02T03:04:05Z | focused | fail | 0 | 0 | 1 | 2 | [pr-7-ffffffff.json](2027/pr-7-ffffffff.json) |",
+      "",
+    ]);
+    expect(ledgerIndex([])).toMatch(/^# Security reviews\n[^]*\| --- \|\n$/);
+    expect(ledgerIndexPath).toBe("docs/security/reviews/README.md");
   });
 });
 

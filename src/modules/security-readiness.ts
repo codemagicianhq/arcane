@@ -8,6 +8,7 @@ import { resolveRealPath } from "./real-path.js";
 import { discover, locks, toolFiles } from "./security.js";
 import { inspect, save, auditSnapshot } from "./security-check.js";
 import { scanLines } from "./security-text.js";
+import { ledgerDir, ledgerIndex, ledgerIndexPath, recordPath, validateRecord, type LedgerRecord } from "./security-ledger.js";
 
 const scanner = "pr-5";
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -196,6 +197,32 @@ async function declaresNoPackages(git: Git, base: string, files: Tree) {
   return security?.packages === "none";
 }
 
+/**
+ * Which changed ledger files are acceptable as they stand (ARC-068): a record that is new, valid and at its
+ * own path, and the index when it equals the one generated from every record at head. Any other change
+ * under the ledger folder is `invalid`, which takes a full review.
+ */
+async function ledgerChange(ref: Awaited<ReturnType<typeof revision>>, tree: Awaited<ReturnType<typeof committedFiles>>) {
+  const valid = new Set<string>();
+  const touched = tree.changed.filter(file => file.startsWith(ledgerDir));
+  if (!touched.length) return { valid, invalid: false };
+  const before = await listTree(ref.git, ref.base);
+  const record = async (file: string): Promise<LedgerRecord | null> => {
+    const result = validateRecord(await tree.read(file).catch(() => ""));
+    return result.ok && recordPath(result.record) === file ? result.record : null;
+  };
+  for (const file of touched) {
+    if (file === ledgerIndexPath) {
+      if (!tree.files.has(file)) continue;
+      const stored = [...tree.files.keys()].filter(path => path.startsWith(ledgerDir) && path !== ledgerIndexPath);
+      const records = (await Promise.all(stored.map(record))).filter(item => item !== null);
+      if (records.length === stored.length
+        && await tree.read(file).catch(() => null) === ledgerIndex(records)) valid.add(file);
+    } else if (!before.has(file) && tree.files.has(file) && await record(file)) valid.add(file);
+  }
+  return { valid, invalid: touched.some(file => !valid.has(file)) };
+}
+
 async function reviewed(path: string, binding: string, scope: Scope, missing: boolean) {
   try {
     if (resolveRealPath(path) !== path) return false;
@@ -221,15 +248,20 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
   const blockers = new Set<string>();
   if (!tree.changed.length) blockers.add("empty-change");
   const findings: ReturnType<typeof scanLines> = [];
-  let full = broad.test(tree.removed);
+  const ledger = await ledgerChange(ref, tree);
+  // A change made only of acceptable ledger files has nothing for a reviewer to read: every value in them was checked.
+  const ledgerOnly = tree.changed.length > 0 && tree.changed.every(file => ledger.valid.has(file));
+  let full = broad.test(tree.removed) || ledger.invalid;
   let focused = model.missing || sensitive.test(tree.removed);
   for (const file of tree.changed) {
     full ||= trust.test(file) || file === model.path;
-    focused ||= sensitive.test(file);
+    focused ||= !ledgerOnly && sensitive.test(file);
     if (!tree.files.has(file)) continue;
     try {
       const content = await tree.read(file);
       findings.push(...scanLines(file, content));
+      // Still scanned for secrets above: a record's reviewer reference could be shaped like a token.
+      if (ledgerOnly) continue;
       focused ||= sensitive.test(content);
       full ||= broad.test(content);
     } catch {
