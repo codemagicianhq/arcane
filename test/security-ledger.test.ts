@@ -110,7 +110,7 @@ describe("a malformed record", () => {
 
   it("rejects bytes that differ from the canonical serialization", () => {
     const text = serialize(valid);
-    const reordered = { head: valid.head, ...valid };
+    const reordered = Object.fromEntries([["head", valid.head], ...Object.entries(valid)]);
     const inputs = [
       JSON.stringify(valid),
       text + "\n",

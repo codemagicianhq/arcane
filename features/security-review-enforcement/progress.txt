@@ -333,3 +333,13 @@ the trusted-event file, the environment `security-review-spike` and its token.
 ### What to watch for
 - Nothing calls this module yet. It ships in the package but no command reads or writes a
   record until SR-05 and SR-06.
+### Correction, 2026-12-29 06:10 UTC
+- My error. I wrote that the type check passed. I had run `npx tsc --noEmit -p .`, which
+  reads `src/` only. CI also runs `npm run typecheck:all` (`tsc -p tsconfig.all.json`), which
+  reads `test/`, and it failed on #600: `test/security-ledger.test.ts(113,25): error TS2783:
+  'head' is specified more than once`. The test built a reordered record with an object
+  literal that names `head` twice; it now builds it from entries. No behaviour changed.
+- This is the second false local pass in three stories (#598 was the version check). From
+  here on, before asking for a commit I run every command of CI's "Lint, typecheck, test,
+  build" job, in its order, including the build and the full suite. Run that way on this
+  fix, all sixteen passed in the container.
