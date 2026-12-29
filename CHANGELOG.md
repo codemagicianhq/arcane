@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.38.2] - 2026-12-29
+
+### Added
+
+- Security: `spell security review record` records the outcome of a PR security review. It takes enumerated values and counts only, runs the evaluator, and refuses unless the binding is the evaluator's for the change, the scope is at least the one demanded and every value matches its pattern. It writes `review-<binding>.json` into `ARCANE_SECURITY_REVIEWS`, which must be an existing folder outside the checkout, and the public ledger record to `--ledger-out`. Details in `docs/plans/security-coverage/PLAN.md`.
+
+### Changed
+
+- Security: `spell security readiness` now accepts a review record whose verdict is `overridden` with the reason `false-positive` or `accepted-risk` as clearing `review-required` for its binding, like a `pass`. An override clears only the review: the record command refuses one while any other blocker is present, and no review record clears a secret, advisory or coverage blocker. Who may record an override is decided by who can write to the reviews folder, as for any review record.
+
 ## [1.38.1] - 2026-12-29
 
 ### Changed

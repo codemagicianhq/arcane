@@ -228,7 +228,10 @@ async function reviewed(path: string, binding: string, scope: Scope, missing: bo
     if (resolveRealPath(path) !== path) return false;
     const record = JSON.parse(await readFile(path, "utf8"));
     const age = Date.now() - Date.parse(record.reviewed_at);
-    return record.binding === binding && record.verdict === "pass" && record.complete === true
+    // An override stands in for a pass only with one of the two recorded reasons (architecture D7).
+    const cleared = record.verdict === "pass"
+      || (record.verdict === "overridden" && ["false-positive", "accepted-risk"].includes(record.override_reason));
+    return record.binding === binding && cleared && record.complete === true
       && typeof record.reviewer === "string" && !!record.reviewer.trim()
       && (record.scope === "full" || (scope === "focused" && record.scope === "focused"))
       && (!missing || record.generic_reviewed === true)

@@ -390,3 +390,57 @@ the trusted-event file, the environment `security-review-spike` and its token.
   version files and images, then bumping again on top: this story now ships as 1.38.1, not
   1.36.5. The changelog entry moved under 1.38.1. No source line of this story changed in
   the merge; `DECISIONS.md` and the plan merged without conflict.
+
+## Iteration 5 — SR-06 — 2026-12-29
+### What was done
+- Added `src/modules/security-review.ts` (`recordReview`, `Refusal`) and registered
+  `spell security review record` in `src/index.ts`. Order of work: check every value, check
+  the two paths, run the evaluator, compare binding and scope, and only then write the
+  ledger record to `--ledger-out` and `review-<binding>.json` to the reviews folder.
+- Every value's pattern comes from `validateRecord` in `security-ledger.ts`; the command
+  builds the ledger record first and refuses with the validator's reason. One definition.
+- `test/security-review.test.ts`: 8 tests, one of them through the built CLI. Coverage of
+  the new module from that file: 100% statements, branches, functions and lines.
+- Version 1.38.1 to 1.38.2 (built as 1.36.6 before main moved to 1.38.0; rebuilt on the
+  merged tree). `docs/plans/security-coverage/PLAN.md` describes the command.
+### Where I departed from the story, and why
+- Options. The story's list has no `--base`, `--head`, `--branch` or `--merge-checkout`.
+  The evaluator cannot compute a binding without them, so the command takes the same four
+  as `spell security readiness`.
+- The evaluator changed. `reviewed()` in `security-readiness.ts` accepted only
+  `verdict: "pass"`. The story asks for an override record "the evaluator accepts". I had
+  two choices: write `pass` into the file for an override, or teach the evaluator the
+  verdict `overridden` with one of the two reasons. I chose the second, so the protected
+  file says what happened. This widens nothing: whoever can write that folder could
+  already write `pass`.
+- `generic_reviewed`. The evaluator requires it when the change has no threat model of its
+  own. The command sets it from the evaluator's `missing_model`, on the ground that a
+  recorded review of such a change was made against the generic model. That is a claim
+  the command cannot check. SR-23's prompt must make it true: the reviewer has to be told
+  to use the generic model when none is configured.
+- A `pass` is recorded even while another blocker is present; it clears the review and
+  nothing else (tested with a stale feed). Only an override is refused in that state.
+### What the command does not do
+- It checks values, not authority. Anyone who can write the reviews folder can record any
+  verdict, including an override. In the hosted gate the folder is the runner's temp space
+  and the override path is behind the operator's environment approval (SR-09, SR-14).
+  On a developer machine nothing stops a self-recorded pass; that was already true of a
+  hand-written review file.
+- "Nothing written" on a refusal covers the two records. Running the evaluator still
+  writes its own evidence file into the store, as `spell security readiness` does.
+- It does not check that the counts fit the verdict. SR-23's verdict check owns that.
+### What was learned
+- Removing the threat model file is itself a full-scope change (the path matches the trust
+  rule), so the missing-model test records a full review.
+- With a stale feed the evaluator also reports `failed-audit`; the test asserts on the
+  blockers it cares about and does not list them all.
+### Rebuilt on the merged tree, 2026-12-29 21:40 UTC
+- Main's `test/presence-controls.test.ts` (#603) reads the text of `src/index.ts` between
+  the `coordinator` and `check` commands and refuses the string `--bind` there. My command
+  sat in that span and has an option `--binding`, so that test failed. I moved the command's
+  registration ahead of `coordinator`. Their test is unchanged.
+- Full local run on this tree: fifteen commands passed; the suite had 3,671 of 3,672 tests
+  pass. The one failure was a timeout in `test/ci-path-filters.test.ts`, which this change
+  does not touch: it took 5,010 ms against a 5,000 ms limit in the full run and 4,593 ms
+  when re-run alone, where it passed. I did not change it. It is a test on main that runs
+  at its limit in this container.
