@@ -97,6 +97,7 @@ Execution and acceptance criteria are tracked in [TODO.md — Agent Delegation a
 | [ARC-063](#arc-063--unattended-run-entry-point) | Unattended Run Entry Point | 2026-11-06 | Accepted |
 | [ARC-064](#arc-064--interactive-pull-request-sign-off-and-terminal-run-grants) | Interactive Pull Request Sign-Off and Terminal Run Grants | 2026-11-18 | Accepted |
 | [ARC-065](#arc-065--pr-security-readiness-applies-once-a-project-sets-it-up) | PR Security Readiness Applies Once a Project Sets It Up | 2026-12-24 | Accepted |
+| [ARC-068](#arc-068--the-public-review-ledger-counts-only-records-that-need-no-review-of-their-own) | The Public Review Ledger: Counts-Only Records That Need No Review of Their Own | 2026-12-29 | Accepted |
 
 ---
 
@@ -3968,3 +3969,28 @@ sync` has no way to keep rendering it as version 2.
 **Alternatives:** Looking only at the settings is simpler, but relaxes the rule for a configured project on any machine that lacks them. Passing any repository without Node packages would also pass a Python or Go repository, which the inventory cannot read. Exit zero would let a misconfigured pipeline go green.
 
 **Related:** [[docs/plans/security-coverage/PLAN]], [[.arcane/governance/git-conventions]].
+
+## ARC-068 — The Public Review Ledger: Counts-Only Records That Need No Review of Their Own
+
+**Date:** 2026-12-29
+**Status:** Accepted. The operator confirmed the design (architecture D9 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented so far: the record format and the evaluator rule. The commands that write and collect records are not built yet.
+
+**Context:** The review gate being built records each security review of a pull request in the repository, under `docs/security/reviews/`, so the history is public and travels with the code. Two problems follow. A record describes a pull request whose content is not trusted, so a record that can hold text can carry that text into the repository. And a pull request that adds records is itself a pull request: if it needed a security review, that review would produce a record, which would need a pull request, without end.
+
+**Options:**
+
+1. Keep records out of the repository (a private store, or GitHub comments only). No loop, but the history is not in the repository and depends on a second system.
+2. Commit records and exempt the whole ledger folder from review. Simple, but anything placed in that folder would then skip review.
+3. Commit records in a format with no free text and one byte form, and exempt only a change in which every file is a new, valid record at its own path or the index equal to the generated one.
+
+**Decision:** Option 3. A record is a JSON object with a fixed set of keys in a fixed order: the pull request number, base and head commits, the evaluator's binding, scope, verdict, an override reason from a fixed list, four counts, a UTC time, and enumerated fields for the reviewing tool, where it ran, the author's access and the threat model source, plus a reviewer reference limited to letters, digits and `_ . : -`. `src/modules/security-ledger.ts` accepts a record only in its canonical bytes and names its path, `docs/security/reviews/<year>/pr-<number>-<first 8 of binding>.json`. The index, `docs/security/reviews/README.md`, is generated from the records alone.
+
+`spell security readiness` gives scope `none` to a change made only of such records, with or without the index when it equals the one generated from every record at head. Any other change under the ledger folder takes a full review: a modified or deleted record, a file that fails the format or sits at another path, an index that differs. A valid record that arrives with other files gets no special treatment; every file is read by the usual rules. Dependency, feed and secret blockers are unchanged, and the secret scan still reads every record.
+
+**The stated limit:** The rule checks a record's form, not its truth. Anyone who can open a pull request can propose a well-formed record that describes a review that never happened, and the evaluator will not ask for a review of it. So the ledger is a public log and never evidence: no readiness decision, gate or override may read a committed record as proof that a review took place. That proof stays with the evaluator's own protected review record for the exact binding. Whether a false record is merged is decided by whoever merges the pull request, and by the future collector, which is to accept records only from the gate's own comments. Records are also append-only by this rule alone: correcting one takes a full review.
+
+**Rationale:** With no free text and one byte form, checking a record completely is cheap and leaves nothing for a reviewer to judge, which is what makes skipping the review defensible. Limiting the exemption to changes made only of such files keeps the folder from becoming a way around review.
+
+**Alternatives:** A signature on each record would make truth checkable, but needs a key the project does not have a safe home for yet; it is listed as later work in the feature's PRD. Allowing a free-text note was rejected: it is the one field that could carry content from a reviewed pull request.
+
+**Related:** [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].

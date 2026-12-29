@@ -120,8 +120,34 @@ export function validateRecord(bytes: Uint8Array | string): Validation {
   return { ok: true, record: checked };
 }
 
+export const ledgerDir = "docs/security/reviews/";
+export const ledgerIndexPath = ledgerDir + "README.md";
+
 /** Where a valid record lives in the repository. */
 export function recordPath(record: LedgerRecord): string {
-  return "docs/security/reviews/" + record.reviewed_at.slice(0, 4) + "/pr-" + record.pr + "-"
+  return ledgerDir + record.reviewed_at.slice(0, 4) + "/pr-" + record.pr + "-"
     + record.binding.slice(0, 8) + ".json";
+}
+
+/** The generated index of the ledger. Its text depends only on the records, so a reader can regenerate and compare it. */
+export function ledgerIndex(records: LedgerRecord[]): string {
+  const rows = records
+    .map(record => ({ record, path: recordPath(record).slice(ledgerDir.length) }))
+    .sort((a, b) => (a.record.reviewed_at + a.path < b.record.reviewed_at + b.path ? -1 : 1))
+    .map(({ record, path }) => "| " + [
+      record.pr, record.reviewed_at, record.scope, record.verdict,
+      ...severities.map(name => record.counts[name]),
+      "[" + path.slice(path.indexOf("/") + 1) + "](" + path + ")",
+    ].join(" | ") + " |");
+  return [
+    "# Security reviews",
+    "",
+    "One row per recorded security review of a pull request. This file is generated from the records",
+    "beside it. Do not edit it by hand: a version that differs from the generated text takes a full review.",
+    "",
+    "| Pull request | Reviewed | Scope | Verdict | Critical | High | Medium | Low | Record |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
 }
