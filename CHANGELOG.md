@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.36.4] - 2026-12-29
+
+### Added
+
+- Security: the format of a public security review record, for the review gate still being built (`features/security-review-enforcement`, architecture D9). `src/modules/security-ledger.ts` validates a record and names its path, `docs/security/reviews/<year>/pr-<number>-<first 8 of binding>.json`. A record holds only enumerated values, digests, counts and a time, in one fixed byte form; anything else is rejected with a one-line reason that quotes no input. No command reads or writes a record yet.
+
 ## [1.36.3] - 2026-12-29
 
 ### Changed
