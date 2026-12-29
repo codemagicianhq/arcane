@@ -11,11 +11,11 @@ import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
 const ROOT = REPO_ROOT;
 
 describe("state schema (ST-02, ST-10)", () => {
-  it("carries the agreed $id, a 1.1.0 schema version and a closed envelope", async () => {
+  it("carries the agreed $id, a 1.2.0 schema version and a closed envelope", async () => {
     const schema = await loadSchema();
     expect(schema.$id).toBe(STATE_SCHEMA_ID);
     expect(STATE_SCHEMA_ID).toBe("urn:arcane:state:v1");
-    expect(STATE_SCHEMA_VERSION).toBe("1.1.0");
+    expect(STATE_SCHEMA_VERSION).toBe("1.2.0");
     expect(schema.additionalProperties).toBe(false);
   });
 

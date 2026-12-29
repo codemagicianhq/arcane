@@ -368,6 +368,22 @@ security.command("readiness")
     }
   });
 
+security.command("coordinator")
+  .description("Serve the protected weekly recovery coordinator on loopback")
+  .action(async () => {
+    try {
+      const { coordinator, recoveryConfig } = await import("./modules/security-coordinator.js");
+      const config = await recoveryConfig(process.env.ARCANE_SECURITY_RECOVERY ?? "", process.cwd());
+      if (config.port !== undefined && (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535)) throw new Error();
+      const server = coordinator(config);
+      server.on("error", () => { console.error("Coordinator unavailable."); process.exitCode = 1; });
+      server.listen(config.port ?? 0, "127.0.0.1", () => {
+        const address = server.address();
+        if (address && typeof address === "object") console.log("http://127.0.0.1:" + address.port);
+      });
+    } catch { console.error("Invalid protected coordinator configuration."); process.exitCode = 1; }
+  });
+
 security.command("check <mode>")
   .description("Run daily or weekly checks with an approved local feed and protected evidence store")
   .action(async (mode: string) => {
@@ -379,6 +395,8 @@ security.command("check <mode>")
     try {
       const { checkSecurity } = await import("./modules/security-check.js");
       const result = await checkSecurity(process.cwd(), mode, {
+        recovery: process.env.ARCANE_SECURITY_RECOVERY,
+        ciRef: process.env.ARCANE_SECURITY_CI_REF, ciRevision: process.env.ARCANE_SECURITY_CI_REVISION,
         mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
         mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
         privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
@@ -396,8 +414,12 @@ security.command("check <mode>")
         console.log(`Direct upgrades: ${result.compatible} compatible, ${result.major} major. Text files: ${result.textChecked} checked, ${result.textSkipped} excluded.`);
       }
       if (result.summary.status !== "checked") process.exitCode = 1;
-    } catch {
-      console.error("Security check failed. Verify Git, protected feed, store, MCP policy and weekly review settings.");
+    } catch (error) {
+      console.error(error instanceof Error && error.name === "SecurityCheckBusyError"
+        ? process.env.ARCANE_SECURITY_RECOVERY
+          ? "Security check refused: the protected store is locked. Retry after the other check finishes. Leave the lock database in place."
+          : "Security check refused: the protected store is locked by another check. Verify the other check has stopped before removing a stale lock."
+        : "Security check failed. Verify Git, protected feed, store, MCP policy and weekly review settings.");
       process.exitCode = 1;
     }
   });

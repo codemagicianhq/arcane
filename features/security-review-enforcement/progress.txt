@@ -384,3 +384,9 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - SR-06 onward must not treat a committed record as proof of review.
 - The index text contains none of the content rule's words today. If its wording changes,
   a regenerated index could start to read as sensitive when mixed with other files.
+### Merge with main, 2026-12-29 10:55 UTC
+- Main moved to 1.38.0 (#603, #605) while #601 was open, and the two conflicted in the
+  version files, the changelog and the three demo images. Resolved by taking main's
+  version files and images, then bumping again on top: this story now ships as 1.38.1, not
+  1.36.5. The changelog entry moved under 1.38.1. No source line of this story changed in
+  the merge; `DECISIONS.md` and the plan merged without conflict.

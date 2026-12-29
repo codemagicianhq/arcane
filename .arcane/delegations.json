@@ -485,6 +485,87 @@
       ],
       "status": "active",
       "revocation": "Set status to revoked or remove this entry; commit the change."
+    },
+    {
+      "id": "security-recovery-rollout-20261229",
+      "grantedBy": "payini",
+      "operatorWords": "Let's go with all your recommended options. I authorize recording and committing the temporary grant itself and the scoped GitHub actions as described. Go ahead and start the unattended rollout.",
+      "grantedAt": "2026-12-29T08:59:09.000Z",
+      "expiresAt": "2026-12-30T08:59:09.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "security-recovery-rollout",
+        "branchPrefix": "sessions/2026-12-26-security-controls"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr",
+        "complete-pr"
+      ],
+      "excludedActions": [
+        "force-push",
+        "assign-pr",
+        "approve-pr",
+        "delete-remote-branch",
+        "run-dev-pipeline",
+        "settings-change",
+        "production-deploy",
+        "publication",
+        "spend"
+      ],
+      "requiredChecks": [
+        "Lint, typecheck, test, build",
+        "PR branch is rebased on target",
+        "Review round clear",
+        "Fixture tests (macos-latest)",
+        "security readiness for current base and head",
+        "independent security review",
+        "critical coverage",
+        "human shipping approval before completion"
+      ],
+      "status": "ended",
+      "revocation": "Stop on operator withdrawal or completion. Revoke or end this record and commit the change."
+    },
+    {
+      "id": "cli-catalog-20261229-draft",
+      "grantedBy": "payini",
+      "operatorWords": "I authorize recording and committing a 24-hour codemagicianhq/arcane cli-catalog grant, committing the reviewed catalog and version changes, pushing sessions/2026-12-29-cli-catalog and opening a draft PR to main. I also authorize committing and pushing the ended grant record only.",
+      "grantedAt": "2026-12-29T10:08:57.000Z",
+      "expiresAt": "2026-12-30T10:08:57.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "cli-catalog",
+        "branchPrefix": "sessions/2026-12-29-cli-catalog"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr"
+      ],
+      "excludedActions": [
+        "assign-pr",
+        "approve-pr",
+        "complete-pr",
+        "delete-remote-branch",
+        "run-dev-pipeline",
+        "force-push",
+        "settings-change",
+        "deployment",
+        "publication",
+        "spend",
+        "mark-ready"
+      ],
+      "requiredChecks": [
+        "exact named branch only",
+        "reviewed scope",
+        "local tests and coverage for code changes",
+        "privacy review",
+        "current target and provider policy",
+        "draft only"
+      ],
+      "status": "ended",
+      "revocation": "Stop immediately on withdrawal, expiry or draft delivery. End this grant by separate operator-authorized record."
     }
   ]
 }

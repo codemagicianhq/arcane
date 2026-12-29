@@ -149,6 +149,14 @@ jobs:
       - name: Test
         run: npm run test:coverage
 
+      # The ordinary CLI runs on Node 20 here. The opt-in coordinator loads
+      # node:sqlite on 24+, so exercise its real CLI and loopback tests too.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test coordinated security checks
+        run: npm test -- test/security-coordinated.test.ts
+
   # The macOS leg runs on an Intel Mac for the reason the fixture job below
   # does: GitHub cancels a job that gets no runner within 15 minutes, and its
   # arm64 Macs ran short in December 2026 (ARC-056, amended 2026-12-25). A

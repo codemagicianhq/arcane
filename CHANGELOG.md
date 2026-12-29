@@ -13,11 +13,27 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.36.5] - 2026-12-29
+## [1.38.1] - 2026-12-29
 
 ### Changed
 
 - Security: `spell security readiness` has a rule for the public review ledger under `docs/security/reviews/` (ARC-068). A change made only of new review records that pass the record format at their own path, with or without the index when it equals the generated one, gets scope `none` and needs no review. Any other change under that folder (a modified or deleted record, a file that is not a valid record, an index that differs from the generated one) takes a full review; before, such a file was classified like any document. Dependency, feed and secret blockers are unchanged, and the secret scan still reads every record. A project with nothing under that folder is unaffected.
+
+## [1.38.0] - 2026-12-29
+
+### Added
+
+- Expanded the machine-readable capability catalog to cover 100 capabilities and four limits. Profile metadata now reports when interactive setup offers an agent team.
+
+## [1.37.0] - 2026-12-29
+
+### Added
+
+- Opt-in weekly security recovery across computers and hosted runners using a protected coordinator and signed scan results. State schema 1.2.0 includes weekly warnings, last complete finding counts and retained partial observations.
+
+### Fixed
+
+- A daily dependency scan keeps unresolved weekly findings and coverage gaps visible. Source edits and expired weekly checks invalidate cached coverage.
 
 ## [1.36.4] - 2026-12-29
 

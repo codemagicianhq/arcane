@@ -137,7 +137,9 @@ export const STATE_SHAPE: ObjectShape = object({
     ),
   }),
   security: object({ status: undefined, checked_at: undefined, roots: undefined, skipped: undefined, unlocked: undefined, failed: undefined,
-    mode: undefined, audited: undefined, advisories: undefined, code: undefined, secrets: undefined, tool_gaps: undefined, excluded: undefined }),
+    mode: undefined, audited: undefined, advisories: undefined, code: undefined, secrets: undefined, tool_gaps: undefined, excluded: undefined, weekly_pending: undefined,
+    weekly_findings: object({ advisories: undefined, code: undefined, secrets: undefined }),
+    partial_weekly_observations: object({ advisories: undefined, code: undefined, secrets: undefined }) }),
   capabilities: object({ observe: undefined, actions: array(undefined) }),
   warnings: array(undefined, []),
 });

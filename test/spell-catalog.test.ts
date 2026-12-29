@@ -229,6 +229,14 @@ describe("registry-driven spell catalog (T15/BC-23)", () => {
     expect(governanceOnly.spellIds).toEqual([]);
   });
 
+  it("publishes the same interactive agent setup choices for profiles and assets", async () => {
+    const catalog = await generateSpellCatalog(ASSETS_DIR);
+    expect(catalog.profiles.every((profile) => typeof profile.offersAgentSetup === "boolean")).toBe(true);
+    const offered = catalog.profiles.filter((profile) => profile.offersAgentSetup).map((profile) => profile.id);
+    expect(offered).toEqual(["full", "lite"]);
+    expect(catalog.assetDirectories.find((entry) => entry.directory === "agents")?.profiles).toEqual(offered);
+  });
+
   it("agents[] joins agent-roles.ts with the framework naming strategy, one entry per role", async () => {
     const catalog = await generateSpellCatalog(ASSETS_DIR);
     expect(catalog.agents.length).toBe(AGENT_ROLES.length);
@@ -279,6 +287,27 @@ describe("registry-driven spell catalog (T15/BC-23)", () => {
     }
   });
 
+  it("keeps detailed claims in the catalog with traceable sources and a concise README", () => {
+    const catalog = catalogCapabilities();
+    const lines = catalog.lines.filter((line) => line.theme !== "limits");
+    expect(lines.length).toBeGreaterThanOrEqual(100);
+    // eslint-disable-next-line no-restricted-syntax -- a roster change must trigger review of the literal claim below.
+    expect(AGENT_ROLES).toHaveLength(12);
+    expect(lines.find((line) => line.id === "twelve-built-in-personas")!.text).toMatch(/^Twelve /);
+    expect(lines.map((line) => line.id)).toEqual(expect.arrayContaining([
+      "install-profiles", "credential-scan", "oversized-prds-split", "actions-only-you-can-take",
+      "program-report-offline", "one-agent-per-branch", "proof-of-concept-pattern",
+    ]));
+    const summary = renderCapabilitiesBlock(catalog);
+    expect(summary).toContain(lines.find((line) => line.id === "install-once")!.text);
+    expect(summary).not.toContain(lines.find((line) => line.id === "install-profiles")!.text);
+    for (const line of lines) {
+      expect(line.id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(line.holds.length).toBeLessThanOrEqual(2);
+      expect(line.holds).toEqual(catalog.holds.map((h) => h.id).filter((id) => line.holds.includes(id)));
+    }
+  });
+
   it("catalogCapabilities refuses a malformed source", () => {
     const valid = catalogCapabilities();
     const line = (overrides: Partial<CapabilityLine>): CapabilityLine => ({
@@ -296,6 +325,7 @@ describe("registry-driven spell catalog (T15/BC-23)", () => {
     expect(() => catalogCapabilities(withLines([...valid.lines, line({ holds: ["nope" as never] })]))).toThrow(/unknown hold "nope"/);
     expect(() => catalogCapabilities(withLines([...valid.lines, line({ holds: ["cli", "cli"] })]))).toThrow(/repeats a hold/);
     expect(() => catalogCapabilities(withLines([...valid.lines, line({ headline: " " })]))).toThrow(/empty headline/);
+    expect(() => catalogCapabilities(withLines([...valid.lines, line({ partial: true })]))).toThrow(/needs a limit/);
     expect(() => catalogCapabilities(withLines([...valid.lines, line({ holds: [] })]))).toThrow(/no hold if and only if/);
     expect(() => catalogCapabilities(withLines([...valid.lines, line({ theme: "limits" })]))).toThrow(/no hold if and only if/);
     expect(() => catalogCapabilities(withLines(valid.lines.filter((l) => l.theme !== "done")))).toThrow(/theme "done" has no lines/);

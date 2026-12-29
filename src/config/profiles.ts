@@ -14,6 +14,11 @@
 
 import type { Profile } from "../types.js";
 
+/** Interactive init offers this step. Explicit --profile installs skip prompts. */
+export function offersAgentSetup(profile: Profile): boolean {
+  return profile === "full" || profile === "lite";
+}
+
 export interface ProfileConfig {
   id: Profile;
   displayName: string;

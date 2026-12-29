@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile, readdir } from "node:fs/promises";
 import { resolveRealPath } from "./real-path.js";
 import { SECRETS_RULES } from "./secrets-scan.js";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { readSnapshotBytes } from "./security-file.js";
 
 // A small offline baseline. Never store source lines or secret values.
 const rules = [
@@ -86,7 +88,7 @@ function imageKind(file: string, bytes: Buffer): string | undefined {
   }
 }
 
-export async function scanText(root: string, path?: string, digest?: string) {
+export async function scanText(root: string, path?: string, digest?: string, expected?: ReadonlyMap<string, string>) {
   const keys = await reviewedKeys(root, path, digest);
   const findings: Finding[] = [];
   const reviewed: Finding[] = [];
@@ -94,6 +96,9 @@ export async function scanText(root: string, path?: string, digest?: string) {
   let checked = 0;
   let skipped = 0;
   let failed = 0;
+  const observed = new Set<string>();
+  const sourceInputs: { file: string; stamp: string }[] = [];
+  const fileStamp = (stat: import("node:fs").BigIntStats) => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.ino].join("/");
   async function visit(dir: string): Promise<void> {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.name === ".git" || entry.name === "node_modules") continue;
@@ -103,12 +108,30 @@ export async function scanText(root: string, path?: string, digest?: string) {
           await visit(path);
           continue;
         }
-        if (!entry.isFile() || (await lstat(path)).size > 5_000_000) {
+        const before = await lstat(path, { bigint: true });
+        if (!entry.isFile() || !before.isFile() || before.size > 5_000_000n) {
           skipped++;
           continue;
         }
-        const bytes = await readFile(path);
+        let bytes: Buffer;
+        if (expected) {
+          if (typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number") throw new Error("Safe snapshot reads unavailable");
+          const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+          try {
+            const before = await handle.stat({ bigint: true });
+            if (!before.isFile()) throw new Error("Snapshot input changed");
+            bytes = await readSnapshotBytes(handle, before.size);
+            const after = await handle.stat({ bigint: true });
+            if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) throw new Error("Snapshot input changed");
+          } finally { await handle.close(); }
+        } else bytes = await readFile(path);
+        const after = await lstat(path, { bigint: true });
+        if (!after.isFile() || fileStamp(before) !== fileStamp(after)) throw new Error("Scan input changed");
         const file = relative(root, path);
+        const normalized = file.split(sep).join("/");
+        if (expected && (observed.has(normalized) || expected.get(normalized) !== sha(bytes))) throw new Error("Snapshot input changed");
+        observed.add(normalized);
+        sourceInputs.push({ file: normalized, stamp: fileStamp(after) });
         if (bytes.includes(0)) {
           const kind = imageKind(file, bytes);
           if (kind) {
@@ -134,5 +157,6 @@ export async function scanText(root: string, path?: string, digest?: string) {
     }
   }
   await visit(root).catch(() => failed++);
-  return { findings, reviewed, assets, checked, skipped, failed };
+  if (expected && (observed.size !== expected.size || [...expected.keys()].some(file => !observed.has(file)))) failed++;
+  return { findings, reviewed, assets, checked, skipped, failed, sourceInputs };
 }
