@@ -16,6 +16,7 @@ import {
   ManifestInvalidFieldError,
 } from "../src/modules/manifest.js";
 import type { ArcaneManifest, InstalledComponent } from "../src/types.js";
+import { getAllComponents } from "../src/modules/registry.js";
 import { removeFixtureDir } from "./helpers/fixture-dir.js";
 
 describe("manifest", () => {
@@ -63,6 +64,24 @@ describe("manifest", () => {
       expect(new Date(manifest.installedAt).toISOString()).toBe(
         manifest.installedAt,
       );
+    });
+
+    it("never carries the self-hosted manifest's security settings into a project", async () => {
+      // Arcane's own src/assets/.arcane.json declares security settings for this repository only.
+      const own = JSON.parse(await fs.readFile(join("src", "assets", ".arcane.json"), "utf-8"));
+      expect(own.security).toBeTruthy();
+      const manifest = await createManifest(tempDir, "full", "1.0.0");
+      const written = JSON.parse(await fs.readFile(join(tempDir, ".arcane.json"), "utf-8"));
+      expect(manifest).not.toHaveProperty("security");
+      expect(written).not.toHaveProperty("security");
+      // No component installs that file, by name or by copying the assets root.
+      for (const component of getAllComponents()) {
+        expect(component.files).not.toContain(".arcane.json");
+        for (const directory of component.directories ?? []) {
+          expect(directory.replace(/^\.\/|\/+$/g, "")).not.toBe("");
+          expect(directory).not.toBe(".");
+        }
+      }
     });
 
     it("writes the file to disk", async () => {

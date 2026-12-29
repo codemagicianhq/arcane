@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.36.3] - 2026-12-29
+
+### Changed
+
+- Security: Arcane's own source checkout now declares its threat model. `src/assets/.arcane.json` names `.arcane/governance/threat-model.md` under `security.threat_model`, so `spell security readiness` assesses changes to Arcane against that document instead of the generic fallback. This manifest is Arcane's own marker: `spell init` writes a project's `.arcane.json` from scratch and no component installs this file, so installed projects are unaffected.
+
 ## [1.36.2] - 2026-12-28
 
 ### Changed
