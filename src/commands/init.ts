@@ -2,6 +2,7 @@ import { select, confirm, input } from "@inquirer/prompts";
 import { lstat, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import chalk from "chalk";
+import { offersAgentSetup } from "../config/profiles.js";
 import {
   copyFile,
   describeLinkedEscapes,
@@ -162,7 +163,7 @@ function categorizeComponents(components: RegistryComponent[]): ComponentGroup[]
 function buildProfileDescription(components: RegistryComponent[], profile: Profile): string {
   const groups = categorizeComponents(components);
   const parts = groups.map((g) => `${g.icon} ${g.count} ${g.label}`);
-  if (profile === "full" || profile === "lite") {
+  if (offersAgentSetup(profile)) {
     // Insert agent roles before governance docs (spells + agents first, then the rest)
     const govIndex = groups.findIndex((g) => g.label === "Governance Docs");
     parts.splice(govIndex >= 0 ? govIndex : parts.length, 0, "🤖 12 Agent Roles");
@@ -474,7 +475,7 @@ export async function runInit(
   console.log();
 
   // Show agent setup as upcoming interactive step
-  const hasAgents = profile === "full" || profile === "lite";
+  const hasAgents = offersAgentSetup(profile);
 
   // Build summary parts (same style as hover description)
   const previewParts = groups.map((g) => `${g.icon} ${g.count} ${g.label}`);
