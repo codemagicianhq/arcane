@@ -564,7 +564,7 @@
         "current target and provider policy",
         "draft only"
       ],
-      "status": "active",
+      "status": "ended",
       "revocation": "Stop immediately on withdrawal, expiry or draft delivery. End this grant by separate operator-authorized record."
     }
   ]
