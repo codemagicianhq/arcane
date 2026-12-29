@@ -48,7 +48,7 @@ describe("controls 11 and 15 — execution, reads and data leaving the machine",
     }
   });
 
-  it("only the sign-in redirect and the presence server create a listener anywhere in src/", async () => {
+  it("only sign-in, presence and the explicit security coordinator create listeners in src/", async () => {
     const sites: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -61,7 +61,12 @@ describe("controls 11 and 15 — execution, reads and data leaving the machine",
       }
     };
     walk(join(ROOT, "src"));
-    expect(sites.sort()).toEqual(["src/modules/oidc.ts", "src/modules/presence/server.ts"]);
+    expect(sites.sort()).toEqual(["src/modules/oidc.ts", "src/modules/presence/server.ts", "src/modules/security-coordinator.ts"]);
+    const entry = await readFile(join(ROOT, "src/index.ts"), "utf8");
+    const command = entry.slice(entry.indexOf('security.command("coordinator")'), entry.indexOf('security.command("check <mode>")'));
+    expect(command.match(/\.listen\(/g)).toEqual([".listen("]);
+    expect(command).toContain('server.listen(config.port ?? 0, "127.0.0.1",');
+    expect(command).not.toMatch(/--host|--bind|--token/);
   });
 });
 
