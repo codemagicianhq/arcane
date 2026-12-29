@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-29
+
+### Added
+
+- Opt-in weekly security recovery across computers and hosted runners using a protected coordinator and signed scan results. State schema 1.2.0 includes weekly warnings, last complete finding counts and retained partial observations.
+
+### Fixed
+
+- A daily dependency scan keeps unresolved weekly findings and coverage gaps visible. Source edits and expired weekly checks invalidate cached coverage.
+
 ## [1.36.4] - 2026-12-29
 
 ### Added

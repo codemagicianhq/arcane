@@ -17,6 +17,10 @@ export function securityTemplate(provider: "github" | "azure"): string {
         coverage: {
           "runs-on": ["self-hosted", "arcane-security"],
           "timeout-minutes": 30,
+          env: {
+            ARCANE_SECURITY_CI_REF: "${{ github.ref }}",
+            ARCANE_SECURITY_CI_REVISION: "${{ github.sha }}",
+          },
           steps: [
             { uses: "actions/checkout@v4", with: { "persist-credentials": false } },
             { name: "Audit dependencies", if: `github.event.schedule != '${weekly}'`, run: command("daily") },
@@ -35,6 +39,10 @@ export function securityTemplate(provider: "github" | "azure"): string {
     pool: { name: "arcane-security" },
     jobs: [{
       job: "Coverage", timeoutInMinutes: 30,
+      variables: {
+        ARCANE_SECURITY_CI_REF: "$(Build.SourceBranch)",
+        ARCANE_SECURITY_CI_REVISION: "$(Build.SourceVersion)",
+      },
       steps: [
         { checkout: "self", persistCredentials: false, clean: true },
         { bash: command("daily"), condition: "and(succeeded(), ne(variables['Build.CronSchedule.DisplayName'], 'Weekly'))" },

@@ -80,7 +80,7 @@ it("counts only a reviewed, audited root and invalidates cached evidence on laun
   expect((await run("weekly")).summary.status).toBe("checked");
   await writeFile(join(root, launcher), source + "\n");
   expect((await readSecurity(root, home)).status).toBe("stale");
-  expect((await run()).summary).toMatchObject({ status: "incomplete", tool_gaps: 1 });
+  expect((await run()).summary).toMatchObject({ status: "stale", tool_gaps: 1 });
   expect(fetch).not.toHaveBeenCalled();
 });
 

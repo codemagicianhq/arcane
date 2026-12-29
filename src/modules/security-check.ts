@@ -1,14 +1,17 @@
 import { artifactKey, validAdvisory, privateCoverage, type PrivateCoverage, type PrivateOptions } from "./security-private.js";
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import semver from "semver";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { resolveRealPath } from "./real-path.js";
 import { launcherPath, matchesLockedTool, readMcpPolicy, type McpOptions, type ToolEvidence } from "./security-mcp.js";
-import { locks as lockNames, identity, readSecurity, refreshInventory, toolFiles, type Inventory } from "./security.js";
+import { location, beginWeeklyAttempt, clearWeeklyAttempts, locks as lockNames, identity, markWeeklyFailure, readSecurity, refreshInventory, toolFiles, type Inventory } from "./security.js";
 import { scanText } from "./security-text.js";
 
 type Mode = "daily" | "weekly";
+export class SecurityCheckBusyError extends Error {
+  constructor() { super("Another security check holds the protected store lock."); this.name = "SecurityCheckBusyError"; }
+}
 type Advisory = { id: string; range: string; severity: string; fixed: string | null };
 type Package = { versions: string[]; advisories: Advisory[] };
 export type Feed = { generated_at: string; packages: Record<string, Package>; estimates?: Record<string, { name: string; version: string }[]> };
@@ -286,15 +289,88 @@ export async function save(path: string, data: unknown) {
 
 // The runner supplies a protected repository-specific store and a fresh,
 // approved offline mirror. No repo-controlled registry or scanning commands.
-export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOptions & McpOptions & {
+export type CheckOptions = PrivateOptions & McpOptions & {
+  recovery?: string; ciRef?: string; ciRevision?: string;
   feed: string; store: string; home?: string; feedDigest?: string;
   review?: string; reviewDigest?: string;
-}) {
+};
+export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptions) {
   const root = resolveRealPath(cwd);
   const store = resolveRealPath(options.store);
   const feedPath = resolveRealPath(options.feed);
   const evidence = join(store, mode + ".json");
   const baseline = join(store, "notifications.json");
+  const lock = join(store, ".security-check.lock");
+  const pendingPrefix = ".weekly-pending-";
+  let attempt: Awaited<ReturnType<typeof beginWeeklyAttempt>> | undefined;
+  if (mode === "weekly") {
+    try { attempt = await beginWeeklyAttempt(root, options.home); }
+    catch (error) {
+      // The marker directory can fail while its parent cache is still writable.
+      await markWeeklyFailure(root, options.home, true).catch(() => undefined);
+      // If the local cache is unavailable, retain the failure in the store if possible.
+      if (isAbsolute(options.store) && store !== root && !store.startsWith(root + sep)) {
+        await mkdir(store, { recursive: true, mode: 0o700 })
+          .then(() => writeFile(join(store, pendingPrefix + randomUUID()), "", { mode: 0o600, flag: "wx" }))
+          .catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+  const storeMarkers: string[] = [];
+  const dir = location(root, options.home).file + ".weekly-pending";
+  let guard: import("node:sqlite").DatabaseSync | undefined;
+  const localLock = join(store, ".recovery-lock.sqlite");
+  try {
+    if (!isAbsolute(options.store) || store === root || store.startsWith(root + sep)) throw new Error("External absolute paths required");
+    await mkdir(store, { recursive: true, mode: 0o700 });
+    if (mode === "weekly") {
+      if (!attempt || attempt.markers.length !== 1) throw new Error("Missing local weekly intent");
+      const marker = pendingPrefix + attempt.markers[0];
+      await writeFile(join(store, marker), "", { mode: 0o600, flag: "wx" });
+      storeMarkers.push(marker);
+    }
+  } catch (error) {
+    if (mode === "weekly") await markWeeklyFailure(root, options.home);
+    throw error;
+  }
+  try {
+    if (options.recovery) {
+      const { openDatabase } = await import("./security-coordinator.js");
+      if ((await readdir(store)).includes(".security-check.lock")) throw new SecurityCheckBusyError();
+      guard = openDatabase(localLock);
+      guard.exec("BEGIN EXCLUSIVE");
+    } else {
+      if ((await readdir(store)).includes(".recovery-lock.sqlite")) throw new Error("Recovery configuration required");
+      await mkdir(lock, { mode: 0o700 });
+    }
+  } catch (error) {
+    guard?.close();
+    if (guard || (options.recovery && error instanceof SecurityCheckBusyError)) {
+      if (attempt) {
+        const { prepareCoordinatedCheck } = await import("./security-coordinated-check.js");
+        await prepareCoordinatedCheck(root, store, dir, options, attempt.markers[0], true);
+      }
+      throw new SecurityCheckBusyError();
+    }
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      // The holder may have snapshotted our original marker before winning the
+      // lock. A new marker records the refusal after that snapshot.
+      if (mode === "weekly") {
+        let recordedLocally = false;
+        let marker = randomUUID();
+        try { const failed = await beginWeeklyAttempt(root, options.home); marker = failed.markers[0]; recordedLocally = true; } catch { /* Try the protected store. */ }
+        try { await writeFile(join(store, pendingPrefix + marker), "", { mode: 0o600, flag: "wx" }); }
+        catch (writeError) { if (!recordedLocally) throw writeError; }
+      }
+      throw new SecurityCheckBusyError();
+    }
+    if (mode === "weekly") await markWeeklyFailure(root, options.home);
+    throw error;
+  }
+  try {
+  let covered: string[] = [];
+  let reconcile: Awaited<ReturnType<typeof import("./security-coordinated-check.js").prepareCoordinatedCheck>> | undefined;
   let changed = 0;
   let compatible = 0;
   let major = 0;
@@ -302,13 +378,9 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
   let reviewedAssets = 0;
   let textSkipped = 0;
   let textChecked = 0;
-  const summary = await refreshInventory(root, options.home, async (inventory, revision) => {
-    for (const path of [options.store, options.feed]) {
-      if (!isAbsolute(path) || resolveRealPath(path) === root || resolveRealPath(path).startsWith(root + sep)) {
-        throw new Error("External absolute paths required");
-      }
-    }
-    await mkdir(store, { recursive: true, mode: 0o700 });
+  let previous = new Set<string>();
+  let summary = await refreshInventory(root, options.home, async (inventory, revision, previousAudit, retainPartial) => {
+    if (!isAbsolute(options.feed) || feedPath === root || feedPath.startsWith(root + sep)) throw new Error("External absolute paths required");
     await save(evidence, { status: "failed" });
     const snapshot = await auditSnapshot(root, feedPath, options).catch(() => null);
     const feed = snapshot?.feed ?? null;
@@ -326,7 +398,69 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
       ...audit.advisories.map(item => "dependency:" + digest(JSON.stringify(item))),
       ...(text?.findings ?? []).map(item => "text:" + digest(JSON.stringify(item))),
     ];
-    const previous = await readFile(baseline, "utf8").then(value => {
+    const changes = fingerprints.filter(key => !previous.has(key));
+    changed = changes.length;
+    const incomplete = audit.toolGaps || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
+    const observed = text ? [
+      ...audit.advisories.map(item => "advisory:" + digest(JSON.stringify(item))),
+      ...text.findings.map(item => item.kind + ":" + item.fingerprint),
+    ] : [];
+    const partialKeys = [...new Set([...(previousAudit?.partial_weekly_keys ?? []), ...observed])];
+    // Save observations in the failure state before report, baseline or marker writes.
+    if (text && partialKeys.length) await retainPartial(partialKeys);
+    const resolution = await reconcile?.(text && !incomplete ? fingerprints : undefined, observed);
+    const proof = resolution?.proof;
+    covered = resolution?.covered ?? [];
+    if (resolution?.bundle) await save(join(store, "weekly-receipt.json"), resolution.bundle);
+    // Retain earlier alerts through partial outages so recovery does not resend them.
+    const retained = [...previous].filter(key => incomplete || (mode === "daily" && key.startsWith("text:")));
+    const baselineNext = new Set([...retained, ...fingerprints]);
+    if (proof && !resolution?.pending) {
+      for (const key of baselineNext) if (key.startsWith("text:")) baselineNext.delete(key);
+      for (const key of proof.keys) if (key.startsWith("text:")) baselineNext.add(key);
+    }
+    if (mode === "weekly" && incomplete) baselineNext.add("text:incomplete");
+    const pendingMarker = (await readdir(store)).some(name => /^\.weekly-pending-[0-9a-f-]{36}$/.test(name)
+      && !covered.includes(name.slice(pendingPrefix.length)) && (mode === "daily" || !storeMarkers.includes(name)));
+    const missingSource = previousAudit?.mode === "weekly" && (!previousAudit.source_inputs ||
+      !previousAudit.source_directories || !previousAudit.source_checked_at || !previousAudit.source_revision);
+    // Notification suppression can disappear independently of the audit cache.
+    const weeklyCounts = proof?.counts ?? previousAudit?.weekly_findings;
+    const weeklyPending = !!resolution?.pending || pendingMarker || (mode === "daily" && (
+      (!proof && missingSource) || !!weeklyCounts?.code || !!weeklyCounts?.secrets ||
+      [...baselineNext].some(key => key.startsWith("text:"))));
+    const checked_at = new Date().toISOString();
+    const report = {
+      mode, revision, checked_at, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, feed_at: feed?.generated_at ?? null,
+      status: incomplete || weeklyPending ? "incomplete" : fingerprints.length ? "findings" : "checked",
+      ...(weeklyPending ? { weekly_pending: true } : {}),
+      inputs: inventory.inputs.map(({ file, digest }) => ({ file, digest })),
+      ...audit, failed: failed + inventory.failed, unlocked: inventory.unlocked, text, changes,
+    };
+    await save(evidence, report);
+    await save(baseline, [...baselineNext]);
+    if (!options.recovery && mode === "weekly" && !incomplete) {
+      for (const marker of storeMarkers) await unlink(join(store, marker)).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+      if (attempt) await clearWeeklyAttempts(attempt);
+    }
+    return {
+      mode, checked_at, tool_gaps: audit.toolGaps, excluded: textSkipped, audited: audit.audited,
+      weekly_pending: weeklyPending,
+      source_inputs: resolution?.stamps ?? (text && !incomplete ? text.sourceInputs : previousAudit?.source_inputs),
+      source_directories: proof || (text && !incomplete) ? inventory.directories : previousAudit?.source_directories,
+      source_checked_at: proof?.checkedAt ?? (text && !incomplete ? checked_at : previousAudit?.source_checked_at),
+      source_revision: proof || (text && !incomplete) ? revision : previousAudit?.source_revision,
+      partial_weekly_keys: (proof || (text && !incomplete)) && !resolution?.pending ? undefined : [...new Set([...partialKeys, ...(resolution?.observations ?? [])])],
+      weekly_findings: proof?.counts ?? (text && !incomplete ? { advisories: audit.advisories.length, code: text.findings.filter(f => f.kind === "code").length,
+        secrets: text.findings.filter(f => f.kind === "secret").length } : previousAudit?.weekly_findings),
+      failed, attempted: audit.audited + audit.failed, report_hash: digest(JSON.stringify(report)),
+      advisories: audit.advisories.length,
+      code: text?.findings.filter(f => f.kind === "code").length ?? 0,
+      secrets: text?.findings.filter(f => f.kind === "secret").length ?? 0,
+      feed_at: feed?.generated_at ?? null,
+    };
+  }, async (weeklyPending) => {
+    previous = await readFile(baseline, "utf8").then(value => {
       const data = JSON.parse(value);
       if (!Array.isArray(data) || !data.every(x => typeof x === "string")) throw new Error("Invalid baseline");
       return new Set<string>(data);
@@ -334,30 +468,27 @@ export async function checkSecurity(cwd: string, mode: Mode, options: PrivateOpt
       if (error.code !== "ENOENT") throw error;
       return new Set<string>();
     });
-    const changes = fingerprints.filter(key => !previous.has(key));
-    changed = changes.length;
-    const incomplete = audit.toolGaps || textSkipped || failed || inventory.failed || inventory.unlocked || inventory.skipped !== audit.audited || !inventory.roots;
-    const checked_at = new Date().toISOString();
-    const report = {
-      mode, revision, checked_at, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, feed_at: feed?.generated_at ?? null,
-      status: incomplete ? "incomplete" : fingerprints.length ? "findings" : "checked",
-      inputs: inventory.inputs.map(({ file, digest }) => ({ file, digest })),
-      ...audit, failed: failed + inventory.failed, unlocked: inventory.unlocked, text, changes,
-    };
-    await save(evidence, report);
-    // Retain earlier alerts through partial outages so recovery does not resend them.
-    const retained = [...previous].filter(key => incomplete || (mode === "daily" && key.startsWith("text:")));
-    await save(baseline, [...new Set([...retained, ...fingerprints])]);
-    return {
-      mode, checked_at, tool_gaps: audit.toolGaps, excluded: textSkipped, audited: audit.audited,
-      failed, attempted: audit.audited + audit.failed, report_hash: digest(JSON.stringify(report)),
-      advisories: audit.advisories.length,
-      code: text?.findings.filter(f => f.kind === "code").length ?? 0,
-      secrets: text?.findings.filter(f => f.kind === "secret").length ?? 0,
-      feed_at: feed?.generated_at ?? null,
-    };
-  });
+    if (weeklyPending) previous.add("text:incomplete");
+    // Persist the pending marker before Git and inventory operations can fail.
+    if (mode === "weekly") await save(baseline, [...new Set([...previous, "text:incomplete"])]);
+    if (!isAbsolute(options.feed) || feedPath === root || feedPath.startsWith(root + sep)) throw new Error("External absolute paths required");
+    if (options.recovery) {
+      const { prepareCoordinatedCheck } = await import("./security-coordinated-check.js");
+      reconcile = await prepareCoordinatedCheck(root, store, dir, options, attempt?.markers[0]);
+    }
+  }, mode === "weekly");
+  // The local cache now contains the verified result. Interrupted cleanup is replayable.
+  if (covered.length && summary.mode && summary.status !== "stale" && summary.status !== "failed") {
+    for (const id of covered) await unlink(join(store, pendingPrefix + id)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    await clearWeeklyAttempts({dir, markers: covered});
+    summary = await readSecurity(root, options.home);
+  }
   return { summary, changed, compatible, major, textSkipped, textChecked, reviewed, reviewedAssets };
+  } finally {
+    if (guard) guard.close(); else await rmdir(lock);
+  }
 }
 
 // Private reports are untrusted input. Never forward paths, package names,
