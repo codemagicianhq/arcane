@@ -1,12 +1,14 @@
 # Architecture: Enforced security review on pull requests
 
-Source: [PRD.md](PRD.md). **Revision 5, 2026-12-28.** It awaits the operator's confirmation. It is revision 4, which he confirmed (#574), with the results of the SR-01 spike written in. The spike's full record, with every workflow, command and output, is [progress.txt](progress.txt).
+Source: [PRD.md](PRD.md). **Revision 6, 2026-12-30.** It awaits the operator's confirmation. It is revision 5, which he confirmed on 2026-12-28 (#596), with one addition: a guard for pull requests that change the CI definition (D14). Revision 5 was revision 4, which he confirmed (#574), with the results of the SR-01 spike written in. The spike's full record, with every workflow, command and output, is [progress.txt](progress.txt).
 
 How it got here. On 2026-12-25 the operator approved five choices, then asked that Codex and Copilot be supported and that Arcane guide the setup (revision 2, merged in #573), then asked for the best affordable design instead of the smallest change (revision 3, review inside CI, never committed). An independent re-review of revision 3 found it right at the core and short in three places: outside contributors could never pass, "prevents a self-review" was untested, and the private store was most of the setup cost. The operator asked for the plan to be revised and proposed that outside contributors' pull requests be security-reviewed when he approves them. This revision does that.
 
 Approval of the plan never covers a change to repository settings, secrets, required checks or the manifest. Each is listed under [Operator actions](#operator-actions) and waits for its own yes.
 
 What the spike changed, in one place. Seven of eight tests ran; the Dependabot test could not be run. No decision was overturned. Six things in the design change because of what was observed: the gate looks up an author's real permission instead of reading `author_association` (D5); it computes the counts from the findings instead of trusting the model's counts (D3); the reviewing session is confined by an explicit deny list and loads no project settings (D3); an empty answer from the review step fails the gate (D3, D5); no GitHub App is needed for the check (D4); and the private store is not needed (D6). Two limits are new and stated where they apply: the text of a finding on a changed line is public (D6), and Dependabot pull requests are refused until one has been observed (D5).
+
+What revision 6 adds, in one place. On 2026-12-30 the operator chose, on a card in another thread, to protect today's four required checks in two parts: he pins their source to GitHub Actions in the ruleset himself, and this gate gains a guard for changes to the CI definition (told: that thread's relay of his tap, and its record in project memory). His tap chose the direction, not this text. D14 is the guard. It changes four things already decided: D3 (`evaluate` reports the changed CI files, and the review may run while an approval is pending), D4 (the open item is now answered), D7 (the approval environment gains a second use, which is not an override) and D9 (the record gains one key). Two stories are added (SR-27, SR-28) and four are amended (SR-09, SR-13, SR-14, SR-15).
 
 Evidence labels: **checked** (read or run in this feature's sessions), **inferred** (follows from what was read, not tested), **told** (a web page read through a fetch, the operator, or another session).
 
@@ -66,7 +68,7 @@ No agent session, in any tool, writes anything the gate trusts.
 - **Tested in SR-01:**
   1. *A look-alike check (test 2, checked 2026-12-27).* A pull request added a workflow whose job reused the name of a required check and passed, while the real job from `main` failed. With the check required, the pull request read `blocked`. The passing look-alike did not outweigh the failing real check, so no dedicated GitHub App is needed. Limits: read from the API, not the merge box; and the case where the look-alike reports before the real check exists was not tested, so SR-15 repeats it against the real gate.
   2. *Sessions acting as the operator (test 3, checked 2026-12-27).* A write to the ruleset that changed nothing was refused to a cloud session by the session's own proxy (HTTP 403), and the ruleset was identical afterwards. This covers cloud sessions only. A session on the operator's own machine with his login, or his browser, can change the rules, and nothing here prevents that.
-- **Found on the way and still open:** the four checks required today come from `.github/workflows/ci.yml`, which triggers on `pull_request`, and the ruleset pins no source for them. A pull request can therefore edit the workflow that produces them. This is outside this feature's scope and is the operator's decision; it is listed under Operator actions.
+- **Found on the way and still open:** the four checks required today come from `.github/workflows/ci.yml`, which triggers on `pull_request`, and the ruleset pins no source for them. A pull request can therefore edit the workflow that produces them. Revision 5 left this to the operator as outside this feature. On 2026-12-30 he decided it (told): he pins the source of the four checks in the ruleset, and D14 adds a guard to this gate.
 - **Not prevented, by design:** a pull request can try to talk the model into a false `pass`. The model has no tools to reach beyond reading, secrets, blocking advisories and coverage gaps are decided by the evaluator and no verdict overrides them, and the operator's merge is the last check. A repository administrator can change the rules.
 - **ADR:** Covered by ARC-067, in these words.
 
@@ -99,7 +101,7 @@ No agent session, in any tool, writes anything the gate trusts.
 
 ### D7: A recorded override for a wrong fail
 
-- **Decision:** the ruleset has no bypass list (checked), so a wrong `fail` would otherwise end with the check being switched off. A label `security-override:false-positive` or `security-override:accepted-risk` on the pull request makes the run add an approval job in an environment that names the operator as required reviewer. After he approves, `gate` records `verdict: overridden` with that reason for that binding. Only the model's verdict can be overridden. A secret, a blocking advisory or a coverage gap cannot.
+- **Decision:** the ruleset has no bypass list (checked), so a wrong `fail` would otherwise end with the check being switched off. A label `security-override:false-positive` or `security-override:accepted-risk` on the pull request makes the run add an approval job in an environment that names the operator as required reviewer. After he approves, `gate` records `verdict: overridden` with that reason for that binding. Only the model's verdict can be overridden. A secret, a blocking advisory or a coverage gap cannot. Revision 6 gives the same environment a second use (D14). That approval is not an override: it clears one blocker of its own and leaves the verdict and every other blocker as they are.
 - **Why an environment approval and not a comment:** sessions act on GitHub as the operator and could post a comment or add a label. Whether a session can approve a deployment is part of D4's second test.
 - **ADR:** Covered by ARC-067.
 
@@ -115,7 +117,7 @@ No agent session, in any tool, writes anything the gate trusts.
 ### D9: The public ledger
 
 - **Decision:** `gate` posts one comment per run carrying a counts-only record. `spell security ledger sync`, run by any session with no credential, accepts only comments from the Actions bot that pass the schema and writes them to `docs/security/reviews/<year>/pr-<number>-<binding8>.json` in a record-only pull request, with a generated index. The evaluator gives scope `none` to a change consisting only of valid added records and the index.
-- **Schema, no free text:** `pr`, `base`, `head`, `binding`, `scope`, `verdict` (`pass|fail|incomplete|overridden`), `override_reason` (`false-positive|accepted-risk|null`), `counts`, `reviewed_at`, `reviewer_tool`, `reviewer_place` (`ci`), `reviewer_ref` (the run id), `author_access` (`write|outside`), `model_source`, `renewed_from`, `carried_from`.
+- **Schema, no free text:** `pr`, `base`, `head`, `binding`, `scope`, `verdict` (`pass|fail|incomplete|overridden`), `override_reason` (`false-positive|accepted-risk|null`), `ci_definition` (`unchanged|approved`, added in revision 6 for D14), `counts`, `reviewed_at`, `reviewer_tool`, `reviewer_place` (`ci`), `reviewer_ref` (the run id), `author_access` (`write|outside`), `model_source`, `renewed_from`, `carried_from`.
 - **ADR:** Needs new ADR (ARC-068).
 
 ### D10: Arcane's threat model
@@ -148,6 +150,28 @@ No agent session, in any tool, writes anything the gate trusts.
 
 - Carrying a focused review across a rebase that moved only the target: decided after the 31-fix run shows what repeated reviews cost.
 
+### D14: A guard for changes to the CI definition
+
+- **The problem (checked by the other thread on 2026-12-30, and by me in D4):** the four required checks run from `.github/workflows/ci.yml` on `pull_request`, so they run the pull request's own copy of the workflow, of `package.json`'s scripts, of `scripts/` and of the lint, type and test configuration. A pull request can make them pass by changing what they do. Pinning the checks' source in the ruleset (the operator's part 1) stops a status posted under a required name by something other than GitHub Actions. It does not stop this.
+- **Options:** (A) run the four checks under the trusted event. Rejected: that runs the pull request's code with a token and secrets from `main`. (B) Require a code owner's review of those paths. Rejected: nearly every pull request is opened under the operator's account, and an author cannot approve their own pull request. (C) A guard in this gate: a pull request that changes a declared path needs the operator's approval of that head commit.
+- **Decision:** C.
+  1. *Declaration.* The manifest gains `security.ci_definition`, a list of paths. A path is a file, a folder ending in `/**`, a name with `*` inside one path segment, or `file#key` for one top-level key of a JSON file. For Arcane: `.github/**`, `.husky/**`, `scripts/**`, `package.json#scripts`, `vitest.config.ts`, `eslint.config.js`, `tsconfig*.json`, `tsup.config.ts`. The list is read from the base commit, never from the pull request, and the manifest file is always on it whether declared or not, so a pull request cannot shorten the list for itself.
+  2. *Evaluator.* `readiness` compares base and head. If any declared path was added, changed, removed or renamed, it reports the paths and adds the blocker `ci-approval-required`. For `file#key` it parses the file at both commits and compares that key; a file that does not parse at head counts as changed. With nothing declared, nothing is reported and nothing blocks.
+  3. *Approval.* The run adds a job in the approval environment of D7, whose required reviewer is the maintainer. `evaluate` writes the changed paths to its job summary, capped in number and length and shown as code, because a path is text chosen by the author.
+  4. *Record.* After approval, `gate` runs `spell security review record` with `--ci-definition approved` for that binding. The evaluator clears `ci-approval-required` only for a record carrying it. The binding includes the head commit, so a new commit needs a new approval. The ledger record's `ci_definition` reads `approved`; every other record reads `unchanged`.
+  5. *Order.* The model's review runs first when the only blockers are `review-required` and `ci-approval-required`. The approval is asked for only if the review did not fail, so the maintainer approves knowing the review's result and is not asked to approve a change that is blocked anyway.
+- **What it changes for a session.** Like `review-required` under the hosted gate (SR-12), `ci-approval-required` cannot be cleared from a session. A session opens the pull request and says that it waits for the maintainer's approval.
+- **What the maintainer sees.** While the approval is pending the required check is waiting, not red; GitHub blocks the merge in both cases (inferred: a required check that has not reported blocks, as test 2 showed for a failing one). The approval screen shows the run, not the diff. The paths are in the run's summary; reading the change itself means opening the pull request.
+- **Cost (told: measured by the other thread).** 13 of the last 50 merged pull requests touched these paths, 11 of them a workflow file. Each needs one approval per head commit, so a fix pushed after approval needs a second one.
+- **What it proves, and what it does not.**
+  - It proves that a change to a declared path was approved for that commit by someone the environment allows. It does not prove the change is harmless or that it was read.
+  - Its worth rests on sessions being unable to approve. Not observed: sessions act on GitHub as the operator, and whether a cloud session can approve a pending deployment was never tested (the session's proxy refused to read environments, which is not the same call). SR-15 tests it. If a session can approve, the guard records a decision but does not stop a session, and that is then written into D4.
+  - Test files are left out on purpose: almost every pull request changes one. A pull request can still delete or weaken a test. The coverage thresholds in `vitest.config.ts` are covered; the tests themselves are not.
+  - `devDependencies` and `package-lock.json` are left out: the version line changes in every pull request. A pull request can swap the test runner or a lint plugin for another version. The advisory audit covers known-bad packages only.
+  - Code that the check scripts import from `src/` is not covered.
+  - It has no effect until the gate is a required check (after SR-16), and none on a pull request merged by someone who can change the ruleset.
+- **ADR:** Needs new ADR (ARC-071), written in SR-27. ARC-067, still to be written in SR-13, cites it for the approval environment's second use.
+
 ## Component Diagram
 
 ```mermaid
@@ -158,7 +182,7 @@ flowchart LR
         Rev[review<br/>model token only<br/>read-only tools]
         G[gate<br/>no secret<br/>required check]
         Feed[feed: two collections + agree]
-        Ap{{operator approval<br/>outside authors, overrides}}
+        Ap{{operator approval<br/>outside authors, overrides,<br/>CI definition changes}}
     end
     PR -->|Git objects| Ev
     Feed -->|artifact from a run on main| Ev
@@ -167,6 +191,8 @@ flowchart LR
     Ev -->|write access: straight through| Rev
     PR -->|files, read only| Rev
     Rev -->|verdict, scope, counts| G
+    Ev -->|CI definition changed| Ap
+    Ap -->|approved for this head| G
     Rev -->|findings as SARIF| CS[(Code scanning<br/>private alerts,<br/>public comments on changed lines)]
     G -->|counts-only comment| PR
     PR -.->|ledger sync, no credential| Ledger[docs/security/reviews]
@@ -201,6 +227,7 @@ sequenceDiagram
 
 - Vitest, per `.arcane/governance/testing-standards.md`: 80% for new code, 95% for the record command, the verdict check, the ledger validator and the record-only rule.
 - Unit: verdict check against hostile strings in every text field; record refusals; schema acceptance and rejection; feed agreement and disagreement; the record-only rule; threat-model resolution.
+- CI definition guard (D14): each path form; the list read from the base when the pull request edits it; a `package.json` change outside `scripts` not reported; an approval for one binding not clearing another.
 - Template tests: no secret in `evaluate` or `gate`; the model token referenced only in `review`; no step resolves into the pull request data directory; no model output echoed; the outside-author path uses the approval environment; the CLI version pinned.
 - SR-01 was a real test of GitHub's behaviour. Its results are written under D1, D3, D4, D5, D6, D8 and D11; what it did not reach is still labelled "told", "inferred" or "not verified" there.
 - Live negative tests (SR-15), then the 31-fix run (SR-16).
@@ -225,7 +252,7 @@ sequenceDiagram
 
 **Now**
 
-- Confirm revision 5.
+- Confirm revision 6.
 
 **Done during SR-01, by the operator**
 
@@ -243,14 +270,16 @@ sequenceDiagram
 - Approve adding the two workflows, and allow the event for the gate's file.
 - Approve the `security.threat_model` line in `src/assets/.arcane.json`.
 
+- Approve the `security.ci_definition` list in `src/assets/.arcane.json` (D14, SR-14).
+
 **After the 31-fix test (SR-16)**
 
 - Add the gate as a required check in the `protect main` ruleset.
-- Create the approval environment for outside contributors and overrides.
+- Create the approval environment for outside contributors, overrides and CI definition changes. He must be able to approve runs of his own pull requests there, so its setting that prevents self-review stays off.
 
-**A decision outside this feature, whenever he chooses**
+**Decided 2026-12-30, in another thread**
 
-- Today's four required checks are produced by a workflow a pull request can edit (D4). Moving them behind the trusted event, or accepting the risk, is his call.
+- Today's four required checks are produced by a workflow a pull request can edit (D4). He pins their source to GitHub Actions in the ruleset, with that thread's steps. The guard is D14 here.
 
 **Housekeeping, whenever convenient**
 

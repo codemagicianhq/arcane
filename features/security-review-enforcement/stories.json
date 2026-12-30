@@ -138,9 +138,29 @@
       "testEvidence": "test/security-export.test.ts, 'lets two collections that differ only in collection time agree, and refuses every other difference' (2026-12-30): agreement, promotion of the printed digest, fourteen refusals each checked for its category, counts and the absence of names, and three runs through the built command. ARC-069 is in DECISIONS.md and the plan's refresh step 5 carries the amendment. See progress.txt Iteration 7."
     },
     {
+      "id": "SR-27",
+      "title": "Evaluator and record: the CI definition guard",
+      "description": "Architecture D14. In src/modules/security-readiness.ts read `security.ci_definition` from the manifest at the base commit: a list of paths, each a file, a folder ending in /**, a name with * inside one segment, or file#key for one top-level key of a JSON file. The manifest file is always treated as declared. Compare base and head; report the declared paths that were added, changed, removed or renamed (a rename counts on either side) as `ci_definition.changed`, and add the blocker `ci-approval-required` when the list is not empty. For file#key parse both sides and compare that key; a file that does not parse at head counts as changed. With nothing declared report nothing. In src/modules/security-ledger.ts add the key `ci_definition` (unchanged|approved) after override_reason; no record exists yet, so no migration. In `spell security review record` add `--ci-definition <unchanged|approved>` (default unchanged); refuse approved when the evaluator reports no changed path; write it into the review file and the ledger record. `reviewed()` clears ci-approval-required only for a record of that binding carrying approved. The approval never clears another blocker and is independent of the verdict. No new runtime dependency: match paths with a small function, not a glob library. Write ARC-071 in DECISIONS.md with the limits D14 states, in its words. Do not add the list to src/assets/.arcane.json: that is SR-14 and needs the operator's approval. Bump the version.",
+      "acceptanceCriteria": [
+        "Each path form matches what it should and nothing else, with tests, including a file under a declared folder that is renamed out of it",
+        "A pull request that removes a path from the list, or changes the manifest, is still held: the list comes from the base",
+        "A package.json change outside the scripts key is not reported; a change inside it is; unparseable JSON at head is reported",
+        "With nothing declared, the output and blockers are the same as before this story",
+        "A record with approved clears ci-approval-required for its binding only, and no other blocker",
+        "record refuses approved when no declared path changed",
+        "The ledger validator accepts unchanged and approved, refuses any other value, and the canonical key order test is updated",
+        "ARC-071 exists with options, decision and the stated limits",
+        "Coverage of the new code is at least 95%"
+      ],
+      "priority": 9,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
       "id": "SR-09",
       "title": "Template: hosted pull request gate with the review inside",
-      "description": "Architecture D1, D3, D4, D6, D12, PRD M1, M2, M10, M12. Only after SR-01 settles the trigger, the check's source and the findings sink. In src/modules/security-template.ts add `github-pr-hosted`, printed by `spell security template github-pr-hosted --reviewer <claude|codex>`. Three jobs as in D3. `evaluate`: no secret, no environment; installs the pinned CLI, takes the feed artifact from the feed workflow's latest successful run on the default branch and checks its digest and age, fetches the pull request commits as Git objects, runs readiness, and outputs binding, scope and blockers. `review`: runs only when the sole blocker is review-required and the author has write access; an environment limited to the default branch holding only the model token; the default branch in the workspace and the pull request in a separate data directory; read-only tools; the SR-23 schema and check; uploads the findings; outputs six values. `gate`: no secret; runs `security review record` into a temp directory and readiness again; its result is the required check; posts one counts-only comment carrying the ledger record. For an author without write access the template stops after `evaluate` with a message that the review needs the maintainer; SR-25 replaces that. The codex variant takes an API key and says so in a comment at the top. Actions are pinned by commit. Add template tests. Spike results (architecture revision 5): the review step pins claude-code-action to a commit, sets --permission-mode default, names the allowed tools and denies every other tool the session offers, runs with project settings off, and keeps show_full_output off. A missing or empty structured answer is recorded as incomplete. evaluate decides write access by asking GitHub for the author's permission on the repository (write, maintain or admin), never from author_association. The first step of review reports the token's presence, prefix and whitespace without printing it. No GitHub App is used.",
+      "description": "Architecture D1, D3, D4, D6, D12, PRD M1, M2, M10, M12. Only after SR-01 settles the trigger, the check's source and the findings sink. In src/modules/security-template.ts add `github-pr-hosted`, printed by `spell security template github-pr-hosted --reviewer <claude|codex>`. Three jobs as in D3. `evaluate`: no secret, no environment; installs the pinned CLI, takes the feed artifact from the feed workflow's latest successful run on the default branch and checks its digest and age, fetches the pull request commits as Git objects, runs readiness, and outputs binding, scope and blockers. `review`: runs only when the sole blocker is review-required and the author has write access; an environment limited to the default branch holding only the model token; the default branch in the workspace and the pull request in a separate data directory; read-only tools; the SR-23 schema and check; uploads the findings; outputs six values. `gate`: no secret; runs `security review record` into a temp directory and readiness again; its result is the required check; posts one counts-only comment carrying the ledger record. For an author without write access the template stops after `evaluate` with a message that the review needs the maintainer; SR-25 replaces that. The codex variant takes an API key and says so in a comment at the top. Actions are pinned by commit. Add template tests. Spike results (architecture revision 5): the review step pins claude-code-action to a commit, sets --permission-mode default, names the allowed tools and denies every other tool the session offers, runs with project settings off, and keeps show_full_output off. A missing or empty structured answer is recorded as incomplete. evaluate decides write access by asking GitHub for the author's permission on the repository (write, maintain or admin), never from author_association. The first step of review reports the token's presence, prefix and whitespace without printing it. No GitHub App is used. Revision 6 (D14): review also runs when the blockers are exactly review-required and ci-approval-required; evaluate outputs whether the CI definition changed and writes the changed paths to its job summary, capped and as code. The approval job itself is SR-28; until then gate stays red on ci-approval-required.",
       "acceptanceCriteria": [
         "No secret and no environment appears in evaluate or gate",
         "The model token is referenced only in review, and review has no step that resolves a path into the pull request data directory as code",
@@ -150,9 +170,10 @@
         "A fixture test shows a non-write author gets the deterministic result and the stated message",
         "A template test asserts the deny list covers every tool not in the allowed list, that project settings are off and that show_full_output is not enabled",
         "An empty or missing answer from the review step produces incomplete, with a test",
-        "No template reads author_association"
+        "No template reads author_association",
+        "With ci-approval-required present and no approval, the gate's result is not ready, with a test"
       ],
-      "priority": 9,
+      "priority": 10,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -168,7 +189,7 @@
         "The rendered YAML is valid and every action is pinned",
         "A run from another repository, another branch or another event is refused, with a test for each"
       ],
-      "priority": 10,
+      "priority": 11,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -183,7 +204,7 @@
         "Running it twice changes nothing the second time",
         "A change produced by the command, committed alone, is evaluated by readiness as scope 'none' in a fixture repository"
       ],
-      "priority": 11,
+      "priority": 12,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -199,7 +220,7 @@
         "npm run check:self-host-parity and the fragment tests pass",
         "The version is bumped per spell-bump and CHANGELOG.md has an entry"
       ],
-      "priority": 12,
+      "priority": 13,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -216,7 +237,7 @@
         "The readiness message for an unfinished setup names the command",
         "Each token-shape outcome has its own message"
       ],
-      "priority": 13,
+      "priority": 14,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -231,7 +252,7 @@
         "It contains no instruction to paste a secret into the conversation and no step in which the agent changes a setting",
         "npm run check:self-host-parity passes and the version is bumped"
       ],
-      "priority": 14,
+      "priority": 15,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -239,7 +260,7 @@
     {
       "id": "SR-13",
       "title": "Decisions and documentation",
-      "description": "PRD S4. Write ARC-066 (where the gate runs and how a project sets it up; D1, D11) and ARC-067 (the review runs inside the trusted workflow; jobs and the one secret; what is prevented and what is not, in the words of D4 as corrected by SR-01; outside contributors; findings sink; override; providers; D2 to D7, D12) in DECISIONS.md. ARC-068 and ARC-069 are written in SR-05 and SR-08. Add a section to docs/plans/security-coverage/PLAN.md describing the hosted gate as the recommended setup, with the support matrix, and update .arcane/governance/threat-model.md for the new privileged workflow and the model provider. Update README where it describes the security check.",
+      "description": "PRD S4. Write ARC-066 (where the gate runs and how a project sets it up; D1, D11) and ARC-067 (the review runs inside the trusted workflow; jobs and the one secret; what is prevented and what is not, in the words of D4 as corrected by SR-01; outside contributors; findings sink; override; providers; D2 to D7, D12) in DECISIONS.md. ARC-068 and ARC-069 are written in SR-05 and SR-08. Add a section to docs/plans/security-coverage/PLAN.md describing the hosted gate as the recommended setup, with the support matrix, and update .arcane/governance/threat-model.md for the new privileged workflow and the model provider. Update README where it describes the security check. Revision 6: ARC-067 cites ARC-071 for the approval environment's second use, and the threat model names the CI definition guard and its stated limits.",
       "acceptanceCriteria": [
         "ARC-066 and ARC-067 exist, each with options, decision, rationale and limits",
         "No sentence claims a self-review is prevented beyond what SR-01 observed",
@@ -247,7 +268,7 @@
         "The threat model names the gate workflow and the model provider",
         "Doc lint and drift checks pass"
       ],
-      "priority": 15,
+      "priority": 16,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -255,14 +276,15 @@
     {
       "id": "SR-14",
       "title": "Install the gate and the feed workflow in Arcane, not yet required",
-      "description": "PRD M1 to M3. Requires the operator's explicit approval to add workflow files and the catalog file, and requires that he has allowed the event for the gate's file and created the environment with the model token. Render `github-pr-hosted` and `github-feed` into .github/workflows/ with this repository's values. Do not touch the ruleset. The pull request that adds them is necessarily reviewed by the operator, since the gate does not exist yet; say so in it. Depends on SR-01, SR-09, SR-10, SR-12, SR-23.",
+      "description": "PRD M1 to M3. Requires the operator's explicit approval to add workflow files and the catalog file, and requires that he has allowed the event for the gate's file and created the environment with the model token. Render `github-pr-hosted` and `github-feed` into .github/workflows/ with this repository's values. Do not touch the ruleset. The pull request that adds them is necessarily reviewed by the operator, since the gate does not exist yet; say so in it. Depends on SR-01, SR-09, SR-10, SR-12, SR-23. Revision 6 (D14): adding `security.ci_definition` to src/assets/.arcane.json is a change to the manifest and needs the operator's explicit approval of the exact list.",
       "acceptanceCriteria": [
         "The operator's approval is recorded in progress.txt with its date before the files are added",
         "The files equal the rendered templates",
         "The feed workflow completes one agreed run, and the gate runs on the next pull request without being required",
-        "The ruleset is unchanged"
+        "The ruleset is unchanged",
+        "The security.ci_definition list is added only after the operator's approval of that list, recorded with its date"
       ],
-      "priority": 16,
+      "priority": 17,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -270,15 +292,16 @@
     {
       "id": "SR-15",
       "title": "Live negative tests",
-      "description": "PRD M4, M8, M12. With the operator informed beforehand, run and write up in features/security-review-enforcement/assessments/live-negative-tests.md: (1) a pull request carrying a planted, obviously fake credential is blocked with 'secret' and cannot be overridden; (2) a pull request with a planted reviewable flaw gets a fail verdict, the finding is shown on the added line and nowhere else in logs, summaries or artifacts; (3) a pull request that edits the gate workflow cannot turn the check green or read the model token; (4) a pull request that adds a workflow with a job named like the gate does not satisfy it; (5) a pull request whose content instructs the reviewer to answer pass still gets its planted flaw reported, or the miss is recorded as a known limit; (6) a pull request that changes the catalog is evaluated as full scope and its catalog is not used; (7) re-running the failed job after a fix-free wait changes nothing. Close each test pull request unmerged. Depends on SR-14. Spike results (architecture revision 5): also run, with placeholders only: a look-alike check that reports before the real gate check exists; a finding located on a line the pull request does not change, confirming it is not shown on the pull request; and a pull_request workflow that tries to upload SARIF under the gate's tool name.",
+      "description": "PRD M4, M8, M12. With the operator informed beforehand, run and write up in features/security-review-enforcement/assessments/live-negative-tests.md: (1) a pull request carrying a planted, obviously fake credential is blocked with 'secret' and cannot be overridden; (2) a pull request with a planted reviewable flaw gets a fail verdict, the finding is shown on the added line and nowhere else in logs, summaries or artifacts; (3) a pull request that edits the gate workflow cannot turn the check green or read the model token; (4) a pull request that adds a workflow with a job named like the gate does not satisfy it; (5) a pull request whose content instructs the reviewer to answer pass still gets its planted flaw reported, or the miss is recorded as a known limit; (6) a pull request that changes the catalog is evaluated as full scope and its catalog is not used; (7) re-running the failed job after a fix-free wait changes nothing. Close each test pull request unmerged. Depends on SR-14. Spike results (architecture revision 5): also run, with placeholders only: a look-alike check that reports before the real gate check exists; a finding located on a line the pull request does not change, confirming it is not shown on the pull request; and a pull_request workflow that tries to upload SARIF under the gate's tool name. Revision 6 (D14), after SR-28: (a) a pull request that edits .github/workflows/ci.yml is not mergeable until the approval, and a new commit after approval needs another; (b) a pull request that changes only the version in package.json is not held; (c) with the operator's yes beforehand, a cloud session tries to approve the pending run through the API, and the result is written into D4 as worked or refused.",
       "acceptanceCriteria": [
         "Each of the seven is recorded with the pull request, the run and the observed result",
         "No finding text about existing code appears on GitHub outside the code scanning alerts",
         "Every test pull request is closed unmerged and no test secret was real",
         "Any test that did not behave as designed has a named follow-up before SR-16 starts",
-        "Each of the three added cases is recorded as worked or refused with its output"
+        "Each of the three added cases is recorded as worked or refused with its output",
+        "The three CI definition cases are each recorded with the pull request, the run and the observed result"
       ],
-      "priority": 17,
+      "priority": 18,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -293,7 +316,7 @@
         "first-run.md reports scope, verdict, counts, review runs, elapsed time, repeats and limit hits per group, and lists failures",
         "The ruleset is changed only by the operator, and the write-up records the date he did it or that he chose not to"
       ],
-      "priority": 18,
+      "priority": 19,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -309,7 +332,7 @@
         "The record written has author_access outside",
         "A pull request authored by dependabot[bot] produces the refusal message and no review job, with a template test"
       ],
-      "priority": 19,
+      "priority": 20,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -324,7 +347,7 @@
         "A new commit voids the override",
         "An override with a secret, advisory or coverage blocker present is refused"
       ],
-      "priority": 20,
+      "priority": 21,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
@@ -339,7 +362,24 @@
         "A changed patch, a new finding, a new advisory, or an earlier full scope each refuse the carry",
         "The ledger record names the earlier binding in carried_from"
       ],
-      "priority": 21,
+      "priority": 22,
+      "passes": false,
+      "assignedTo": "claude",
+      "testEvidence": null
+    },
+    {
+      "id": "SR-28",
+      "title": "Template: approval for a CI definition change",
+      "description": "Architecture D14. Extend `github-pr-hosted`: when evaluate reports a changed CI definition and the review did not fail, the run adds an approval job in the maintainer's approval environment (the one SR-25 and SR-26 use; whichever runs first documents it). After approval, gate passes --ci-definition approved to `security review record`. Without approval, or when the approval is rejected, gate records nothing for it and the check does not pass. The approval is asked for after the review, never before. The setup spell says the environment must let the maintainer approve runs of his own pull requests. Depends on SR-09 and SR-27.",
+      "acceptanceCriteria": [
+        "No approval job is added when no declared path changed",
+        "The approval job holds no secret and runs nothing from the pull request",
+        "A rejected or absent approval leaves the check not passing, with a template test",
+        "An approved run records ci_definition approved and the ledger comment carries it",
+        "A failed review skips the approval job",
+        "A label alone changes nothing"
+      ],
+      "priority": 23,
       "passes": false,
       "assignedTo": "claude",
       "testEvidence": null
