@@ -190,9 +190,9 @@
         "A run from another repository, another branch or another event is refused, with a test for each"
       ],
       "priority": 11,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-template-hosted.test.ts (the feed workflow: 3 tests; run selection refusals and the disagreement step: 2 tests) and test/security-readiness-ci.test.ts (catalog change is scope full). Local only: the workflow has not run on GitHub."
     },
     {
       "id": "SR-11",

@@ -2,13 +2,15 @@ import { agreeFeed, AGREE_TOLERANCE_MS, Disagreement, refreshFeed } from "../src
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
 import { resolveBuiltCli } from "./helpers/resolve-cli.js";
 import { prepareExport } from "../src/modules/security-export.js";
 import { importFeed } from "../src/modules/security-import.js";
 import { snapshot } from "../src/modules/security-check.js";
+import { feedTemplate } from "../src/modules/security-template-hosted.js";
+import { parse } from "yaml";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const ago = (ms: number) => new Date(Date.now() - ms);
@@ -329,4 +331,25 @@ it("lets two collections that differ only in collection time agree, and refuses 
   expect(await run("--a", a, "--b", wider))
     .toEqual({ code: 1, stdout: JSON.stringify({ status: "disagreed", category: "packages", only_in_a: 0, only_in_b: 1 }) + "\n" });
   expect(await run("--a", a)).toEqual({ code: 1, stdout: JSON.stringify({ status: "disagreed", category: "filename" }) + "\n" });
+
+  // The feed workflow's own step (SR-10), run as written on these two candidates: it publishes what `agree` approved.
+  if (process.platform === "win32") return;
+  const temp = join(home, "runner");
+  const bin = join(home, "bin");
+  for (const path of [join(temp, "a"), join(temp, "b"), bin]) await mkdir(path, { recursive: true });
+  await writeFile(join(temp, "a", basename(a)), await readFile(a));
+  await writeFile(join(temp, "b", basename(b)), await readFile(b));
+  await writeFile(join(root, "catalog.json"), await readFile(catalog));
+  await writeFile(join(bin, "spell"), '#!/bin/sh\nexec "' + process.execPath + '" "' + cli + '" "$@"\n', { mode: 0o755 });
+  const flow = parse(feedTemplate("catalog.json", "1.2.3")) as { jobs: { agree: { steps: { id?: string; run?: string }[] } } };
+  const text = flow.jobs.agree.steps.find(item => item.id === "agree")!.run!;
+  const step = (A: string, B: string) => new Promise<{ code: number; stdout: string }>((resolve) => {
+    execFile("bash", ["-c", text], { cwd: root, env: { PATH: bin + ":" + process.env.PATH, RUNNER_TEMP: temp, CATALOG_PATH: "catalog.json", A, B } },
+      (error, stdout) => resolve({ code: error ? Number(error.code) : 0, stdout }));
+  });
+  const digestOf = (path: string) => basename(path, ".json");
+  const published = await step(digestOf(a), digestOf(b));
+  const written = await readFile(join(temp, "feed", "feed.json"), "utf8");
+  expect(published).toEqual({ code: 0, stdout: "feed_sha256=" + hash(written) + "\n" });
+  expect(JSON.parse(written)).toMatchObject({ source_sha256: agreed.approved_sha256 });
 });

@@ -271,6 +271,19 @@ async function ciDefinition(ref: Awaited<ReturnType<typeof revision>>, tree: Awa
   return changed;
 }
 
+/**
+ * The declared catalog of the advisory feed (architecture D8), on the target and on the head. A change to it
+ * decides which packages the feed covers, so it is reviewed in full.
+ */
+async function feedCatalogs(ref: Awaited<ReturnType<typeof revision>>, tree: Awaited<ReturnType<typeof committedFiles>>) {
+  const paths = new Set<string>();
+  for (const files of [await listTree(ref.git, ref.base), tree.files]) {
+    const path = (await declaration(ref.git, files).catch(() => null))?.feed_catalog;
+    if (typeof path === "string") paths.add(path);
+  }
+  return paths;
+}
+
 /** The stored record for this binding, when it is a real file, names the binding and is under a day old. */
 async function stored(path: string, binding: string) {
   try {
@@ -311,8 +324,9 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
   // A change to what CI runs is a change to a trust boundary: it is read in full, and so always has a record.
   let full = broad.test(tree.removed) || ledger.invalid || Boolean(ci?.length);
   let focused = model.missing || sensitive.test(tree.removed);
+  const catalogs = await feedCatalogs(ref, tree);
   for (const file of tree.changed) {
-    full ||= trust.test(file) || file === model.path;
+    full ||= trust.test(file) || file === model.path || catalogs.has(file);
     focused ||= !ledgerOnly && sensitive.test(file);
     if (!tree.files.has(file)) continue;
     try {
