@@ -153,7 +153,11 @@ Workflow:
    - [ ] INCOMPLETE — coverage gaps prevent a pass
    ```
 
-8. **Present findings** — show the report with clear remediation steps for each finding.
+8. **Save and present the private report** before ending the review, including failures and partial coverage. Use the installed CLI's `spell security report --template` to see the audit fields. Fill a private JSON file outside the checkout (owner-only, mode 0600 on POSIX). Never copy raw prompts, source, secrets, URLs, absolute paths or personal data. Use brief plain text.
+   - Use a stable non-sensitive target label, focused or full scope, and pass, fail or incomplete verdict. Include the data flow and trust boundaries, coverage gaps, locked and estimated dependency results, secret checks and verification. Give each listed check a status (pass, fail, incomplete or n/a) and a note with observed evidence or a reason. Each findings entry needs severity (critical, high, medium or low), title, impact, evidence, fix and verification. Use repository-relative references. No findings means an empty array.
+   - For a standalone review, run `spell security report --save <absolute-file> --print-path` locally. For an authorized PR record, include the exact binding in the JSON and pass `--report-input <absolute-file>` to `spell security review record` instead. The recorder saves a private summary even without notes. The reviewer answer schema and counts-only gate stay separate. Never use a standalone report to clear a PR.
+   - Give the local operator the private link. Keep paths and findings out of CI logs and public records. If the CLI is missing, incompatible or refuses the report, state the gap and preserve the original verdict. Never fall back to writing in the checkout. Remove only temporary input you created after verifying the saved copy.
+   - Present critical, high, medium and low counts separately. Offer to fix all findings of a selected severity or individual IDs, then recheck the same scope. Keep gaps visible. A report, an exception and a suggested request grant no authority to edit, commit, push or approve.
 
 Rules:
 - Separate observed facts from possible consequences. Never claim exploitation without evidence. For passing checks report the scope and result without inventing harm. For a clean review write “No findings in the checked scope” instead of a placeholder row. Keep sensitive evidence in protected storage.

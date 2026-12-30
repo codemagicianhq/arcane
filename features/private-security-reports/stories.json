@@ -1,0 +1,51 @@
+{
+  "feature": "private-security-reports",
+  "branchName": "sessions/2026-12-30-private-security-reports",
+  "assignedAgent": "codex",
+  "trackingMode": "internal",
+  "externalProvider": null,
+  "stories": [
+    {
+      "id": "PSR-01",
+      "title": "Capture private review snapshots",
+      "description": "Verify the corresponding requirements in PRD.md.",
+      "priority": 1,
+      "assignedTo": "codex",
+      "acceptanceCriteria": [
+        "Save all outcomes outside Git",
+        "Preserve counts-only public output",
+        "Report unsafe storage and incomplete coverage"
+      ],
+      "passes": true,
+      "testEvidence": "test/security-report-cli.test.ts covers automatic capture, refusal, record failure handling, overrides and unchanged public output. test/security-report.test.ts covers storage, privacy and concurrent writes."
+    },
+    {
+      "id": "PSR-02",
+      "title": "Show the full audit and decision history",
+      "description": "Verify the corresponding requirements in PRD.md.",
+      "priority": 2,
+      "assignedTo": "codex",
+      "acceptanceCriteria": [
+        "Offline HTML, Markdown and JSON",
+        "Severity actions and full evidence",
+        "Comparable history and PR lookup"
+      ],
+      "passes": true,
+      "testEvidence": "test/security-report.test.ts covers severity actions, coverage gaps, comparison and history. A local offline browser check covered four synthetic reports and the index across three widths, two color schemes and both motion preferences."
+    },
+    {
+      "id": "PSR-03",
+      "title": "Integrate existing review paths",
+      "description": "Verify the corresponding requirements in PRD.md.",
+      "priority": 3,
+      "assignedTo": "codex",
+      "acceptanceCriteria": [
+        "Recorded and standalone reviews",
+        "Package and self-host parity",
+        "Browser, privacy and regression checks"
+      ],
+      "passes": true,
+      "testEvidence": "Verified the packed CLI in an isolated installation, checked the installed spell against its self-hosted copy and ran the full suite with coverage. See progress.txt."
+    }
+  ]
+}
