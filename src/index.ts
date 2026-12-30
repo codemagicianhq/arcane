@@ -428,6 +428,34 @@ security.command("coordinator")
     } catch { console.error("Invalid protected coordinator configuration."); process.exitCode = 1; }
   });
 
+function securityInputs() {
+  return {
+    recovery: process.env.ARCANE_SECURITY_RECOVERY,
+    ciRef: process.env.ARCANE_SECURITY_CI_REF, ciRevision: process.env.ARCANE_SECURITY_CI_REVISION,
+    mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
+    mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
+    privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
+    privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
+    feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
+    review: process.env.ARCANE_SECURITY_WEEKLY_REVIEW,
+    reviewDigest: process.env.ARCANE_SECURITY_WEEKLY_REVIEW_SHA256,
+    feed: process.env.ARCANE_SECURITY_FEED ?? "",
+    store: process.env.ARCANE_SECURITY_STORE ?? "",
+  };
+}
+
+security.command("standby")
+  .description("Wait in the foreground and replace stalled weekly scans for this checkout")
+  .action(async () => {
+    try {
+      const { standby } = await import("./modules/security-standby.js");
+      await standby(process.cwd(), securityInputs(), console.log);
+    } catch {
+      console.error("Standby stopped. Check protected producer inputs and coordinator availability. Unfinished checks stay open.");
+      process.exitCode = 1;
+    }
+  });
+
 security.command("check <mode>")
   .description("Run daily or weekly checks with an approved local feed and protected evidence store")
   .action(async (mode: string) => {
@@ -438,19 +466,7 @@ security.command("check <mode>")
     }
     try {
       const { checkSecurity } = await import("./modules/security-check.js");
-      const result = await checkSecurity(process.cwd(), mode, {
-        recovery: process.env.ARCANE_SECURITY_RECOVERY,
-        ciRef: process.env.ARCANE_SECURITY_CI_REF, ciRevision: process.env.ARCANE_SECURITY_CI_REVISION,
-        mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
-        mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
-        privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
-        privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
-        feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
-        review: process.env.ARCANE_SECURITY_WEEKLY_REVIEW,
-        reviewDigest: process.env.ARCANE_SECURITY_WEEKLY_REVIEW_SHA256,
-        feed: process.env.ARCANE_SECURITY_FEED ?? "",
-        store: process.env.ARCANE_SECURITY_STORE ?? "",
-      });
+      const result = await checkSecurity(process.cwd(), mode, securityInputs());
       console.log(securityLine(result.summary));
       if (result.changed) console.log(`New or changed findings: ${result.changed}. Review protected evidence.`);
       if (mode === "weekly") {

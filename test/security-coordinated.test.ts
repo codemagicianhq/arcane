@@ -1,6 +1,6 @@
 import { VERY_HEAVY_TEST_TIMEOUT } from "./helpers/timeouts.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, readdir, stat, unlink, rmdir, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -17,7 +17,7 @@ describe.skipIf(!supported)("coordinated weekly scans", () => {
   const reader = randomBytes(32).toString("hex"), writer = randomBytes(32).toString("hex");
   const children = new Set<ChildProcess>();
   const run = (home: string, mode: string, extra: NodeJS.ProcessEnv = {}) => {
-    const child = spawn(process.execPath, [cli, "security", "check", mode], { cwd: join(dir, home, "repo"),
+    const child = spawn(process.execPath, [cli, "security", ...(mode === "standby" ? [mode] : ["check", mode])], { cwd: join(dir, home, "repo"),
       env: { ...fixtureGitEnv(), HOME: join(dir, home), ARCANE_SECURITY_STORE: join(dir, home, "private"),
         ARCANE_SECURITY_FEED: feed, ARCANE_SECURITY_FEED_SHA256: pin,
         ARCANE_SECURITY_RECOVERY: join(dir, mode === "daily" ? "reader" : "producer"), ...extra } });
@@ -26,7 +26,7 @@ describe.skipIf(!supported)("coordinated weekly scans", () => {
     child.stdout.on("data", chunk => output += chunk);
     child.stderr.on("data", chunk => output += chunk);
     const done = once(child, "close").then(([code]) => { children.delete(child); return { code, output }; });
-    return { child, done };
+    return { child, done, output: () => output };
   };
   beforeEach(async () => {
     dir = await createFixtureDir("coordinated");
@@ -48,7 +48,8 @@ describe.skipIf(!supported)("coordinated weekly scans", () => {
     await mkdir(join(dir,"authority"), { mode: 0o700 });
     const pub = pair.publicKey.export({type:"spki",format:"pem"});
     const common = { repository: "fixture", branch: "main", publicKey: pub, reader };
-    await writeFile(join(dir,"server"), JSON.stringify({ ...common, writer, database: join(dir,"authority","db"), port: 0 }), {mode:0o600});
+    await writeFile(join(dir,"server"), JSON.stringify({ ...common, writer,
+      takeover: { heartbeatSeconds: 1, silenceSeconds: 3 }, database: join(dir,"authority","db"), port: 0 }), {mode:0o600});
     const server = spawn(process.execPath, [cli,"security","coordinator"], {cwd: join(dir,"a","repo"), env:{...fixtureGitEnv(), HOME:dir, ARCANE_SECURITY_RECOVERY:join(dir,"server")}});
     children.add(server);
     url = await Promise.race([once(server.stdout, "data").then(([b])=>String(b).trim()), once(server,"exit").then(()=> "failed")]);
@@ -97,6 +98,243 @@ describe.skipIf(!supported)("coordinated weekly scans", () => {
     const name = (await readdir(cache)).find(name => name.endsWith(".weekly-pending"))!;
     return readdir(join(cache,name));
   };
+  it("automatic standby replaces a killed scanner without a second weekly invocation", async () => {
+    for (const name of ["a","b"]) await writeFile(join(dir,name,"repo","issue.js"),"eval(input)");
+    const mismatch = join(dir,"b","repo","different.txt");
+    await writeFile(mismatch, "changed");
+    const standby = run("b","standby");
+    const eventually = { timeout: 12000, interval: 100 };
+    await expect.poll(standby.output, eventually).toContain("Standby waiting");
+    const paused = await pauseAt("begin");
+    try {
+      paused.older.child.kill("SIGKILL");
+      await paused.older.done;
+      await expect.poll(standby.output, eventually).toContain("inputs do not match");
+      expect(await pending()).toHaveLength(1);
+      await expect(stat(join(dir,"b","private"))).rejects.toMatchObject({code:"ENOENT"});
+      const store = join(dir,"b","private");
+      await mkdir(store, {mode:0o700});
+      const busy = join(store,".security-check.lock");
+      await mkdir(busy);
+      await unlink(mismatch);
+      await expect.poll(standby.output, eventually).toContain("busy or unavailable");
+      await rmdir(busy);
+      await expect.poll(standby.output, eventually).toContain("Security: findings");
+      expect(standby.output().match(/starting a replacement/g)).toHaveLength(1);
+      const accepted = await run("a","daily").done;
+      expect(accepted.output).toContain("last weekly: 0 advisories, 1 code flags");
+      expect(await pending()).toHaveLength(0);
+      const receipt = (name: string) => readFile(join(dir,name,"private","weekly-receipt.json"), "utf8");
+      expect(await receipt("a")).toBe(await receipt("b"));
+    } finally { paused.close(); }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("automatic standby leaves a healthy slow scan alone and rejects readers", async () => {
+    const denied = run("b","standby",{ ARCANE_SECURITY_RECOVERY: join(dir,"reader") });
+    expect((await denied.done).code).toBe(1);
+    for (const name of ["a","b"]) await writeFile(join(dir,name,"repo","issue.js"),"eval(input)");
+    const paused = await pauseAt("observe");
+    try {
+      const backup = run("b","standby");
+      await expect.poll(backup.output).toContain("Standby waiting");
+      await new Promise(done => setTimeout(done, 4500));
+      expect(backup.output()).not.toContain("starting a replacement");
+      paused.release();
+      expect((await paused.older.done).output).toContain("Security: findings");
+    } finally { paused.close(); }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("persists the automatic retry cap, fences late claims and permits one winner", async () => {
+    const { coordinator, requestRecovery } = await import("../src/modules/security-coordinator.js");
+    const config = JSON.parse(await readFile(join(dir,"server"),"utf8"));
+    config.database = join(dir,"authority","second");
+    const start = async () => {
+      const server = coordinator(config);
+      server.listen(0,"127.0.0.1");
+      await once(server,"listening");
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No port");
+      config.url = "http://127.0.0.1:" + address.port;
+      return async () => { server.close(); await once(server,"close"); };
+    };
+    let close = await start();
+    const clock = vi.spyOn(Date,"now");
+    try {
+      const binding = sha("scope");
+      const poll = () => requestRecovery(config,{operation:"poll"});
+      const claim = (generation: number) => requestRecovery(config,{operation:"claim",generation,id:randomUUID(),binding});
+      const begin = () => requestRecovery(config,{operation:"begin",id:randomUUID(),binding,monitored:true});
+      const manual = await requestRecovery(config,{operation:"begin",id:randomUUID(),binding});
+      await expect(requestRecovery(config,{operation:"heartbeat",binding,ticket:manual.ticket})).rejects.toThrow();
+      clock.mockReturnValue(Date.now()+4000);
+      expect((await poll()).binding).toBeUndefined();
+      const initial = (await begin()).ticket!;
+      const now = Date.now();
+      clock.mockReturnValue(now+4000);
+      expect((await poll()).generation).toBe(2);
+      const renew = () => requestRecovery(config,{operation:"heartbeat",ticket:initial,binding});
+      await renew();
+      expect((await claim(2)).ticket).toBeUndefined();
+      clock.mockReturnValue(now+8000);
+      const winners = await Promise.all([claim(2),claim(2)]);
+      expect(winners.filter(value => value.ticket)).toHaveLength(1);
+      await expect(renew()).rejects.toThrow();
+      await close();
+      close = await start();
+      expect((await poll()).binding).toBeUndefined();
+      clock.mockReturnValue(now+12000);
+      expect((await claim(2)).ticket).toBeUndefined();
+      expect((await claim(3)).ticket?.generation).toBe(4);
+      clock.mockReturnValue(now+16000);
+      expect((await poll()).exhausted).toBe(true);
+      expect((await claim(4)).ticket).toBeUndefined();
+      expect((await begin()).ticket?.generation).toBe(5);
+      clock.mockReturnValue(now+20000);
+      expect((await poll()).exhausted).toBe(true);
+    } finally { clock.mockRestore(); await close(); }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it.each(["busy", "changed"])("binds automatic markers before a %s checkout can strand them", async problem => {
+    const { checkSecurity } = await import("../src/modules/security-check.js");
+    const { recoveryConfig, requestRecovery, openDatabase } = await import("../src/modules/security-coordinator.js");
+    const { recoverySource } = await import("../src/modules/security-coordinated-check.js");
+    const { currentRecoveryScope } = await import("../src/modules/security-snapshot.js");
+    const home = join(dir,"a"), root = join(home,"repo"), store = join(home,"private");
+    const options = {home, store, feed, feedDigest:pin, recovery:join(dir,"producer")};
+    const config = await recoveryConfig(options.recovery, root);
+    const { binding } = await currentRecoveryScope(await recoverySource(root, options, config));
+    const id = randomUUID();
+    const { ticket } = await requestRecovery(config,{operation:"begin",id,binding,monitored:true});
+    const file = join(root,"changed");
+    await mkdir(store,{mode:0o700});
+    const lock = openDatabase(join(store,".recovery-lock.sqlite"));
+    try {
+      if (problem === "busy") lock.exec("BEGIN EXCLUSIVE");
+      else await writeFile(file,"test");
+      await expect(checkSecurity(root,"weekly",options,{id, ticket:ticket!, config})).rejects.toThrow();
+      expect(await pending()).toEqual([id]);
+    } finally { lock.close(); }
+    if (problem === "changed") await unlink(file);
+    expect((await run("b","weekly").done).code).toBe(0);
+    expect((await run("a","daily").done).code).toBe(0);
+    expect(await pending()).toHaveLength(0);
+    expect((await readdir(store)).filter(name => name.startsWith(".weekly-pending-"))).toEqual([]);
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("rejects unsafe automatic settings, reader polling and checkout-local stores", async () => {
+    const { takeoverPolicy } = await import("../src/modules/security-takeover.js");
+    const { recoveryConfig, requestRecovery } = await import("../src/modules/security-coordinator.js");
+    expect(takeoverPolicy()).toBeUndefined();
+    expect(takeoverPolicy({})).toEqual({heartbeatSeconds:30,silenceSeconds:300,maxReplacements:2});
+    for (const invalid of [{heartbeatSeconds:0},{silenceSeconds:2},{maxReplacements:0},{maxReplacements:11},
+      {heartbeatSeconds:0.5},{silenceSeconds:86401},{typo:1},[]]) {
+      expect(() => takeoverPolicy(invalid as never)).toThrow();
+    }
+    const root = join(dir,"b","repo");
+    const config = await recoveryConfig(join(dir,"producer"),root);
+    await expect(requestRecovery({...config,writer:reader},{operation:"poll"})).rejects.toThrow();
+    for (const store of ["relative",root,join(root,"store")]) {
+      expect((await run("b","standby",{ARCANE_SECURITY_STORE:store}).done).code).toBe(1);
+    }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("automatic standby polls afresh after a lost claim and uses the granted heartbeat", async () => {
+    const { standby } = await import("../src/modules/security-standby.js");
+    const service = await import("../src/modules/security-coordinator.js");
+    const checks = await import("../src/modules/security-coordinated-check.js");
+    const { currentRecoveryScope } = await import("../src/modules/security-snapshot.js");
+    const home = join(dir,"b"), root = join(home,"repo"), store = join(home,"private");
+    const options = {home,store,feed,feedDigest:pin,recovery:join(dir,"producer")};
+    const config = await service.recoveryConfig(options.recovery,root);
+    const { binding } = await currentRecoveryScope(await checks.recoverySource(root,options,config));
+    await service.requestRecovery(config,{operation:"begin",binding,id:randomUUID(),monitored:true});
+    const actual = service.requestRecovery;
+    let lost = false;
+    const pulse = vi.spyOn(checks,"heartbeat");
+    const operations: string[] = [];
+    const mock = vi.spyOn(service,"requestRecovery").mockImplementation(async (cfg,req) => {
+      operations.push(req.operation);
+      const value = await actual(cfg,req);
+      if (req.operation === "claim") {
+        if (!lost) {
+          lost = true;
+          throw new Error("lost reply");
+        }
+        return {...value,interval:2};
+      }
+      return value;
+    });
+    const messages: string[] = [];
+    const stop = new AbortController();
+    try {
+      await standby(root, options, message => {
+        messages.push(message);
+        if (message.startsWith("Security:")) stop.abort();
+      }, stop.signal);
+      expect(operations.filter(op => op === "claim")).toHaveLength(2);
+      expect(operations.slice(operations.indexOf("claim")+1,operations.lastIndexOf("claim"))).toContain("poll");
+      expect(messages.join(" ")).toContain("Claim unconfirmed");
+      expect(messages.at(-1)).toContain("Security: checked");
+      expect(pulse.mock.calls[0][2]).toBe(2);
+    } finally { stop.abort(); mock.mockRestore(); pulse.mockRestore(); }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("keeps automatic standby idle for unavailable inputs, locks and exhausted work", async () => {
+    const { standby } = await import("../src/modules/security-standby.js");
+    const service = await import("../src/modules/security-coordinator.js");
+    const { recoverySource } = await import("../src/modules/security-coordinated-check.js");
+    const { currentRecoveryScope } = await import("../src/modules/security-snapshot.js");
+    const home = join(dir,"b"), root = join(home,"repo"), store = join(home,"private");
+    const options = {home,store,feed,feedDigest:pin,recovery:join(dir,"producer")};
+    const config = await service.recoveryConfig(options.recovery,root);
+    const { binding } = await currentRecoveryScope(await recoverySource(root,options,config));
+    const mock = vi.spyOn(service,"requestRecovery");
+    const offer = {interval:1,binding,generation:1,pending:true,observations:[]};
+    try {
+      const stopAfterMessage = async () => {
+        const stop = new AbortController();
+        const messages: string[] = [];
+        await standby(root,options,message => { messages.push(message); stop.abort(); },stop.signal);
+        return messages[0];
+      };
+      mock.mockResolvedValueOnce({...offer,exhausted:true});
+      expect(await stopAfterMessage()).toContain("limit reached");
+      mock.mockResolvedValueOnce({...offer,binding:sha("different")});
+      expect(await stopAfterMessage()).toContain("do not match");
+      await mkdir(store,{mode:0o700});
+      const guard = service.openDatabase(join(store,".recovery-lock.sqlite"));
+      try {
+        guard.exec("BEGIN EXCLUSIVE");
+        mock.mockResolvedValueOnce(offer);
+        expect(await stopAfterMessage()).toContain("busy or unavailable");
+      } finally { guard.close(); }
+      expect(mock.mock.calls.every(([,req]) => req.operation === "poll")).toBe(true);
+      mock.mockRejectedValue(new Error("offline"));
+      const warnings: string[] = [];
+      await expect(standby(root,options,message => warnings.push(message))).rejects.toThrow("Coordinator unavailable");
+      expect(warnings).toHaveLength(1);
+      expect(mock).toHaveBeenCalledTimes(6);
+    } finally { mock.mockRestore(); }
+  }, VERY_HEAVY_TEST_TIMEOUT);
+
+  it("stops automatic check-ins after completion and tolerates a failed check-in", async () => {
+    const { heartbeat } = await import("../src/modules/security-coordinated-check.js");
+    const service = await import("../src/modules/security-coordinator.js");
+    const config = await service.recoveryConfig(join(dir,"producer"),join(dir,"a","repo"));
+    const ticket = {generation:1,binding:sha("fixture"),nonce:randomUUID(),ids:[randomUUID()]};
+    const stop = new AbortController();
+    const mock = vi.spyOn(service,"requestRecovery").mockRejectedValue(new Error("offline"));
+    vi.useFakeTimers({toFake:["setInterval","clearInterval"]});
+    try {
+      heartbeat(config,ticket,1,stop.signal);
+      await vi.advanceTimersByTimeAsync(2000);
+      stop.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mock).toHaveBeenCalledTimes(2);
+      expect(mock).toHaveBeenCalledWith(config,{operation:"heartbeat",binding:ticket.binding,ticket});
+    } finally { stop.abort(); vi.useRealTimers(); mock.mockRestore(); }
+  });
+
   it.each(["begin","publish"])("replays after a process dies just after %s", async operation => {
     const paused = await pauseAt(operation);
     try {

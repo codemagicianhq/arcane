@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-30
+
+### Added
+
+- Security: an opt-in `spell security standby` worker can automatically replace a stalled weekly scan. The coordinator checks for missed check-ins, selects one matching worker and limits retries. A late result cannot replace the winner. See [automatic takeover](docs/plans/security-coverage/RECOVERY.md#automatic-takeover).
+
 ## [1.38.2] - 2026-12-29
 
 ### Added

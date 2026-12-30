@@ -1,3 +1,4 @@
+import { takeoverPolicy, takeoverState, type TakeoverPolicy } from "./security-takeover.js";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { lstat, readFile } from "node:fs/promises";
@@ -13,6 +14,7 @@ const hash = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const maxBytes = 24_000_000;
 export interface Config {
+  takeover?: TakeoverPolicy;
   repository: string; branch: string; publicKey: string; reader: string;
   writer?: string; privateKey?: string; url?: string; database?: string; port?: number;
 }
@@ -82,8 +84,8 @@ export function verifyBundle(config: Config, bundle: Bundle, binding: string, ge
 function validObservations(keys: unknown): keys is string[] {
   return Array.isArray(keys) && keys.every(key => typeof key === "string" && /^(advisory|code|secret):[a-f0-9]{64}$/.test(key));
 }
-type Operation = "observe" | "register" | "begin" | "publish" | "status";
-interface Request { observations?: string[]; ticket?: Ticket; sourceKey?: string; operation: Operation; id?: string; binding: string; bundle?: Bundle }
+type Operation = "claim" | "heartbeat" | "observe" | "register" | "begin" | "publish" | "status";
+type Request = { operation: "poll" } | { monitored?: boolean; generation?: number; observations?: string[]; ticket?: Ticket; sourceKey?: string; operation: Operation; id?: string; binding: string; bundle?: Bundle }
 export async function requestRecovery(config: Config, request: Request) {
   const url = new URL(config.url ?? "");
   requireValid(!url.username && !url.password && !url.search && !url.hash &&
@@ -105,14 +107,16 @@ export async function requestRecovery(config: Config, request: Request) {
   }
   const data = JSON.parse(Buffer.concat(chunks).toString());
   if (request.operation === "status") requireValid(validObservations(data.observations));
-  return data as { pending: boolean; observations: string[]; ticket?: Ticket; result?: Bundle; generation: number };
+  return data as { interval?: number; binding?: string; exhausted?: boolean; pending: boolean; observations: string[]; ticket?: Ticket; result?: Bundle; generation: number };
 }
 
 // One database per repository/branch. No process owns a lease outside this transaction.
 // A new begin supersedes the old ticket. Old workers can never write the shared result.
 export function coordinator(config: Config) {
   requireValid(config.database && config.writer && !config.privateKey);
+  const policy = takeoverPolicy(config.takeover);
   const db = openDatabase(config.database);
+  const takeover = takeoverState(db, policy);
   db.exec(`PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, binding TEXT NOT NULL, resolved INTEGER);
     CREATE TABLE IF NOT EXISTS observations(id TEXT PRIMARY KEY, keys TEXT NOT NULL);
@@ -122,11 +126,22 @@ export function coordinator(config: Config) {
   const project = sha(JSON.stringify([config.repository, config.branch, config.publicKey]));
   db.prepare("INSERT OR IGNORE INTO control VALUES(1,?,0,NULL)").run(project);
   function transaction(input: Request) {
-    const { operation, id, binding, bundle } = input;
-    requireValid(typeof binding === "string" && hash.test(binding));
     const state = db.prepare("SELECT * FROM control WHERE id=1").get()!;
     requireValid(state.project === project);
-    if (operation === "register" || operation === "begin") {
+    const current: Ticket | undefined = state.reservation ? JSON.parse(String(state.reservation)) : undefined;
+    if (input.operation === "poll") return takeover.inspect(current);
+    const { operation, id, binding, bundle } = input;
+    requireValid(typeof binding === "string" && hash.test(binding));
+    if (operation === "heartbeat") {
+      requireValid(policy && current && current.binding === binding && state.reservation === JSON.stringify(input.ticket));
+      takeover.renew(current.generation);
+      return {};
+    }
+    if (operation === "register" || operation === "begin" || operation === "claim") {
+      if (operation === "claim") {
+        const offer = takeover.inspect(current);
+        if (offer.binding !== binding || offer.generation !== input.generation || offer.exhausted) return {};
+      }
       requireValid(typeof id === "string" && uuid.test(id));
       const inserted = db.prepare("INSERT OR IGNORE INTO attempts VALUES(?,?,NULL)").run(id, binding);
       requireValid(db.prepare("SELECT binding FROM attempts WHERE id=?").get(id)?.binding === binding);
@@ -136,7 +151,8 @@ export function coordinator(config: Config) {
       const ticket = { binding, generation: Number(state.generation) + 1, nonce: randomUUID(), ids };
       requireValid(Number.isSafeInteger(ticket.generation));
       db.prepare("UPDATE control SET generation=?,reservation=? WHERE id=1").run(ticket.generation, JSON.stringify(ticket));
-      return { ticket };
+      const interval = takeover.start(ticket, operation === "claim" || input.monitored === true, operation === "claim");
+      return { ticket, interval };
     }
     if (operation === "observe") {
       // Append once to a pending request. Partial findings can never resolve it.
@@ -155,7 +171,7 @@ export function coordinator(config: Config) {
       db.exec("DELETE FROM observations WHERE id IN (SELECT id FROM attempts WHERE resolved IS NOT NULL)");
       db.prepare("INSERT OR REPLACE INTO results VALUES(?,?,?)").run(binding, bundle.ticket.generation, JSON.stringify(bundle));
       db.prepare("INSERT OR REPLACE INTO history VALUES(?,?)").run(sourceKey(JSON.parse(bundle.report).scope), binding);
-      db.exec("UPDATE control SET reservation=NULL WHERE id=1");
+      db.exec("UPDATE control SET reservation=NULL WHERE id=1; DELETE FROM heartbeat; DELETE FROM replacements WHERE id IN (SELECT id FROM attempts WHERE resolved IS NOT NULL)");
       return {};
     }
     requireValid(operation === "status");

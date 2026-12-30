@@ -6,22 +6,48 @@ import { runGit } from "./git.js";
 import { captureRecoverySnapshot, currentRecoveryScope, scanRecoverySnapshot } from "./security-snapshot.js";
 import { signRecoveryAttestation } from "./security-recovery-auth.js";
 import { readRecoveryIntent, recordRecoveryIntent } from "./security-recovery.js";
-import { recoveryConfig, requestRecovery, reference, verifyBundle, requireValid, sha, sourceKey, type Ticket } from "./security-coordinator.js";
+import { recoveryConfig, requestRecovery, reference, verifyBundle, requireValid, sha, sourceKey, type Config, type Ticket } from "./security-coordinator.js";
 import type { CheckOptions } from "./security-check.js";
 
-export async function prepareCoordinatedCheck(root: string, store: string, dir: string, options: CheckOptions, own?: string, refused = false) {
-  const config = await recoveryConfig(options.recovery!, root);
+export interface Replacement {
+  id: ReturnType<typeof import("node:crypto").randomUUID>;
+  ticket: Ticket;
+  config: Config;
+}
+
+export async function recoverySource(root: string, options: CheckOptions, config: Config) {
   requireValid(config.url && options.feedDigest);
   const revision = (await runGit(root, ["rev-parse", "--verify", "HEAD"], { localObjectsOnly: true })).stdout.trim();
-  const source = { ...options, sourceRoot: root, repository: config.repository, branch: config.branch,
+  return { ...options, sourceRoot: root, repository: config.repository, branch: config.branch,
     scannerVersion: "weekly-v1/" + packageJson.version, revision, feedDigest: options.feedDigest };
+}
+
+export function heartbeat(config: Config, ticket: Ticket, interval: number, signal: AbortSignal) {
+  requireValid(Number.isInteger(interval) && interval >= 1 && interval <= 28800);
+  let sending = false;
+  const timer = setInterval(() => {
+    if (sending) return;
+    sending = true;
+    // Publication still checks the reservation after a lost check-in.
+    void requestRecovery(config, { operation: "heartbeat", binding: ticket.binding, ticket })
+      .catch(() => undefined).finally(() => { sending = false; });
+  }, interval * 1000);
+  timer.unref();
+  signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+}
+
+export async function prepareCoordinatedCheck(root: string, store: string, dir: string, options: CheckOptions,
+  own?: string, refused = false, lifetime?: AbortSignal, replacement?: Replacement) {
+  const config = replacement?.config ?? await recoveryConfig(options.recovery!, root);
+  const source = await recoverySource(root, options, config);
   const local = { root, store: dir + ".bindings" };
   await mkdir(local.store, { recursive: true, mode: 0o700 });
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const prepared = await currentRecoveryScope(source).catch(() => undefined);
   const binding = prepared?.binding ?? sha("unknown:" + own);
+  if (replacement) requireValid(own === replacement.id && binding === replacement.ticket.binding && !refused);
   if (own) {
-    await recordRecoveryIntent(local, {version: 1, id: own, binding: prepared?.binding ?? null});
+    if (!replacement) await recordRecoveryIntent(local, {version: 1, id: own, binding: prepared?.binding ?? null});
     if (!config.writer || !config.privateKey) throw new Error("Weekly producer not configured");
     // A refused writer must never start a generation or supersede the holder.
     if (refused || !prepared) await requestRecovery(config, {operation: "register", id: own, binding});
@@ -45,7 +71,12 @@ export async function prepareCoordinatedCheck(root: string, store: string, dir: 
   let ticket: Ticket | undefined;
   if (own) {
     matches.push(own);
-    ticket = (await requestRecovery(config, { operation: "begin", id: own, binding })).ticket;
+    if (replacement) ticket = replacement.ticket;
+    else {
+      const started = await requestRecovery(config, { operation: "begin", id: own, binding, monitored: !!lifetime });
+      ticket = started.ticket;
+      if (ticket && started.interval !== undefined && lifetime) heartbeat(config, ticket, started.interval, lifetime);
+    }
     requireValid(ticket && ticket.binding === binding && ticket.ids.includes(own));
   }
   return async (weeklyKeys?: string[], observations: string[] = []) => {

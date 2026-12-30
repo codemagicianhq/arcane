@@ -1,6 +1,6 @@
 # Recover an interrupted weekly security check
 
-An interruption leaves a warning. A trusted weekly scan on another machine can cover the same request. The original machine verifies that result on its next explicit daily or weekly check, saves the findings, then removes only the covered warnings. Opening a session reads the local cache. There is no background polling.
+An interruption leaves a warning. A trusted weekly scan on another machine can cover the same request. The original machine verifies that result on its next explicit daily or weekly check, saves the findings, then removes only the covered warnings. Opening a session reads the local cache. Only an explicitly started standby polls for stalled work.
 
 A successful scan can still find problems. A pending warning or a finding keeps the command exit nonzero. Recovery never fixes code, approves a PR or sends a message.
 
@@ -21,9 +21,28 @@ Use one protected coordinator per repository and branch and the same trusted CLI
 4. Start `spell security coordinator` from a trusted directory outside the config and data trees. It prints a loopback URL. For remote clients use a trusted HTTPS endpoint forwarding POST requests to the loopback root over a protected network. Restrict access, rate-limit requests and disable caching, body logging, token logging and redirects. Keep one authoritative history. Never restore an older database under the same active trust configuration.
 5. From the checkout root use the [runner inputs](PLAN.md#runner-inputs-and-evidence), including a separately approved `ARCANE_SECURITY_FEED_SHA256`. Apply the same private feed, MCP policy and review settings to both modes. Keep source and inputs stable during the check. Use a trusted installed CLI outside the tree. Each weekly scan temporarily copies source into private scratch storage. A later weekly capture cleans abandoned copies in that store. Protect and dispose of ephemeral disks accordingly.
 
+## Automatic takeover
+
+Ordinary checks run once. For an optional backup, add this field to the protected **coordinator** JSON and restart the coordinator. An empty object uses the same defaults. Omitting the field disables takeover.
+
+```json
+{ "takeover": { "heartbeatSeconds": 30, "silenceSeconds": 300, "maxReplacements": 2 } }
+```
+
+On the backup computer, prepare a separate matching checkout and private store. Use the same verified scanner version and approved inputs. The backup needs the full trusted weekly producer role, including signing authority. Never give it to untrusted code. Start `spell security standby` from that checkout **before** the first machine runs `spell security check weekly`. Leave the standby running in the foreground. Stop it with Ctrl+C. No service or recurring job is installed.
+
+The scanner checks in every 30 seconds. After five minutes without a check-in, the next poll can trigger a fresh scan from the beginning. The coordinator grants one matching backup the reservation in a single transaction. A check-in arriving first cancels that opportunity. A late scan cannot overwrite the winner. Daily checks on the original computer reconcile the signed result as described below. Findings can keep a warning visible after recovery.
+
+- Choose whole seconds with at least one second between check-ins and at least three check-in intervals of silence, up to 86,400 seconds. Allow for load, clock changes and network delays. A process that can still check in may need manual intervention.
+- The coordinator counts accepted replacements against each open matching request, including replacements that crash or lose their reply. The limit is 1 to 10. The count survives a restart. At the limit, inspect the warning, correct the problem and run a trusted weekly check explicitly. A successful result closes only the requests it covers.
+- Only the current monitored reservation is eligible. A check interrupted before reservation, an older client or a superseded request with different inputs needs manual review. The backup will not adopt different inputs. Keep evidence and restore the matching checkout where possible.
+- A standby is a long-running worker. Its output describes activity and the latest scan. Monitor its liveness separately. Three consecutive poll failures or three unsuccessful claim requests stop the worker. Restore connectivity and restart it. A missing coordinator prevents takeover. Keep its database and clock reliable. To disable takeover, stop standbys and remove the coordinator field before restarting it.
+
 ## Computers and hosted jobs
 
 Run `spell security check weekly` with the producer file. Run `spell security check daily` with the reader file. The GitHub and Azure templates supply the trusted branch reference and revision. For detached checkouts supply `ARCANE_SECURITY_CI_REF` (e.g. `refs/heads/main`) and `ARCANE_SECURITY_CI_REVISION` (full commit ID) from protected provider metadata. A branch name supplied by checkout content is insufficient. Use a protected branch, trusted job definition and clean isolated runner. Provision inputs outside the checkout before the job starts. Never run project scripts with these credentials. Keep private evidence off public build artifacts.
+
+This repository’s hosted CI exercises automatic takeover with disposable processes, synthetic data and temporary credentials on one runner. That test has no connection to a private coordinator.
 
 The templates still select dedicated pools by default. A hosted job needs an approved runner image, protected configuration, secure connectivity and a persistent coordinator. Use separate identities for daily and weekly jobs. Monitor every job's start, finish, exit code and last successful coverage externally. An absent job cannot report its own failure. The CLI suppresses repeated changes within a local store. Queue delivery failures independently until acknowledged and deduplicate across disposable runners in the delivery service.
 
