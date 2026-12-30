@@ -133,9 +133,9 @@
         "ARC-069 exists in DECISIONS.md and amends the approval rule cited at docs/plans/security-coverage/PLAN.md line 74"
       ],
       "priority": 8,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-export.test.ts, 'lets two collections that differ only in collection time agree, and refuses every other difference' (2026-12-30): agreement, promotion of the printed digest, fourteen refusals each checked for its category, counts and the absence of names, and three runs through the built command. ARC-069 is in DECISIONS.md and the plan's refresh step 5 carries the amendment. See progress.txt Iteration 7."
     },
     {
       "id": "SR-09",

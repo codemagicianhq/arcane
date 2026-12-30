@@ -1,9 +1,11 @@
-import { refreshFeed } from "../src/modules/security-refresh.js";
+import { agreeFeed, AGREE_TOLERANCE_MS, Disagreement, refreshFeed } from "../src/modules/security-refresh.js";
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
+import { resolveBuiltCli } from "./helpers/resolve-cli.js";
 import { prepareExport } from "../src/modules/security-export.js";
 import { importFeed } from "../src/modules/security-import.js";
 import { snapshot } from "../src/modules/security-check.js";
@@ -236,4 +238,95 @@ it("rejects checkout staging and concurrent promotion without changing live file
   await mkdir(feed + ".refresh-lock");
   await expect(refreshFeed(root, "promote", { ...options, inbox })).rejects.toThrow();
   expect((await stat(feed + ".refresh-lock")).isDirectory()).toBe(true);
+});
+
+it("lets two collections that differ only in collection time agree, and refuses every other difference", async () => {
+  const inbox = join(home, "inbox");
+  const feed = join(home, "active.json");
+  await mkdir(inbox);
+  const options = { ...settings(), inbox, feed, approved: "" };
+  const prepare = async (age: number) => {
+    const record = edge();
+    request.mockResolvedValueOnce(response(metadata(), age)).mockResolvedValueOnce(page(record)).mockResolvedValueOnce(page(record));
+    const result = await refreshFeed(root, "prepare", options);
+    if (!("sha256" in result)) throw new Error("Expected candidate");
+    return join(inbox, result.sha256 + ".json");
+  };
+  const a = await prepare(90000);
+  const b = await prepare(30000);
+  expect(await readFile(a, "utf8")).not.toBe(await readFile(b, "utf8"));
+
+  const agreed = await agreeFeed(root, a, b);
+  expect(agreed).toMatchObject({ status: "agreed", packages: 1 });
+  expect(a.endsWith(agreed.approved_sha256 + ".json")).toBe(true);
+  // The printed digest is the one promote accepts.
+  const promoted = await refreshFeed(root, "promote", { ...options, approved: agreed.approved_sha256, token: "" });
+  expect(promoted).toMatchObject({ status: "promoted", packages: 1 });
+
+  // Each variant is candidate B with one thing changed, stored under the digest of its own bytes.
+  type Source = { generated_at: string; complete: boolean; count: number };
+  type Bundle = {
+    registry: Source & { records: { name: string; versions: Record<string, unknown> }[] };
+    advisories: Source & { records: { database_specific: { severity: string } }[] };
+    provenance?: { catalog_sha256: string };
+    note?: string;
+  };
+  const variant = async (change: (bundle: Bundle) => void, name?: string) => {
+    const bundle = JSON.parse(await readFile(b, "utf8")) as Bundle;
+    change(bundle);
+    const text = JSON.stringify(bundle);
+    const path = join(inbox, (name ?? hash(text)) + ".json");
+    await writeFile(path, text);
+    return path;
+  };
+  const refusal = async (path: string, first = a) => {
+    const error = await agreeFeed(root, first, path).then(() => null, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(Disagreement);
+    const { category, counts, message } = error as Disagreement;
+    // Nothing a refusal carries names a package, a version or a file.
+    expect(JSON.stringify([category, counts, message])).not.toMatch(/sample|widget|other|GHSA|\d+\.\d+\.\d+|inbox/);
+    return { category, counts };
+  };
+  const old = ago(25 * 3_600_000).toISOString();
+  const apart = ago(AGREE_TOLERANCE_MS + 600_000).toISOString();
+  const cases: [string, Record<string, number>, string][] = [
+    ["versions", { packages: 1 }, await variant(bundle => { bundle.registry.records[0].versions["3.0.0"] = {}; })],
+    ["advisories", { packages: 1 }, await variant(bundle => { bundle.advisories.records[0].database_specific.severity = "LOW"; })],
+    ["advisories", { packages: 1 }, await variant(bundle => { bundle.advisories.records = []; bundle.advisories.count = 0; })],
+    ["catalog", {}, await variant(bundle => { bundle.provenance!.catalog_sha256 = hash("another catalog"); })],
+    ["packages", { only_in_a: 0, only_in_b: 1 }, await variant(bundle => {
+      bundle.registry.records.push({ name: "other", versions: { "1.0.0": {} } });
+      bundle.registry.count += 1;
+    })],
+    ["digest", {}, await variant(bundle => { bundle.note = "changed after naming"; }, hash("something else"))],
+    ["stale", {}, await variant(bundle => { bundle.registry.generated_at = old; })],
+    ["times-apart", {}, await variant(bundle => { bundle.registry.generated_at = apart; bundle.advisories.generated_at = apart; })],
+    ["invalid", {}, await variant(bundle => { delete bundle.provenance; })],
+    ["invalid", {}, await variant(bundle => { bundle.registry.complete = false; })],
+    ["filename", {}, await variant(() => {}, "candidate")],
+    ["unreadable", {}, join(inbox, hash("absent") + ".json")],
+    ["unreadable", {}, join(root, hash("inside the checkout") + ".json")],
+    ["same-candidate", {}, a],
+  ];
+  for (const [category, counts, path] of cases) expect(await refusal(path), category).toEqual({ category, counts });
+  // The difference is reported from whichever side it is on, and a copy of A is not a second collection.
+  const wider = cases[4][2];
+  expect(await refusal(b, wider)).toEqual({ category: "packages", counts: { only_in_a: 1, only_in_b: 0 } });
+  const copy = join(home, "copy");
+  await mkdir(copy);
+  await writeFile(join(copy, agreed.approved_sha256 + ".json"), await readFile(a));
+  expect(await refusal(join(copy, agreed.approved_sha256 + ".json"))).toEqual({ category: "same-candidate", counts: {} });
+
+  // The command prints one JSON line either way, exits 1 on a disagreement, and names no package.
+  const cli = resolveBuiltCli();
+  if (!cli) return;
+  const run = (...args: string[]) => new Promise<{ code: number; stdout: string }>((resolve) => {
+    execFile(process.execPath, [cli, "security", "refresh-feed", "agree", ...args], { cwd: root }, (error, stdout) => {
+      resolve({ code: error ? Number(error.code) : 0, stdout });
+    });
+  });
+  expect(await run("--a", a, "--b", b)).toEqual({ code: 0, stdout: JSON.stringify(agreed) + "\n" });
+  expect(await run("--a", a, "--b", wider))
+    .toEqual({ code: 1, stdout: JSON.stringify({ status: "disagreed", category: "packages", only_in_a: 0, only_in_b: 1 }) + "\n" });
+  expect(await run("--a", a)).toEqual({ code: 1, stdout: JSON.stringify({ status: "disagreed", category: "filename" }) + "\n" });
 });
