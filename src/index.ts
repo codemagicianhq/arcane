@@ -316,7 +316,18 @@ security.command("import-feed")
 
 security.command("template <provider>")
   .description("Print an inactive GitHub, Azure or local cron template")
-  .action((provider: string) => {
+  .option("--reviewer <tool>", "For github-pr-hosted: the reviewing tool, claude or codex", "claude")
+  .action(async (provider: string, opts: { reviewer: string }) => {
+    if (provider === "github-pr-hosted") {
+      if (opts.reviewer !== "claude" && opts.reviewer !== "codex") {
+        console.error("Choose claude or codex as the reviewer.");
+        process.exitCode = 2;
+        return;
+      }
+      const { hostedGateTemplate } = await import("./modules/security-template-hosted.js");
+      process.stdout.write(hostedGateTemplate(opts.reviewer, pkg.version));
+      return;
+    }
     if (provider === "local") {
       process.stdout.write(localSchedule());
       return;
@@ -326,7 +337,7 @@ security.command("template <provider>")
       return;
     }
     if (provider !== "github" && provider !== "azure") {
-      console.error("Choose github, azure, github-pr, azure-pr or local.");
+      console.error("Choose github, azure, github-pr, azure-pr, github-pr-hosted or local.");
       process.exitCode = 2;
       return;
     }
