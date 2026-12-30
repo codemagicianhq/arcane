@@ -368,8 +368,29 @@ security.command("readiness")
     }
   });
 
-security.command("review").description("Record the outcome of a PR security review")
-  .command("record")
+const securityReview = security.command("review").description("Check a PR security review's answer and record its outcome");
+
+securityReview.command("check")
+  .description("Check a reviewing model's answer, write its findings as SARIF, and print only the verdict, scope and four counts")
+  .requiredOption("--answer <file>", "The model's answer, one JSON object")
+  .requiredOption("--sarif-out <file>", "Where to write the findings as SARIF 2.1.0")
+  .option("--root <dir>", "Directory the pull request was checked out in, removed from the front of finding paths")
+  .option("--commit <sha>", "Head commit the findings belong to (with --ref and --upload-out)")
+  .option("--ref <ref>", "Git ref the findings belong to, such as refs/pull/12/head")
+  .option("--upload-out <file>", "Where to write the request body for GitHub's code scanning upload")
+  .action(async (opts: { answer: string; sarifOut: string; root?: string; commit?: string; ref?: string; uploadOut?: string }) => {
+    const { runCheck, AnswerRefused } = await import("./modules/security-review-check.js");
+    try {
+      process.stdout.write(await runCheck(opts));
+    } catch (error) {
+      // Nothing of the answer is printed. A refusal carries only its own fixed wording, on stderr, so
+      // that a workflow appending stdout to its outputs receives nothing.
+      console.error(error instanceof AnswerRefused ? "Refused: " + error.message : "Refused: the answer could not be checked");
+      process.exitCode = 1;
+    }
+  });
+
+securityReview.command("record")
   .description("Record a review verdict for the evaluator's current binding, and write its public ledger record")
   .requiredOption("--base <sha>", "Current full target commit ID")
   .requiredOption("--head <sha>", "Current full source commit ID")

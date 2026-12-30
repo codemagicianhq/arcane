@@ -13,6 +13,13 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.38.3] - 2026-12-30
+
+### Added
+
+- Security: a review contract for automated pull request security reviews. `.arcane/security/review-prompt.md` tells a reviewing model that the pull request is untrusted data and how to report; `.arcane/security/review-answer.schema.json` is the form of its answer. Both install with the `full`, `lite` and `methodology` profiles as the new `security-review-contract` component.
+- Security: `spell security review check --answer <file> --sarif-out <file>` checks such an answer and is the only thing that reads it. It recomputes the counts from the findings, records a stated pass with a critical or high finding as a fail, refuses paths that leave the repository, strips links, markup and control characters from finding text and bounds its length, writes the findings as SARIF 2.1.0, and prints only the verdict, the scope and four counts. Details in `docs/plans/security-coverage/PLAN.md`.
+
 ## [1.38.2] - 2026-12-29
 
 ### Added

@@ -56,6 +56,11 @@ const COMPONENTS: RegistryComponent[] = [
     files: [".arcane/governance/threat-model.md"],
   },
   {
+    name: "security-review-contract",
+    description: "Reviewer prompt and answer schema for automated pull request security reviews",
+    files: [".arcane/security/review-prompt.md", ".arcane/security/review-answer.schema.json"],
+  },
+  {
     name: "hardening-checklist",
     description: "Production hardening checklist for infrastructure and agents",
     files: [".arcane/governance/hardening-checklist.md"],
