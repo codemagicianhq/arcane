@@ -180,11 +180,11 @@ export function location(root: string, home = homedir()) {
   return { dir, file: join(dir, hash(root) + ".json") };
 }
 
-export async function beginWeeklyAttempt(cwd: string, home = homedir()) {
+export async function beginWeeklyAttempt(cwd: string, home = homedir(), marker = randomUUID()) {
   const { file } = location(resolveRealPath(cwd), home);
   const dir = file + ".weekly-pending";
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const marker = randomUUID();
+  if (!/^[0-9a-f-]{36}$/.test(marker)) throw new Error("Invalid weekly marker");
   await writeFile(join(dir, marker), "", { mode: 0o600, flag: "wx" });
   // A concurrent invocation may still be alive. Never clear its marker.
   return { dir, markers: [marker] };

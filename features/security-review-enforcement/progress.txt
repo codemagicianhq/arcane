@@ -529,3 +529,8 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - `convert()` normalizes a candidate (versions sorted, advisories reduced to id, range,
   severity, fix), which is exactly the set the story asks to compare. Reusing it avoided a
   second definition of "equal".
+### After the commit: main moved twice
+- Main gained pull requests 610 (test only) and 609 (version 1.39.0) after this story was
+  pushed. Both were merged into the branch. The second merge conflicted in the version
+  files, the changelog and three demo images; main's were taken, the version was bumped
+  again and this story now ships as 1.39.1, not 1.38.4 as written above.

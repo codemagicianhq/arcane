@@ -566,6 +566,51 @@
       ],
       "status": "ended",
       "revocation": "Stop immediately on withdrawal, expiry or draft delivery. End this grant by separate operator-authorized record."
+    },
+    {
+      "id": "automatic-takeover-20261230",
+      "grantedBy": "payini",
+      "operatorWords": "Let's go with all your recommended options. I authorize recording and committing the temporary grant itself and the scoped GitHub actions as described. Go ahead and start the unattended run.",
+      "grantedAt": "2026-12-30T07:15:22.503Z",
+      "expiresAt": "2026-12-30T15:14:00.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "automatic-takeover-20261230",
+        "branchPrefix": "sessions/2026-12-30-automatic-takeover"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr",
+        "run-dev-pipeline"
+      ],
+      "excludedActions": [
+        "approve-pr",
+        "assign-pr",
+        "complete-pr",
+        "delete-remote-branch",
+        "force-push",
+        "settings-change",
+        "production-deploy",
+        "publication",
+        "spend",
+        "notifications",
+        "schedules",
+        "non-test-pipelines",
+        "additional-prs"
+      ],
+      "requiredChecks": [
+        "Lint, typecheck, test, build",
+        "PR branch is rebased on target",
+        "Review round clear",
+        "Fixture tests (macos-latest)",
+        "automatic takeover on hosted Ubuntu",
+        "independent review",
+        "privacy and coverage",
+        "single unassigned PR only"
+      ],
+      "status": "ended",
+      "revocation": "Stop on withdrawal, expiry or completion. Record withdrawal as revoked. End before final delivery and require separate exact approval for closeout."
     }
   ]
 }
