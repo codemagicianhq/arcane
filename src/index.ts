@@ -368,6 +368,50 @@ security.command("readiness")
     }
   });
 
+security.command("review").description("Record the outcome of a PR security review")
+  .command("record")
+  .description("Record a review verdict for the evaluator's current binding, and write its public ledger record")
+  .requiredOption("--base <sha>", "Current full target commit ID")
+  .requiredOption("--head <sha>", "Current full source commit ID")
+  .option("--branch <name>", "Source branch (required on detached CI checkouts)")
+  .option("--merge-checkout", "Require the CI merge commit to have the exact base and head parents")
+  .requiredOption("--pr <number>", "Pull request number")
+  .requiredOption("--binding <digest>", "The binding the readiness command reported for this change")
+  .requiredOption("--scope <scope>", "Reviewed scope: focused or full")
+  .requiredOption("--verdict <verdict>", "pass, fail, incomplete or overridden")
+  .requiredOption("--counts <critical,high,medium,low>", "Finding counts by severity, four whole numbers")
+  .option("--override-reason <reason>", "false-positive or accepted-risk (only with the overridden verdict)")
+  .requiredOption("--author-access <access>", "The author's access to the repository: write or outside")
+  .requiredOption("--tool <tool>", "Reviewing tool: claude, codex, copilot or other")
+  .requiredOption("--place <place>", "Where the review ran: ci, cloud or local")
+  .requiredOption("--reviewer <reference>", "Run or session reference: 8 to 128 letters, digits and _ . : -")
+  .requiredOption("--ledger-out <file>", "Absolute path to write the public ledger record to")
+  .action(async (opts: {
+    base: string; head: string; branch?: string; mergeCheckout?: boolean; pr: string; binding: string; scope: string;
+    verdict: string; counts: string; overrideReason?: string; authorAccess: string; tool: string; place: string;
+    reviewer: string; ledgerOut: string;
+  }) => {
+    const { recordReview, Refusal } = await import("./modules/security-review.js");
+    try {
+      console.log(JSON.stringify(await recordReview(process.cwd(), {
+        ...opts,
+        repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",
+        feed: process.env.ARCANE_SECURITY_FEED ?? "",
+        store: process.env.ARCANE_SECURITY_STORE ?? "",
+        mcpPolicy: process.env.ARCANE_SECURITY_MCP_POLICY,
+        mcpDigest: process.env.ARCANE_SECURITY_MCP_POLICY_SHA256,
+        privateFeed: process.env.ARCANE_SECURITY_PRIVATE_FEED,
+        privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
+        feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
+        reviews: process.env.ARCANE_SECURITY_REVIEWS,
+      })));
+    } catch (error) {
+      // Only a Refusal's own fixed wording is printed. Anything else could carry a path or input.
+      console.log(JSON.stringify({ recorded: false, reason: error instanceof Refusal ? error.message : "could not record the review" }));
+      process.exitCode = 1;
+    }
+  });
+
 security.command("coordinator")
   .description("Serve the protected weekly recovery coordinator on loopback")
   .action(async () => {

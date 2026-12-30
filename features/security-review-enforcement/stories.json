@@ -98,9 +98,9 @@
         "Coverage of the new module is at least 95%"
       ],
       "priority": 6,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-review.test.ts: 7 tests pass (2026-12-29), one or more per acceptance criterion; coverage of src/modules/security-review.ts is reported in progress.txt Iteration 5 with the departures (base/head options added, evaluator now accepts a reasoned override, generic_reviewed set from the evaluator)."
     },
     {
       "id": "SR-23",
