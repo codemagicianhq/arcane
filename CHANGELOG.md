@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-30
+
+### Added
+
+- Security reviews now save private offline HTML, Markdown and JSON reports. Use `spell security report` to revisit the latest review, find a PR, browse decision history or compare equivalent reviews. The security review spell records standalone audits and offers follow-up by severity. Reports never grant readiness.
+
 ## [1.39.2] - 2026-12-30
 
 ### Added

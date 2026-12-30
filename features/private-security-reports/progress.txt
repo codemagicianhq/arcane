@@ -1,0 +1,4 @@
+2026-12-30 · Local verification
+PSR-01  Saved distinct private reports for failed, overridden and incomplete PR decisions. Refused unsafe input and preserved the decision on a reporting error.
+PSR-02  Verified HTML, Markdown and JSON with mixed, follow-up, clean and incomplete fixtures. Tested history navigation, expanding audit sections, no network requests and no overflow in Chrome at 320, 390 and 1440 pixels in both themes and motion settings. All 60 captures passed. No private reports or captures are included here.
+PSR-03  Isolated package installation, lint, both type checks, self-host parity, version, privacy and distribution checks passed. The full local suite passed 3,748 tests with six environment-dependent skips and 95.16% line coverage. Review follow-ups covered scanner blockers, external inputs, exact decision capture and matching history. Windows-specific and real keychain tests remain outside this local run.

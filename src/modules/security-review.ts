@@ -42,7 +42,7 @@ async function directory(path: string) {
  * then writes: the ledger record to `ledgerOut`, and `review-<binding>.json` to the reviews folder.
  * Throws a Refusal, having written neither, when anything does not hold.
  */
-export async function recordReview(cwd: string, options: RecordOptions) {
+export async function recordReview(cwd: string, options: RecordOptions, capture?: (record: LedgerRecord) => void) {
   const refuse = (reason: string): never => { throw new Refusal(reason); };
   if (!/^[1-9]\d{0,9}$/.test(options.pr)) refuse("invalid value: pr");
   if (!/^\d{1,6}(?:,\d{1,6}){3}$/.test(options.counts)) refuse("invalid value: counts");
@@ -103,5 +103,7 @@ export async function recordReview(cwd: string, options: RecordOptions) {
     // A review recorded for a change with no threat model of its own was made against the generic one.
     generic_reviewed: result.missing_model,
   });
+  // Capture this exact validated decision before another review can replace the output file.
+  capture?.(record);
   return { recorded: true, binding: options.binding, verdict: options.verdict, scope: options.scope, ci_definition: ci };
 }
