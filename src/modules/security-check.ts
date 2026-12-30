@@ -294,7 +294,9 @@ export type CheckOptions = PrivateOptions & McpOptions & {
   feed: string; store: string; home?: string; feedDigest?: string;
   review?: string; reviewDigest?: string;
 };
-export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptions) {
+export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptions,
+  replacement?: import("./security-coordinated-check.js").Replacement) {
+  if (replacement && (mode !== "weekly" || !options.recovery)) throw new Error("Invalid replacement");
   const root = resolveRealPath(cwd);
   const store = resolveRealPath(options.store);
   const feedPath = resolveRealPath(options.feed);
@@ -303,9 +305,21 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
   const lock = join(store, ".security-check.lock");
   const pendingPrefix = ".weekly-pending-";
   let attempt: Awaited<ReturnType<typeof beginWeeklyAttempt>> | undefined;
+  const dir = location(root, options.home).file + ".weekly-pending";
+  if (replacement) {
+    // The coordinator already knows this ID. Persist that exact binding before
+    // either marker can outlive a crash, lock failure or changed checkout.
+    const { recordRecoveryIntent } = await import("./security-recovery.js");
+    const bindings = dir + ".bindings";
+    await mkdir(bindings, { recursive: true, mode: 0o700 });
+    await recordRecoveryIntent({ root, store: bindings }, {
+      version: 1, id: replacement.id, binding: replacement.ticket.binding,
+    });
+  }
   if (mode === "weekly") {
-    try { attempt = await beginWeeklyAttempt(root, options.home); }
+    try { attempt = await beginWeeklyAttempt(root, options.home, replacement?.id); }
     catch (error) {
+      if (replacement) throw error;
       // The marker directory can fail while its parent cache is still writable.
       await markWeeklyFailure(root, options.home, true).catch(() => undefined);
       // If the local cache is unavailable, retain the failure in the store if possible.
@@ -318,7 +332,6 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
     }
   }
   const storeMarkers: string[] = [];
-  const dir = location(root, options.home).file + ".weekly-pending";
   let guard: import("node:sqlite").DatabaseSync | undefined;
   const localLock = join(store, ".recovery-lock.sqlite");
   try {
@@ -347,7 +360,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
   } catch (error) {
     guard?.close();
     if (guard || (options.recovery && error instanceof SecurityCheckBusyError)) {
-      if (attempt) {
+      if (attempt && !replacement) {
         const { prepareCoordinatedCheck } = await import("./security-coordinated-check.js");
         await prepareCoordinatedCheck(root, store, dir, options, attempt.markers[0], true);
       }
@@ -368,6 +381,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
     if (mode === "weekly") await markWeeklyFailure(root, options.home);
     throw error;
   }
+  const lifetime = new AbortController();
   try {
   let covered: string[] = [];
   let reconcile: Awaited<ReturnType<typeof import("./security-coordinated-check.js").prepareCoordinatedCheck>> | undefined;
@@ -474,7 +488,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
     if (!isAbsolute(options.feed) || feedPath === root || feedPath.startsWith(root + sep)) throw new Error("External absolute paths required");
     if (options.recovery) {
       const { prepareCoordinatedCheck } = await import("./security-coordinated-check.js");
-      reconcile = await prepareCoordinatedCheck(root, store, dir, options, attempt?.markers[0]);
+      reconcile = await prepareCoordinatedCheck(root, store, dir, options, attempt?.markers[0], false, lifetime.signal, replacement);
     }
   }, mode === "weekly");
   // The local cache now contains the verified result. Interrupted cleanup is replayable.
@@ -487,6 +501,7 @@ export async function checkSecurity(cwd: string, mode: Mode, options: CheckOptio
   }
   return { summary, changed, compatible, major, textSkipped, textChecked, reviewed, reviewedAssets };
   } finally {
+    lifetime.abort();
     if (guard) guard.close(); else await rmdir(lock);
   }
 }
