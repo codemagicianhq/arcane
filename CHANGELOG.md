@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.39.3] - 2026-12-30
+
+### Added
+
+- Security: `spell security template github-pr-hosted --reviewer <claude|codex>` prints the hosted pull request gate for GitHub-hosted runners. It runs from the default branch in three jobs with one secret: `evaluate` and `Security review gate` hold no secret and read the pull request as Git objects with no checkout, and `review` runs the model with read and search tools only. A missing, empty or refused answer is recorded as `incomplete`. Printing it installs nothing.
+
 ## [1.39.2] - 2026-12-30
 
 ### Added

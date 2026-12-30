@@ -588,3 +588,49 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - That an approval was given by the maintainer. The command records a switch. The job that
   makes the switch mean something is SR-28, and whether a session can approve is SR-15.
 - Arcane's own list is not declared (SR-14, his approval), so nothing is held today.
+
+## Iteration 9 — SR-09 — 2026-12-30
+### What was built
+- `src/modules/security-template-hosted.ts`: `hostedGateTemplate(reviewer, version)`, printed
+  by `spell security template github-pr-hosted --reviewer <claude|codex>`. Three jobs as D3.
+- `test/security-template-hosted.test.ts`: 7 tests read the rendered YAML; 5 run the steps'
+  own shell text with bash, the built CLI as `spell` and a stub `gh`, against a fixture
+  repository served over file://.
+### Checked here
+- The evaluator works on a repository that holds only fetched objects: `git init`, a fetch of
+  the two commits by ID, `git update-ref --no-deref HEAD <head>`, no checkout. No file of the
+  pull request is on disk in `evaluate` or `gate`. This was the open question of the design
+  and it is now observed locally (git 2.x in the container), not on a GitHub runner.
+- A failed review job, a missing verdict, an empty answer, text that is not JSON and an
+  answer missing keys all end as `incomplete` and a red check.
+- A change to a declared CI path starts the review and stays red after a pass
+  (`ci-approval-required`). A path with backticks and angle brackets reaches the job
+  summary as plain characters.
+### Not checked: nothing in this story ran on GitHub
+- `--setting-sources user` is how the template switches project settings off. I read that
+  flag in Claude Code's CLI reference from memory and did not find it in the pinned action's
+  files. Whether the action honours it is unobserved. If it does not, the run fails or the
+  project's commands are offered again; SR-14's first run shows which.
+- The permission lookup (`collaborators/<login>/permission`) with the built-in token under
+  this event: unobserved, as revision 5 already said. If refused, every author is `outside`.
+- `gh api --input` for the findings upload, the comment, the artifact digest check: the
+  spike made the same calls by other means (tests 6 and 8); this exact text has not run.
+- The codex variant: written from the action's README and `action.yml` at v1.9
+  (`safety-strategy: read-only`, `output-schema-file`, `final-message`). Never run.
+- The action commits are pinned to the tags as they stood on 2026-12-30 (checkout v4.4.0 and
+  claude-code-action v1.0.298 are the commits the spike ran; codex-action v1.9 is new).
+### Decisions made in the template that the story did not make
+- The branch name passed to the evaluator is `pull-<number>`, not the author's branch name.
+- The base is the event's base commit and must be an ancestor of the head. A branch behind
+  its target is refused until updated. Using the merge base instead would let an author pick
+  an old fork point with an older manifest, so it was rejected.
+- The feed contract SR-10 must meet: workflow file `security-feed.yml`, artifact
+  `security-feed` holding `feed.json`. `gate` reuses the artifact `evaluate` chose.
+- A failed findings upload fails the review job, which `gate` records as incomplete.
+- The reviewer is given the list of changed files as `review-input/changed-files.txt`, from
+  GitHub's API, so the review job also has `pull-requests: read`.
+- A bot author is never looked up and is `outside`. That is how Dependabot is refused.
+### A blocker for SR-14, for the operator
+- The template installs `arcane-cli@<the version that printed it>` from npm. npm's latest is
+  1.37.0 (checked 2026-12-30 with `npm view`). The commands the gate needs exist from 1.38.2.
+  A release must be published before the gate can run anywhere.

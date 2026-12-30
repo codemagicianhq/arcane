@@ -174,9 +174,9 @@
         "With ci-approval-required present and no approval, the gate's result is not ready, with a test"
       ],
       "priority": 10,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-template-hosted.test.ts (12 tests: 7 on the rendered document, 5 that run the workflow's own steps with bash against a fixture repository and the built CLI). Not run on GitHub. Limits and departures are in progress.txt, Iteration 9."
     },
     {
       "id": "SR-10",
