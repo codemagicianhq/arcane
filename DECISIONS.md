@@ -98,6 +98,7 @@ Execution and acceptance criteria are tracked in [TODO.md — Agent Delegation a
 | [ARC-064](#arc-064--interactive-pull-request-sign-off-and-terminal-run-grants) | Interactive Pull Request Sign-Off and Terminal Run Grants | 2026-11-18 | Accepted |
 | [ARC-065](#arc-065--pr-security-readiness-applies-once-a-project-sets-it-up) | PR Security Readiness Applies Once a Project Sets It Up | 2026-12-24 | Accepted |
 | [ARC-068](#arc-068--the-public-review-ledger-counts-only-records-that-need-no-review-of-their-own) | The Public Review Ledger: Counts-Only Records That Need No Review of Their Own | 2026-12-29 | Accepted |
+| [ARC-069](#arc-069--an-advisory-feed-may-be-approved-by-two-agreeing-collections) | An Advisory Feed May Be Approved by Two Agreeing Collections | 2026-12-30 | Accepted |
 
 ---
 
@@ -3992,5 +3993,30 @@ sync` has no way to keep rendering it as version 2.
 **Rationale:** With no free text and one byte form, checking a record completely is cheap and leaves nothing for a reviewer to judge, which is what makes skipping the review defensible. Limiting the exemption to changes made only of such files keeps the folder from becoming a way around review.
 
 **Alternatives:** A signature on each record would make truth checkable, but needs a key the project does not have a safe home for yet; it is listed as later work in the feature's PRD. Allowing a free-text note was rejected: it is the one field that could carry content from a reviewed pull request.
+
+**Related:** [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].
+
+## ARC-069 — An Advisory Feed May Be Approved by Two Agreeing Collections
+
+**Date:** 2026-12-30
+**Status:** Accepted. The operator confirmed the design (architecture D8 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented so far: the comparison command. The scheduled workflow that runs two collections and publishes the agreed feed is not built yet.
+
+**Context:** The advisory feed is collected from npm and GitHub by `spell security prepare-export`. The rule until now (`docs/plans/security-coverage/PLAN.md`, the refresh steps) was that an independent operator verifies the candidate file and conveys its digest through a trusted channel, and that the collector's own digest is never piped into the importer. That rule assumes a person refreshes the feed by hand. The pull request gate needs a feed under 24 hours old on every run, which no one will approve by hand each day.
+
+**Options:**
+
+1. Keep the manual approval. Safe, but the feed goes stale and the gate blocks every pull request.
+2. Let a single scheduled collection approve itself. This is exactly what the old rule forbids: one altered or skewed run becomes the feed.
+3. Collect twice, independently, and approve only what both collections agree on.
+
+**Decision:** Option 3. `spell security refresh-feed agree --a <candidate> --b <candidate>` compares two candidates. Each must match the digest in its filename and convert under the importer's own rules. They must name the same catalog digest and hold the same packages, the same version list for each, and the same advisories (identifier, range, severity, fix). Both sources must be under 24 hours old and within one hour of each other. Only collection times may differ. The same file given twice, or two files with the same digest, is refused. On agreement the command prints the digest of the first candidate, and that digest may be promoted without a person. On any difference it exits 1 and reports a category and counts only.
+
+**What stays a person's decision:** the catalog of package names. Agreement requires both candidates to carry the same catalog digest, and promotion still requires that digest to be the approved one. A change to the catalog is approved by the operator and, in the hosted design, takes effect only after it merges.
+
+**What agreement does not prove:** that the collector is correct; that npm or GitHub served true or complete data; that the two runs were truly independent. Both runs execute the same code against the same two sources, so an error in the collector, a compromised CLI build or runner image, or false upstream data yields two candidates that agree. Agreement shows two narrower things: one run's output was not altered between collection and promotion, and a response that differed for a moment did not decide the feed.
+
+**Rationale:** The feed is public data, so it needs integrity and freshness, not secrecy or sign-off on each row. Two matching collections give a mechanical integrity check that can run every day; a person's daily approval would in practice become a rubber stamp or stop happening.
+
+**Alternatives:** Comparing against the previous day's feed instead of a second collection would flag every real new advisory as a difference. Requiring three collections adds cost without removing the shared-code limit above.
 
 **Related:** [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].

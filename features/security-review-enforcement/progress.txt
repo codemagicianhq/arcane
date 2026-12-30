@@ -497,3 +497,40 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - The full CI job found three things my targeted run did not: the spell catalog and a demo
   image are generated from the registry and had to be regenerated, and
   `test/registry.test.ts` pins which components `governance-only` may carry.
+
+## Iteration 7 — SR-08 — 2026-12-30
+### What was done
+- `agreeFeed()` and `Disagreement` in `src/modules/security-refresh.ts`; `refresh-feed agree`
+  with `--a` and `--b` in `src/index.ts`. Each candidate is read from outside the checkout,
+  checked against the digest in its filename, and converted with the importer's own
+  `convert()`, so "the same feed" means what the importer would produce, not similar bytes.
+- One test added to `test/security-export.test.ts`, beside the existing refresh test and
+  using its collector fixtures. ARC-069 written; the plan's refresh step 5 amended in place.
+- Version 1.38.3 to 1.38.4.
+### Choices the story left open, and what I chose
+- Tolerance between the two source times: one hour (`AGREE_TOLERANCE_MS`). The story says
+  "a stated tolerance". Two jobs of one scheduled run finish minutes apart.
+- The same file twice, or two files with one digest, is refused (`same-candidate`). The
+  story does not say so. Without it, `--a x --b x` would always agree.
+- An old candidate is reported as `stale`, apart from `invalid`. The importer's `convert()`
+  already refuses a source over 24 hours old, so without the separate name the operator
+  would read "invalid" for a file that is merely old.
+- Only what the story lists is compared. The upstream row count in `provenance.checked` is
+  not: GitHub's database can gain a row between two collections without changing any
+  advisory for the catalog's packages.
+- A disagreement prints one JSON line to stdout with `status: "disagreed"`, a category and
+  counts, and exits 1.
+### What this does not establish
+- Independence. The command cannot tell whether two files came from two separate runs. It
+  refuses identical files; two runs on one compromised machine still agree. ARC-069 says so.
+- That GitHub or npm data is true. Same sources, same collector.
+- Nothing ran against the network: the test uses the existing mocked collector.
+### What was learned
+- `convert()` normalizes a candidate (versions sorted, advisories reduced to id, range,
+  severity, fix), which is exactly the set the story asks to compare. Reusing it avoided a
+  second definition of "equal".
+### After the commit: main moved twice
+- Main gained pull requests 610 (test only) and 609 (version 1.39.0) after this story was
+  pushed. Both were merged into the branch. The second merge conflicted in the version
+  files, the changelog and three demo images; main's were taken, the version was bumped
+  again and this story now ships as 1.39.1, not 1.38.4 as written above.

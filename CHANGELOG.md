@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.39.1] - 2026-12-30
+
+### Added
+
+- Security: `spell security refresh-feed agree --a <candidate> --b <candidate>` checks that two independently collected advisory candidates agree (ARC-069). They must match the digests in their filenames, name the same catalog, and hold the same packages, versions and advisories, with both sources under 24 hours old and within one hour of each other. On agreement it prints the digest of the first, which `refresh-feed promote` accepts. On any difference it exits 1 and prints a category and counts, never a package name. This lets a scheduled job stand in for the person who approved each refresh; a person still approves the catalog of package names. `prepare` and `promote` are unchanged.
+
 ## [1.39.0] - 2026-12-30
 
 ### Added

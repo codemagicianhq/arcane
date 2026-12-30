@@ -240,11 +240,27 @@ withManifestFlags(
 const security = program.command("security").description("Inspect local security coverage");
 
 security.command("refresh-feed <stage>")
-  .description("Prepare a fresh candidate or promote an independently approved digest")
+  .description("Prepare a fresh candidate, check that two candidates agree, or promote an approved digest")
   .option("--github-cli", "Use the active gh login for github.com during collection")
-  .action(async (stage: string, options: { githubCli?: boolean }) => {
+  .option("--a <candidate>", "With agree: absolute path of the first candidate, named <sha256>.json")
+  .option("--b <candidate>", "With agree: absolute path of the second, independently collected candidate")
+  .action(async (stage: string, options: { githubCli?: boolean; a?: string; b?: string }) => {
     const { collectorToken, CollectorAuthError } = await import("./modules/security-auth.js");
+    if (stage === "agree") {
+      const { agreeFeed, Disagreement } = await import("./modules/security-refresh.js");
+      try {
+        console.log(JSON.stringify(await agreeFeed(process.cwd(), options.a ?? "", options.b ?? "")));
+      } catch (error) {
+        // A disagreement reports its category and counts only. No package name, version or path is printed.
+        console.log(JSON.stringify(error instanceof Disagreement
+          ? { status: "disagreed", category: error.category, ...error.counts }
+          : { status: "disagreed", category: "unreadable" }));
+        process.exitCode = 1;
+      }
+      return;
+    }
     try {
+      if ((options.a ?? options.b) !== undefined) throw new Error("Agree only");
       if (options.githubCli && stage !== "prepare") throw new Error("Collection only");
       const { refreshFeed } = await import("./modules/security-refresh.js");
       const result = await refreshFeed(process.cwd(), stage, {
