@@ -395,6 +395,21 @@ security.command("readiness")
     }
   });
 
+security.command("report")
+  .description("Find a private offline security report, browse history, or save a standalone audit")
+  .option("--pr <number>", "Latest review of this pull request on the selected branch")
+  .option("--branch <name>", "Look up a different branch in the same protected store")
+  .option("--history", "Rebuild and show the private history index")
+  .option("--compare", "Compare the latest result to the previous comparable review")
+  .option("--template", "Print an empty audit form as JSON without reading any project data")
+  .option("--save <file>", "Save a structured standalone audit from a private absolute path")
+  .option("--print-path", "Explicitly print the private report URL for a local caller")
+  .option("--open", "Open the local HTML in the default browser")
+  .action(async opts => {
+    const { runReportCommand } = await import("./commands/security-report.js");
+    await runReportCommand(opts);
+  });
+
 const securityReview = security.command("review").description("Check a PR security review's answer and record its outcome");
 
 securityReview.command("check")
@@ -434,16 +449,19 @@ securityReview.command("record")
   .requiredOption("--tool <tool>", "Reviewing tool: claude, codex, copilot or other")
   .requiredOption("--place <place>", "Where the review ran: ci, cloud or local")
   .requiredOption("--reviewer <reference>", "Run or session reference: 8 to 128 letters, digits and _ . : -")
+  .option("--report-input <file>", "Optional protected audit details for the private report only")
   .requiredOption("--ledger-out <file>", "Absolute path to write the public ledger record to")
   .action(async (opts: {
     base: string; head: string; branch?: string; mergeCheckout?: boolean; pr: string; binding: string; scope: string;
     verdict: string; counts: string; overrideReason?: string; ciApproved?: boolean; authorAccess: string; tool: string; place: string;
-    reviewer: string; ledgerOut: string;
+    reviewer: string; ledgerOut: string; reportInput?: string;
   }) => {
     const { recordReview, Refusal } = await import("./modules/security-review.js");
     try {
-      console.log(JSON.stringify(await recordReview(process.cwd(), {
-        ...opts,
+      const { reportInput, ...gate } = opts;
+      let decision: import("./modules/security-ledger.js").LedgerRecord | undefined;
+      const result = await recordReview(process.cwd(), {
+        ...gate,
         repository: process.env.ARCANE_SECURITY_REPOSITORY ?? "",
         feed: process.env.ARCANE_SECURITY_FEED ?? "",
         store: process.env.ARCANE_SECURITY_STORE ?? "",
@@ -453,7 +471,14 @@ securityReview.command("record")
         privateDigest: process.env.ARCANE_SECURITY_PRIVATE_FEED_SHA256,
         feedDigest: process.env.ARCANE_SECURITY_FEED_SHA256,
         reviews: process.env.ARCANE_SECURITY_REVIEWS,
-      })));
+      }, record => { decision = record; });
+      console.log(JSON.stringify(result));
+      try {
+        const { afterRecording } = await import("./commands/security-report.js");
+        await afterRecording(process.cwd(), decision, reportInput);
+      } catch {
+        console.error("Review recorded. Private report writer unavailable.");
+      }
     } catch (error) {
       // Only a Refusal's own fixed wording is printed. Anything else could carry a path or input.
       console.log(JSON.stringify({ recorded: false, reason: error instanceof Refusal ? error.message : "could not record the review" }));

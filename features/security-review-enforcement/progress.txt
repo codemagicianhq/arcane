@@ -634,3 +634,6 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - The template installs `arcane-cli@<the version that printed it>` from npm. npm's latest is
   1.37.0 (checked 2026-12-30 with `npm view`). The commands the gate needs exist from 1.38.2.
   A release must be published before the gate can run anywhere.
+### Version after merging main (2026-12-30)
+- Main moved to 1.40.0 (PR 614, private security reports) while this story's pull request
+  was open. Main was merged in and this story now ships as 1.40.1, not 1.39.3.

@@ -23,6 +23,7 @@ Run from a committed checkout root. The check commands use an approved offline f
 | Command | Result |
 | --- | --- |
 | `spell security template local` | Render opt-in daily and weekly cron entries using local time. Supply an absolute `ARCANE_SECURITY_ROOT`, a trusted PATH and the runner inputs below. The guard checks `ARCANE_SECURITY_BRANCH` (default main) without fetching or switching. |
+| `spell security report` | [View private reports](REPORTS.md), compare reviews and browse decision history outside the checkout. |
 | `spell security evidence` | Inspect the latest matching report as sanitized counts and protected per-root references. Reject changed evidence or a mismatched revision. |
 | `spell security check daily` | Rediscover all roots and reread the feed even when locks are unchanged. Check production, development and transitive npm lock entries. |
 | `spell security check weekly` | Repeat the audit, compare direct upgrades and scan the current checkout for common code and secret patterns. |
