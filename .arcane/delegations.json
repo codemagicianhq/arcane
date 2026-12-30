@@ -609,7 +609,7 @@
         "privacy and coverage",
         "single unassigned PR only"
       ],
-      "status": "active",
+      "status": "ended",
       "revocation": "Stop on withdrawal, expiry or completion. Record withdrawal as revoked. End before final delivery and require separate exact approval for closeout."
     }
   ]

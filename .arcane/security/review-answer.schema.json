@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://arcane.codemagician.dev/schemas/security-review-answer.schema.json",
+  "title": "Security review answer",
+  "description": "The whole answer of a pull request security review. Checked by `spell security review check`, which recomputes the counts from the findings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "scope", "counts", "findings"],
+  "properties": {
+    "verdict": { "enum": ["pass", "fail", "incomplete"] },
+    "scope": { "enum": ["focused", "full"] },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["critical", "high", "medium", "low"],
+      "properties": {
+        "critical": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "high": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "medium": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "low": { "type": "integer", "minimum": 0, "maximum": 50 }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "path", "line", "title", "detail"],
+        "properties": {
+          "severity": { "enum": ["critical", "high", "medium", "low"] },
+          "path": { "type": "string", "minLength": 1, "maxLength": 400 },
+          "line": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 8000 }
+        }
+      }
+    }
+  }
+}

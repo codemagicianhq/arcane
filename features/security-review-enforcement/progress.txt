@@ -444,3 +444,56 @@ the trusted-event file, the environment `security-review-spike` and its token.
   does not touch: it took 5,010 ms against a 5,000 ms limit in the full run and 4,593 ms
   when re-run alone, where it passed. I did not change it. It is a test on main that runs
   at its limit in this container.
+
+## Iteration 6 — SR-23 — 2026-12-29
+### What was done
+- The contract, shipped in the package and copied to the self-hosted tree by
+  `fix:self-host-parity`: `.arcane/security/review-prompt.md` and
+  `.arcane/security/review-answer.schema.json`. New registry component
+  `security-review-contract`, in the `lite` and `methodology` profiles (the ones that carry
+  `spell-security-review`) and so in `full`. Not in `governance-only` or `docs`.
+- `src/modules/security-review-check.ts` and `spell security review check`. Order: read the
+  answer, validate it exactly, clean the text, compute the counts, build the SARIF and the
+  six lines, and only then write files.
+- `test/security-review-check.test.ts`, 18 tests, one through the built CLI. Coverage of the
+  module from that file: 100%. The SARIF is validated against the 2.1.0 schema, vendored as
+  a test fixture from SchemaStore (the draft-07 form; the OASIS original is draft-04, which
+  the repository's validator does not read).
+- Version 1.38.2 to 1.38.3. `docs/spell-catalog.json` and one demo image regenerated.
+### Choices the story left open, and what I chose
+- Text over the limit is cut, not refused; links are replaced by "(link removed)"; every
+  character outside letters, digits, spaces and `. , ; : ' " ( ) - / ? % + =` is dropped.
+  An answer is refused only when a finding has no text left. Refusing a whole review for a
+  long sentence would turn into an `incomplete` and a re-run.
+- One SARIF rule per severity, with a fixed name. GitHub publishes the rule's title; with
+  one rule per finding the model would be naming rules.
+- A stated `pass` with a critical or high finding is recorded as `fail`. The story does not
+  say this; `spell-security-review` defines a pass as "no critical or high findings".
+- A refusal goes to stderr with a fixed sentence and exit 1; stdout stays empty, so a
+  workflow that appends stdout to its outputs receives nothing. The gate (SR-09) must treat
+  that as `incomplete`.
+- `--root` removes the pull request's checkout directory from the front of a path. Not in
+  the story; the reviewer reads the pull request from a separate directory (D3).
+- The prompt has six placeholders (`{{pull_request_dir}}`, `{{base_sha}}`, `{{head_sha}}`,
+  `{{changed_files}}`, `{{scope}}`, `{{threat_model}}`). Filling them is SR-09's step.
+- The prompt tells the reviewer to use its checklist as the generic model when the project
+  has none. That is what SR-06's `generic_reviewed` relies on.
+### Where the story contradicts itself or is not fully met
+- Criterion 2 says an answer whose counts disagree with its findings is refused; criterion 6
+  (added in revision 5) says the computed counts are used. I followed criterion 6.
+- Criterion 8 (upload through the REST API): the command writes the request body
+  (`commit_sha`, `ref`, gzipped base64 SARIF, tool name) with `--commit`, `--ref` and
+  `--upload-out`. It does not send it: the command has no token and no network use. The
+  POST is one line in the workflow, in SR-09.
+### What this does not establish
+- That a model follows the prompt. No model was run in this story. The one model run so
+  far is the spike's (test 5).
+- That cleaned text is harmless or true. Cleaning removes links, markup and control
+  characters. A model steered by a pull request can still write a misleading plain
+  sentence, and it will be published on that pull request.
+- That GitHub accepts this SARIF. It validates against the schema; an upload of it has not
+  been made. SR-15 does that with a placeholder.
+### What was learned
+- The full CI job found three things my targeted run did not: the spell catalog and a demo
+  image are generated from the registry and had to be regenerated, and
+  `test/registry.test.ts` pins which components `governance-only` may carry.

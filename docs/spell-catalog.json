@@ -1563,6 +1563,7 @@
         "compliance-standards"
       ],
       "extras": [
+        "security-review-contract",
         "agent-output-instructions",
         "docs-baseline",
         "line-ending-baseline",
@@ -1628,6 +1629,7 @@
         "framework-decisions"
       ],
       "extras": [
+        "security-review-contract",
         "agent-output-instructions",
         "session-continuity",
         "line-ending-baseline"
@@ -1694,6 +1696,7 @@
         "spell-authoring-standards"
       ],
       "extras": [
+        "security-review-contract",
         "agent-output-instructions",
         "session-continuity",
         "line-ending-baseline"
