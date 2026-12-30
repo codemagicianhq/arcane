@@ -534,3 +534,20 @@ the trusted-event file, the environment `security-review-spike` and its token.
   pushed. Both were merged into the branch. The second merge conflicted in the version
   files, the changelog and three demo images; main's were taken, the version was bumped
   again and this story now ships as 1.39.1, not 1.38.4 as written above.
+## Revision 6 of the plan: the CI definition guard (2026-12-30)
+- Told, not checked by me: on 2026-12-30 07:35 UTC the operator chose "Pin the source and
+  add a gate guard" on a card in the thread "Protect required checks from pull requests".
+  That thread relayed the tap and its proposal. His tap chose the direction; this revision's
+  text needs his own confirmation.
+- Checked by me for this revision: `.github/workflows/ci.yml` triggers on `pull_request` and
+  runs `npm run` scripts from `package.json` (lines 84 to 150), which run files in `scripts/`;
+  root configuration files are `eslint.config.js`, `tsconfig.json`, `tsconfig.all.json`,
+  `tsup.config.ts`, `vitest.config.ts`; there is no `.npmrc`; no ledger record exists on
+  main (`docs/security` is absent), so adding a key to the record needs no migration.
+- Not checked: the figure of 13 in 50 pull requests (the other thread's measurement), and
+  whether a cloud session can approve a pending deployment (never tested; SR-15 now does).
+- A departure from the other thread's wording to the operator: it said the gate's check
+  "fails and lists the files". In D14 the check is waiting, not red, while the approval is
+  pending, and the files are listed in the run's summary. The merge is blocked either way.
+- Added SR-27 (evaluator, record, ledger key, ARC-071) before SR-09, and SR-28 (template)
+  last. Priorities were renumbered in order. SR-09, SR-13, SR-14 and SR-15 were amended.
