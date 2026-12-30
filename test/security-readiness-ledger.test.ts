@@ -31,7 +31,7 @@ async function change(files: Record<string, string | null>, advance = true) {
 
 const record = (pr: number, digit: string): LedgerRecord => ({
   pr, base: "a".repeat(40), head: "b".repeat(40), binding: digit.repeat(64), scope: "focused", verdict: "pass",
-  override_reason: null, counts: { critical: 0, high: 0, medium: 0, low: 1 }, reviewed_at: "2026-12-29T05:00:00Z",
+  override_reason: null, ci_definition: "unchanged", counts: { critical: 0, high: 0, medium: 0, low: 1 }, reviewed_at: "2026-12-29T05:00:00Z",
   reviewer_tool: "claude", reviewer_place: "ci", reviewer_ref: "52412036260", author_access: "write",
   model_source: "configured", renewed_from: null, carried_from: null,
 });

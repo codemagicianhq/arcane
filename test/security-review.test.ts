@@ -65,13 +65,15 @@ afterEach(async () => { await removeFixtureDir(dir); });
 it("records a pass that clears the review, and a ledger record the validator accepts", async () => {
   const before = await change("route.ts", "fetch(input)");
   expect(before).toMatchObject({ ready: false, scope: "focused", blockers: ["review-required"] });
-  expect(await recordReview(root, opts)).toEqual({ recorded: true, binding: before.binding, verdict: "pass", scope: "focused" });
+  expect(await recordReview(root, opts)).toEqual({
+    recorded: true, binding: before.binding, verdict: "pass", scope: "focused", ci_definition: "unchanged",
+  });
   expect(await readiness(root, opts)).toMatchObject({ ready: true, binding: before.binding });
 
   const ledger = validateRecord(await readFile(opts.ledgerOut));
   expect(ledger).toMatchObject({ ok: true, record: {
     pr: 601, base: opts.base, head: opts.head, binding: before.binding, scope: "focused", verdict: "pass",
-    override_reason: null, counts: { critical: 0, high: 0, medium: 1, low: 2 }, reviewer_tool: "claude",
+    override_reason: null, ci_definition: "unchanged", counts: { critical: 0, high: 0, medium: 1, low: 2 }, reviewer_tool: "claude",
     reviewer_place: "ci", reviewer_ref: "52412036260", author_access: "write", model_source: "docs",
     renewed_from: null, carried_from: null,
   } });
@@ -208,7 +210,7 @@ describe.skipIf(!CLI)("spell security review record", () => {
     expect(refusal).toEqual({ code: 1, lines: [JSON.stringify({ recorded: false, reason: "invalid value: verdict" })] });
     expect(await written()).toEqual([]);
     const recorded = await run({});
-    expect(recorded).toEqual({ code: 0, lines: [JSON.stringify({ recorded: true, binding: before.binding, verdict: "pass", scope: "focused" })] });
+    expect(recorded).toEqual({ code: 0, lines: [JSON.stringify({ recorded: true, binding: before.binding, verdict: "pass", scope: "focused", ci_definition: "unchanged" })] });
     expect(await readiness(root, opts)).toMatchObject({ ready: true });
   }, VERY_HEAVY_TEST_TIMEOUT);
 });

@@ -223,22 +223,75 @@ async function ledgerChange(ref: Awaited<ReturnType<typeof revision>>, tree: Awa
   return { valid, invalid: touched.some(file => !valid.has(file)) };
 }
 
-async function reviewed(path: string, binding: string, scope: Scope, missing: boolean) {
+/** One declared path of the CI definition (ARC-071), as a test of a file name and, for `file#key`, the key. */
+function ciPattern(entry: unknown) {
+  if (typeof entry !== "string") throw new Error("Invalid CI definition");
+  const mark = entry.indexOf("#");
+  const path = mark < 0 ? entry : entry.slice(0, mark);
+  const key = mark < 0 ? null : entry.slice(mark + 1);
+  const folder = path.endsWith("/**") ? path.slice(0, -3) : null;
+  const plain = folder ?? path;
+  if (!safePath(plain.replaceAll("*", "x")) || plain.includes("**") || (folder !== null && plain.includes("*")) || key === ""
+    || (key !== null && (folder !== null || plain.includes("*")))) throw new Error("Invalid CI definition");
+  if (folder !== null) return { key, match: (file: string) => file.startsWith(folder + "/") };
+  const exact = new RegExp("^" + plain.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*") + "$");
+  return { key, match: (file: string) => exact.test(file) };
+}
+
+/**
+ * The declared CI definition paths this change touches (architecture D14). The list is the target
+ * commit's: a pull request cannot shorten it for itself, and the manifest that holds it is always on it.
+ * Returns null when the target declares none.
+ */
+async function ciDefinition(ref: Awaited<ReturnType<typeof revision>>, tree: Awaited<ReturnType<typeof committedFiles>>) {
+  const before = await listTree(ref.git, ref.base);
+  // As for packages: a declaration that cannot be read on the target declares nothing.
+  const declared = (await declaration(ref.git, before).catch(() => null))?.ci_definition;
+  if (declared === undefined) return null;
+  if (!Array.isArray(declared)) throw new Error("Invalid CI definition");
+  const patterns = [...declared, ...manifests].map(ciPattern);
+  const value = async (files: Tree, file: string, key: string) => {
+    const entry = files.get(file);
+    if (!entry) return undefined;
+    const parsed = JSON.parse(await ref.git("cat-file", "blob", entry.id));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Not an object");
+    return JSON.stringify(parsed[key]);
+  };
+  const changed: string[] = [];
+  for (const file of tree.changed) {
+    let hit = false;
+    for (const { key, match } of patterns) {
+      if (hit || !match(file)) continue;
+      // A file that cannot be read as an object on either side counts as changed.
+      hit = key === null
+        || await Promise.all([value(before, file, key), value(tree.files, file, key)]).then(([a, b]) => a !== b, () => true);
+    }
+    if (hit) changed.push(file);
+  }
+  return changed;
+}
+
+/** The stored record for this binding, when it is a real file, names the binding and is under a day old. */
+async function stored(path: string, binding: string) {
   try {
-    if (resolveRealPath(path) !== path) return false;
+    if (resolveRealPath(path) !== path) return null;
     const record = JSON.parse(await readFile(path, "utf8"));
     const age = Date.now() - Date.parse(record.reviewed_at);
-    // An override stands in for a pass only with one of the two recorded reasons (architecture D7).
-    const cleared = record.verdict === "pass"
-      || (record.verdict === "overridden" && ["false-positive", "accepted-risk"].includes(record.override_reason));
-    return record.binding === binding && cleared && record.complete === true
-      && typeof record.reviewer === "string" && !!record.reviewer.trim()
-      && (record.scope === "full" || (scope === "focused" && record.scope === "focused"))
-      && (!missing || record.generic_reviewed === true)
-      && typeof record.reviewed_at === "string" && age >= 0 && age < 86_400_000;
+    return record.binding === binding && typeof record.reviewed_at === "string" && age >= 0 && age < 86_400_000
+      ? record : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function reviewed(record: Record<string, unknown>, scope: Scope, missing: boolean) {
+  // An override stands in for a pass only with one of the two recorded reasons (architecture D7).
+  const cleared = record.verdict === "pass"
+    || (record.verdict === "overridden" && ["false-positive", "accepted-risk"].includes(record.override_reason as string));
+  return cleared && record.complete === true
+    && typeof record.reviewer === "string" && !!record.reviewer.trim()
+    && (record.scope === "full" || (scope === "focused" && record.scope === "focused"))
+    && (!missing || record.generic_reviewed === true);
 }
 
 export async function readiness(cwd: string, options: ReadinessOptions) {
@@ -254,7 +307,9 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
   const ledger = await ledgerChange(ref, tree);
   // A change made only of acceptable ledger files has nothing for a reviewer to read: every value in them was checked.
   const ledgerOnly = tree.changed.length > 0 && tree.changed.every(file => ledger.valid.has(file));
-  let full = broad.test(tree.removed) || ledger.invalid;
+  const ci = await ciDefinition(ref, tree);
+  // A change to what CI runs is a change to a trust boundary: it is read in full, and so always has a record.
+  let full = broad.test(tree.removed) || ledger.invalid || Boolean(ci?.length);
   let focused = model.missing || sensitive.test(tree.removed);
   for (const file of tree.changed) {
     full ||= trust.test(file) || file === model.path;
@@ -313,13 +368,15 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     const inputs = inventory.inputs.map(i => [i.file.split(sep).join("/"), i.digest]).sort();
     const context = { scanner, mcp_digest: options.mcpDigest, private_digest: snapshot?.coverage?.digest, repository: ref.repository, branch: ref.branch, base: ref.base, head: ref.head,
       inputs, scope, model, findings, advisories: audit.advisories, coverage: [...blockers].sort(),
-      ...(noPackages ? { packages: "none-declared" } : {}) };
+      ...(noPackages ? { packages: "none-declared" } : {}),
+      ...(ci?.length ? { ci_definition: ci } : {}) };
     const binding = hash(context);
     if (scope !== "none") {
       const reviews = options.reviews && external(root, options.reviews);
-      if (!reviews || !await reviewed(join(reviews, "review-" + binding + ".json"), binding, scope, model.missing)) {
-        blockers.add("review-required");
-      }
+      const record = reviews ? await stored(join(reviews, "review-" + binding + ".json"), binding) : null;
+      if (!record || !reviewed(record, scope, model.missing)) blockers.add("review-required");
+      // The maintainer's approval of this binding's CI definition change (ARC-071). It clears nothing else.
+      if (ci?.length && record?.ci_definition !== "approved") blockers.add("ci-approval-required");
     }
     if (feed && Date.now() - Date.parse(feed.generated_at) >= 86_400_000) blockers.add("missing-or-stale-feed");
     const after = await revision(root, options);
@@ -329,6 +386,8 @@ export async function readiness(cwd: string, options: ReadinessOptions) {
     const summary = {
       ready: blockers.size === 0, binding, checked_at, scope, threat_model: model.source, missing_model: model.missing,
       ...(noPackages ? { packages: "none-declared" } : {}),
+      // A count only: a path is text the author chose. The paths are in the evidence file.
+      ...(ci ? { ci_definition_changed: ci.length } : {}),
       blockers: [...blockers], changed: tree.changed.length, findings: findings.length, advisories: audit.advisories.length,
       roots: audit.roots.map((item, index) => ({ index, status: item.status, packages: item.packages,
         scope: "production-development-transitive", checked_at,

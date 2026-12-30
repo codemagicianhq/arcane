@@ -153,9 +153,9 @@
         "Coverage of the new code is at least 95%"
       ],
       "priority": 9,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-readiness-ci.test.ts (6 tests), test/security-ledger.test.ts, test/security-review.test.ts, test/security-readiness-ledger.test.ts. Departures from the story are listed in progress.txt, Iteration 8."
     },
     {
       "id": "SR-09",

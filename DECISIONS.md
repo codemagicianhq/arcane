@@ -99,6 +99,7 @@ Execution and acceptance criteria are tracked in [TODO.md — Agent Delegation a
 | [ARC-065](#arc-065--pr-security-readiness-applies-once-a-project-sets-it-up) | PR Security Readiness Applies Once a Project Sets It Up | 2026-12-24 | Accepted |
 | [ARC-068](#arc-068--the-public-review-ledger-counts-only-records-that-need-no-review-of-their-own) | The Public Review Ledger: Counts-Only Records That Need No Review of Their Own | 2026-12-29 | Accepted |
 | [ARC-069](#arc-069--an-advisory-feed-may-be-approved-by-two-agreeing-collections) | An Advisory Feed May Be Approved by Two Agreeing Collections | 2026-12-30 | Accepted |
+| [ARC-071](#arc-071--a-change-to-the-ci-definition-needs-the-maintainers-approval) | A Change to the CI Definition Needs the Maintainer's Approval | 2026-12-30 | Accepted |
 
 ---
 
@@ -4020,3 +4021,43 @@ sync` has no way to keep rendering it as version 2.
 **Alternatives:** Comparing against the previous day's feed instead of a second collection would flag every real new advisory as a difference. Requiring three collections adds cost without removing the shared-code limit above.
 
 **Related:** [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].
+
+---
+
+## ARC-071 — A Change to the CI Definition Needs the Maintainer's Approval
+
+**Date:** 2026-12-30
+**Status:** Accepted. The operator chose the direction on 2026-12-30 and confirmed the design (architecture D14 of `features/security-review-enforcement`, revision 6) the same day. Implemented so far: the evaluator's rule, the record and the ledger key. The workflow job that asks for the approval is a later story, and Arcane's own list is not declared yet, so nothing is held today.
+
+**Context:** A project's required checks usually run from files in the repository: a workflow, the scripts it calls, and the lint, type and test configuration. On a pull request they run the pull request's own copy. A pull request can therefore make a required check pass by changing what the check does. Arcane's four required checks run this way (`.github/workflows/ci.yml` on `pull_request`).
+
+**Options:**
+
+1. Run the checks under the trusted event. Rejected: that runs the pull request's code with a token and secrets from the default branch.
+2. Require a code owner's review of those paths. Rejected for Arcane: nearly every pull request is opened under the maintainer's account, and an author cannot approve their own pull request.
+3. A guard in the security gate: a pull request that changes a declared path needs the maintainer's approval of that head commit.
+
+**Decision:** Option 3.
+
+- A project declares the paths in its manifest as `security.ci_definition`. A path is a file, a folder ending in `/**`, a name with `*` inside one path segment, or `file#key` for one top-level key of a JSON file. A list the evaluator cannot read as such paths is an error, not an empty list.
+- The list is read from the target commit, never from the pull request. Both manifest paths (`.arcane.json`, `src/assets/.arcane.json`) are always on it, so a pull request cannot shorten the list for itself. A list that a pull request introduces does not apply to that pull request.
+- `spell security readiness` reports how many declared paths the change touches (`ci_definition_changed`; the paths themselves go to the evidence file, because a path is text the author chose) and adds the blocker `ci-approval-required`. Such a change is always reviewed at full scope.
+- `spell security review record --ci-approved` records the approval for that binding. The binding includes the head commit and the touched paths, so a new commit needs a new approval. The ledger record's `ci_definition` reads `unchanged`, `unapproved` or `approved`.
+- The approval clears that one blocker. It does not clear the review, a secret, an advisory or a coverage gap, and it is not an override.
+- With nothing declared, the evaluator's output and blockers are what they were before.
+
+**What it proves, and what it does not:**
+
+- It proves that a change to a declared path was recorded as approved for that commit. It does not prove the change is harmless or that anyone read it.
+- The command records what it is told. That the approval was really given by the maintainer rests on where the command runs: the gate's workflow on the default branch, after a job in an environment whose required reviewer is the maintainer. That job does not exist yet.
+- Whether an agent session acting under the maintainer's account can give that approval has not been tested. If it can, the guard records a decision and does not stop a session.
+- Test files are not covered: almost every pull request changes one. A pull request can still delete or weaken a test.
+- Development dependencies and the lockfile are not covered: a pull request can change the version of the test runner or a lint plugin.
+- Code that check scripts import from the product's source is not covered.
+- It has no effect until the gate is a required check.
+
+**Rationale:** The guard does not try to decide whether a CI change is safe. It makes sure the one person who can judge it sees that it happened, for the exact commit, and that the decision is on record. Reading the list from the target commit is what keeps the author from choosing what counts.
+
+**Alternatives:** Holding every pull request that touches `package.json` would hold every pull request, since each one changes the version line; hence `file#key`. A glob library would add a runtime dependency for four path forms.
+
+**Related:** [[features/security-review-enforcement/architecture]], [[docs/plans/security-coverage/PLAN]].

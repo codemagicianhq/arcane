@@ -19,6 +19,8 @@ export interface RecordOptions extends ReadinessOptions {
   verdict: string;
   counts: string;
   overrideReason?: string;
+  /** The maintainer approved this head commit's change to the CI definition (ARC-071). */
+  ciApproved?: boolean;
   authorAccess: string;
   tool: string;
   place: string;
@@ -51,11 +53,11 @@ export async function recordReview(cwd: string, options: RecordOptions) {
   }
 
   // Every value is checked against the ledger's validator, the one definition of the patterns, before any work.
-  const draft = (model_source: string, reviewed_at: string) => {
+  const draft = (model_source: string, reviewed_at: string, ci_definition = "unchanged") => {
     const record = {
       pr: Number(options.pr), base: options.base, head: options.head, binding: options.binding,
       scope: options.scope, verdict: options.verdict, override_reason: options.overrideReason ?? null,
-      counts: { critical, high, medium, low }, reviewed_at,
+      ci_definition, counts: { critical, high, medium, low }, reviewed_at,
       reviewer_tool: options.tool, reviewer_place: options.place, reviewer_ref: options.reviewer,
       author_access: options.authorAccess, model_source, renewed_from: null, carried_from: null,
     } as LedgerRecord;
@@ -78,11 +80,16 @@ export async function recordReview(cwd: string, options: RecordOptions) {
 
   const result = await readiness(cwd, { ...options, reviews: folder }).catch(() => refuse("the evaluator could not assess this change"));
   const reviewed_at = new Date().toISOString();
-  const { record, text: ledger } = draft(result.threat_model, reviewed_at);
+  const touched = (result.ci_definition_changed ?? 0) > 0;
+  if (options.ciApproved && !touched) refuse("there is no change to the CI definition to approve");
+  const ci = !touched ? "unchanged" : options.ciApproved ? "approved" : "unapproved";
+  const { record, text: ledger } = draft(result.threat_model, reviewed_at, ci);
 
   if (result.binding !== options.binding) refuse("the binding is not the evaluator's binding for this change");
   if (rank[options.scope] < rank[result.scope]) refuse("the reviewed scope is smaller than the evaluator demands");
-  if (overridden && result.blockers.some(blocker => blocker !== "review-required")) {
+  // The approval of a CI definition change given in this same call is the one other blocker that may be pending.
+  const clearable = ["review-required", ...(options.ciApproved ? ["ci-approval-required"] : [])];
+  if (overridden && result.blockers.some(blocker => !clearable.includes(blocker))) {
     refuse("an override cannot clear a blocker other than the review");
   }
 
@@ -91,9 +98,10 @@ export async function recordReview(cwd: string, options: RecordOptions) {
   await rename(temp, options.ledgerOut);
   await save(join(folder, "review-" + options.binding + ".json"), {
     binding: options.binding, verdict: options.verdict, override_reason: record.override_reason,
+    ci_definition: ci,
     complete: options.verdict !== "incomplete", scope: options.scope, reviewer: options.reviewer, reviewed_at,
     // A review recorded for a change with no threat model of its own was made against the generic one.
     generic_reviewed: result.missing_model,
   });
-  return { recorded: true, binding: options.binding, verdict: options.verdict, scope: options.scope };
+  return { recorded: true, binding: options.binding, verdict: options.verdict, scope: options.scope, ci_definition: ci };
 }

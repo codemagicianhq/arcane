@@ -9,6 +9,7 @@ const valid: LedgerRecord = {
   scope: "focused",
   verdict: "pass",
   override_reason: null,
+  ci_definition: "unchanged",
   counts: { critical: 0, high: 0, medium: 1, low: 2 },
   reviewed_at: "2026-12-29T05:00:00Z",
   reviewer_tool: "claude",
@@ -102,6 +103,7 @@ describe("a malformed record", () => {
       binding: ["0".repeat(40), 5],
       scope: ["none", 1],
       override_reason: ["because", 0],
+      ci_definition: ["changed", null, true],
       counts: [null, [], { critical: 0, high: 0, medium: 0 }, { ...valid.counts, extra: 0 },
         { high: 0, critical: 0, medium: 1, low: 2 }, { ...valid.counts, low: -1 }, { ...valid.counts, low: 1.5 }],
       reviewed_at: ["2026-12-29T05:00:00+00:00", "2026-12-29 05:00:00Z", "2026-13-29T05:00:00Z",
@@ -150,5 +152,15 @@ describe("a malformed record", () => {
     expect(reason(text + "{}")).toBe("not valid JSON");
     expect(reason("")).toBe("not valid JSON");
     for (const input of ["null", "[]", '"text"', "7"]) expect(reason(input + "\n")).toBe("not a JSON object");
+  });
+});
+
+describe("the CI definition key (ARC-071)", () => {
+  it("accepts its three values and sits after the override reason", () => {
+    for (const ci_definition of ["unchanged", "unapproved", "approved"]) expect(changed({ ci_definition })).toBe("accepted");
+    const keys = Object.keys(JSON.parse(serialize(valid)));
+    expect(keys.indexOf("ci_definition")).toBe(keys.indexOf("override_reason") + 1);
+    const without = Object.fromEntries(Object.entries(valid).filter(([key]) => key !== "ci_definition"));
+    expect(reason(bytes(without))).toBe("missing key: ci_definition");
   });
 });
