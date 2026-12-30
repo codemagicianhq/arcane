@@ -12,6 +12,7 @@ const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 const scopes = ["focused", "full"] as const;
 const verdicts = ["pass", "fail", "incomplete", "overridden"] as const;
 const reasons = ["false-positive", "accepted-risk"] as const;
+const ciStates = ["unchanged", "unapproved", "approved"] as const;
 const tools = ["claude", "codex", "copilot", "other"] as const;
 const places = ["ci", "cloud", "local"] as const;
 const access = ["write", "outside"] as const;
@@ -26,6 +27,8 @@ export interface LedgerRecord {
   scope: typeof scopes[number];
   verdict: typeof verdicts[number];
   override_reason: typeof reasons[number] | null;
+  /** Whether the change touched the declared CI definition, and if so whether the maintainer approved it (ARC-071). */
+  ci_definition: typeof ciStates[number];
   counts: Record<typeof severities[number], number>;
   reviewed_at: string;
   reviewer_tool: typeof tools[number];
@@ -66,6 +69,7 @@ const fields: [keyof LedgerRecord, (value: unknown) => boolean][] = [
   ["scope", oneOf(scopes)],
   ["verdict", oneOf(verdicts)],
   ["override_reason", value => value === null || oneOf(reasons)(value)],
+  ["ci_definition", oneOf(ciStates)],
   ["counts", tally],
   ["reviewed_at", moment],
   ["reviewer_tool", oneOf(tools)],

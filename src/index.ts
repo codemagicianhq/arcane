@@ -418,6 +418,7 @@ securityReview.command("record")
   .requiredOption("--verdict <verdict>", "pass, fail, incomplete or overridden")
   .requiredOption("--counts <critical,high,medium,low>", "Finding counts by severity, four whole numbers")
   .option("--override-reason <reason>", "false-positive or accepted-risk (only with the overridden verdict)")
+  .option("--ci-approved", "The maintainer approved this head commit's change to the declared CI definition")
   .requiredOption("--author-access <access>", "The author's access to the repository: write or outside")
   .requiredOption("--tool <tool>", "Reviewing tool: claude, codex, copilot or other")
   .requiredOption("--place <place>", "Where the review ran: ci, cloud or local")
@@ -425,7 +426,7 @@ securityReview.command("record")
   .requiredOption("--ledger-out <file>", "Absolute path to write the public ledger record to")
   .action(async (opts: {
     base: string; head: string; branch?: string; mergeCheckout?: boolean; pr: string; binding: string; scope: string;
-    verdict: string; counts: string; overrideReason?: string; authorAccess: string; tool: string; place: string;
+    verdict: string; counts: string; overrideReason?: string; ciApproved?: boolean; authorAccess: string; tool: string; place: string;
     reviewer: string; ledgerOut: string;
   }) => {
     const { recordReview, Refusal } = await import("./modules/security-review.js");

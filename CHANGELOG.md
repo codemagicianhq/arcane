@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.39.2] - 2026-12-30
+
+### Added
+
+- Security: a project can declare the paths that define its CI as `security.ci_definition` in the manifest (ARC-071). `spell security readiness` then holds a pull request that changes one with the blocker `ci-approval-required`, reviews it at full scope, and reports `ci_definition_changed`. `spell security review record --ci-approved` records the maintainer's approval for that binding. The list is read from the target commit, so a pull request cannot shorten it for itself. With no list declared, nothing changes.
+
+### Changed
+
+- Security: the public review record gains the key `ci_definition` (`unchanged`, `unapproved` or `approved`) after `override_reason`. A record without it is no longer valid; none had been published.
+
 ## [1.39.1] - 2026-12-30
 
 ### Added

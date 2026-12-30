@@ -551,3 +551,40 @@ the trusted-event file, the environment `security-review-spike` and its token.
   pending, and the files are listed in the run's summary. The merge is blocked either way.
 - Added SR-27 (evaluator, record, ledger key, ARC-071) before SR-09, and SR-28 (template)
   last. Priorities were renumbered in order. SR-09, SR-13, SR-14 and SR-15 were amended.
+
+## Iteration 8 — SR-27 — 2026-12-30
+- The operator confirmed revision 6 on a card at 08:29 UTC (fingerprint 0ed6c8b35cc8742d). The
+  header of architecture.md still says it awaits confirmation; that sentence was part of the
+  text he confirmed and is corrected in this story's commit.
+### What was built
+- `src/modules/security-readiness.ts`: `ciPattern` (the four path forms), `ciDefinition` (the
+  list from the base commit plus both manifest paths, compared against the changed files),
+  the blocker `ci-approval-required`, the count `ci_definition_changed` in the printed result
+  and the paths in the binding context and the evidence file. `stored` now reads the review
+  file once for both the review and the approval.
+- `src/modules/security-ledger.ts`: key `ci_definition` after `override_reason`.
+- `src/modules/security-review.ts` and `src/index.ts`: `--ci-approved`.
+- ARC-071 in DECISIONS.md, one line in the coverage plan.
+### Departures from the story and from D14 as confirmed
+- A change touching a declared path is forced to full scope. D14 did not say this. Without
+  it a change at scope `none` (for example `tsconfig.json` alone) has no review record, and
+  the approval has nowhere to be recorded. Cost: every such pull request takes a full model
+  review. `.github/workflows` already did.
+- The key has three values, not two: `unapproved` for a held change that was not approved.
+  With two, the record of a failed review on a CI change would have read `unchanged`.
+- The option is `--ci-approved`, a switch, since the command decides the value itself.
+- The printed result carries a count, not the paths. The story said "report the paths". A
+  path is author-chosen text and the printed result has so far carried none.
+- A list that is not an array of valid paths is an error ("Invalid CI definition"), so the
+  evaluation fails. The story did not say what happens.
+- A manifest on the target that cannot be read at all declares nothing, the same rule the
+  evaluator already uses for the packages declaration (`test/security-not-set-up.test.ts`
+  pins it; my first version threw there and that test caught it). The guard is then off.
+- A list introduced by a pull request does not apply to that pull request (it is read from
+  the base). Stated in ARC-071.
+- An override recorded together with `--ci-approved` is accepted; an override while the
+  approval is pending and not given is refused, as for any other blocker.
+### What this does not establish
+- That an approval was given by the maintainer. The command records a switch. The job that
+  makes the switch mean something is SR-28, and whether a session can approve is SR-15.
+- Arcane's own list is not declared (SR-14, his approval), so nothing is held today.
