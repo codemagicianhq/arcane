@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
-import { listCiPathCandidates, runCiPathFilters } from "../src/commands/ci-path-filters.js";
+import { listCiPathCandidates, runCiPathFilters, type CiFilterOptions } from "../src/commands/ci-path-filters.js";
 import { execFileWithTimeout, resolveAzureCli } from "../src/modules/exec.js";
 vi.mock("../src/modules/exec.js", async (original) => {
   const actual = await original<typeof import("../src/modules/exec.js")>();
@@ -103,19 +103,40 @@ describe("pipeline and policy agreement", () => {
 });
 
 describe("policy guard with a real tracked fixture", () => {
-  it("requires two matching policies and fails on live mismatch or a test reference", async () => {
-    const dir = await createFixtureDir("arcane-ci-filter");
+  // One fixture, several tests run in order: each depends on the state the ones
+  // before it left. Together they start git about 120 times. Held in a single
+  // test, that ran at vitest's 5 s limit wherever starting git is slow (measured
+  // 2026-12-30: 3.6 s behind a wrapper script that adds ~40 ms to each git read,
+  // against 0.75 s with git itself). Split, the longest step is about 1 s there.
+  describe("in one checkout, step by step", () => {
+    let dir: string;
+    let options: CiFilterOptions;
+    let prepared: Awaited<ReturnType<typeof runCiPathFilters>>;
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
-    try {
+    const plan = createFilterPlan(["journal/day.md"], ["journal/day.md"]);
+    const guard = { ...policy([]), id: 10, settings: { ...policy([]).settings, buildDefinitionId: 13 } };
+    const repositoryId = async () => ({ id: target.repositoryId });
+    const deps = { repositoryId, policy: async (id: number) => id === 9 ? policy(["/*", "!/journal/day.md"]) : guard };
+    let filter: string[] = [];
+    let writes = 0;
+    const applyDeps = {
+      repositoryId,
+      policy: async (id: number) => id === 9 ? policy(filter) : guard,
+      update: async (_id: number, _org: string, _project: string, value: string) => { writes++; filter = value.split(";"); },
+    };
+    beforeAll(async () => {
+      dir = await createFixtureDir("arcane-ci-filter");
       git("init", "-q"); git("config", "user.email", "fixture@example.invalid"); git("config", "user.name", "Fixture");
       git("remote", "add", "origin", "https://dev.azure.com/example/Project/_git/repo");
       await mkdir(join(dir, "journal"));
       await writeFile(join(dir, "journal/day.md"), "log\n");
       await writeFile(join(dir, "reviewed.json"), JSON.stringify(["journal/day.md"]));
-      const plan = createFilterPlan(["journal/day.md"], ["journal/day.md"]);
       await writeFile(join(dir, "azure-pipelines.yml"), "trigger:\n  branches:\n    include: [main]\nsteps: []\n");
       git("add", ".");
-      const options = { reviewed: join(dir, "reviewed.json"), pipeline: join(dir, "azure-pipelines.yml"), org: "https://dev.azure.com/example", project: "Project", repositoryId: target.repositoryId, branch: "main", buildPolicyId: "9", buildId: "12", guardPolicyId: "10", guardBuildId: "13" };
+      options = { reviewed: join(dir, "reviewed.json"), pipeline: join(dir, "azure-pipelines.yml"), org: "https://dev.azure.com/example", project: "Project", repositoryId: target.repositoryId, branch: "main", buildPolicyId: "9", buildId: "12", guardPolicyId: "10", guardBuildId: "13" };
+    });
+    afterAll(async () => { if (dir) await removeFixtureDir(dir); });
+    it("prepares the pipeline from the reviewed list", async () => {
       expect((await runCiPathFilters("prepare", dir, { ...options, reviewed: join(dir, "missing.json") })).ok).toBe(false);
       await writeFile(join(dir, "reviewed.json"), "{}");
       expect((await runCiPathFilters("prepare", dir, options)).output).toContain("JSON array");
@@ -123,14 +144,13 @@ describe("policy guard with a real tracked fixture", () => {
       expect((await runCiPathFilters("prepare", dir, options)).output).toContain("(all paths)");
       await writeFile(join(dir, "reviewed.json"), JSON.stringify(["journal/day.md"]));
       expect(await listCiPathCandidates(dir)).toContain("journal/day.md");
-      const prepared = await runCiPathFilters("prepare", dir, options);
+      prepared = await runCiPathFilters("prepare", dir, options);
       expect(prepared.ok).toBe(true);
       expect(prepared.output).toContain(plan.policyFilter);
       await writeFile(join(dir, "azure-pipelines.yml"), prepared.output);
       git("add", "."); git("commit", "-qm", "fixture");
-      const guard = { ...policy([]), id: 10, settings: { ...policy([]).settings, buildDefinitionId: 13 } };
-      const repositoryId = async () => ({ id: target.repositoryId });
-      const deps = { repositoryId, policy: async (id: number) => id === 9 ? policy(["/*", "!/journal/day.md"]) : guard };
+    });
+    it("requires two matching policies and fails on a live mismatch", async () => {
       expect((await runCiPathFilters("check", dir, options, deps)).ok).toBe(true);
       await writeFile(join(dir, "azure-pipelines.yml"), "{}\n");
       expect((await runCiPathFilters("check", dir, options, deps)).ok).toBe(false);
@@ -142,13 +162,8 @@ describe("policy guard with a real tracked fixture", () => {
       expect((await runCiPathFilters("check", dir, { ...options, guardPolicyId: "9" }, deps)).ok).toBe(false);
       expect((await runCiPathFilters("check", dir, options, { ...deps, repositoryId: async () => { throw new Error("offline"); } })).ok).toBe(false);
       expect((await runCiPathFilters("check", dir, options, { repositoryId, policy: async () => policy([]) })).ok).toBe(false);
-      let filter: string[] = [];
-      let writes = 0;
-      const applyDeps = {
-        repositoryId,
-        policy: async (id: number) => id === 9 ? policy(filter) : guard,
-        update: async (_id: number, _org: string, _project: string, value: string) => { writes++; filter = value.split(";"); },
-      };
+    });
+    it("writes the policy filter only when confirmed and safe", async () => {
       expect((await runCiPathFilters("apply", dir, options, applyDeps)).ok).toBe(false);
       expect(writes).toBe(0);
       expect((await runCiPathFilters("apply", dir, { ...options, confirmPolicyUpdate: true }, {
@@ -163,6 +178,8 @@ describe("policy guard with a real tracked fixture", () => {
       expect((await runCiPathFilters("apply", dir, { ...options, confirmPolicyUpdate: true }, applyDeps)).ok).toBe(true);
       expect(writes).toBe(1);
       expect(filter).toEqual(["/*", "!/journal/day.md"]);
+    });
+    it("reads Azure through the default dependencies and verifies the checkout origin", async () => {
       vi.mocked(execFileWithTimeout).mockImplementation(async (_file, args) => {
         if (args[0] === "repos" && args[1] === "show") return { stdout: JSON.stringify({ id: target.repositoryId }), stderr: "" };
         if (args.includes("update")) { filter = args[args.indexOf("--path-filter") + 1].split(";"); return { stdout: "", stderr: "" }; }
@@ -180,9 +197,13 @@ describe("policy guard with a real tracked fixture", () => {
       git("remote", "set-url", "origin", "https://evil.example/dev.azure.com/example/Project/_git/repo");
       expect((await runCiPathFilters("check", dir, options, deps)).ok).toBe(false);
       git("remote", "set-url", "origin", "https://dev.azure.com/example/Project/_git/repo");
+    });
+    it("reports a policy update it could not verify", async () => {
       expect((await runCiPathFilters("apply", dir, { ...options, confirmPolicyUpdate: true }, { ...applyDeps, update: async () => { throw new Error("timeout"); } })).output).toContain("could not be verified");
       expect((await runCiPathFilters("apply", dir, { ...options, confirmPolicyUpdate: true }, { repositoryId, policy: applyDeps.policy })).output).toContain("unavailable");
       expect((await runCiPathFilters("apply", dir, { ...options, confirmPolicyUpdate: true }, { ...applyDeps, policy: async (id) => id === 9 ? policy([]) : guard, update: async () => {} })).output).toContain("inspect the live policy");
+    });
+    it("creates a policy only when confirmed, new and guarded", async () => {
       const createOptions = { ...options, buildPolicyId: undefined, confirmPolicyUpdate: true };
       let creates = 0;
       const createdPolicy = { ...policy(["/*", "!/journal/day.md"]), id: 11 };
@@ -212,6 +233,8 @@ describe("policy guard with a real tracked fixture", () => {
         return { stdout: JSON.stringify(args[args.indexOf("--id") + 1] === "10" ? guard : createdPolicy), stderr: "" };
       });
       expect((await runCiPathFilters("create", dir, createOptions)).ok).toBe(true);
+    });
+    it("fails on a test reference and on excluding the pipeline or the reviewed list", async () => {
       await writeFile(join(dir, "test.ts"), "readFile('journal/day.md')");
       git("add", "."); git("commit", "-qm", "add test");
       const result = await runCiPathFilters("check", dir, options, deps);
@@ -229,7 +252,7 @@ describe("policy guard with a real tracked fixture", () => {
       const listExcluded = await runCiPathFilters("prepare", dir, { ...options, reviewed: join(dir, "features/one/stories.json") });
       expect(listExcluded.ok).toBe(false);
       expect(listExcluded.output).toContain("must always trigger");
-    } finally { await removeFixtureDir(dir); }
+    });
   });
   it("refuses policy writes when no exclusion has been reviewed", async () => {
     const dir = await createFixtureDir("arcane-ci-empty");
