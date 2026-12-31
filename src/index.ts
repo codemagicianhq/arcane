@@ -317,7 +317,18 @@ security.command("import-feed")
 security.command("template <provider>")
   .description("Print an inactive GitHub, Azure or local cron template")
   .option("--reviewer <tool>", "For github-pr-hosted: the reviewing tool, claude or codex", "claude")
-  .action(async (provider: string, opts: { reviewer: string }) => {
+  .option("--catalog <path>", "For github-feed: the catalog of public package names, a path on the default branch")
+  .action(async (provider: string, opts: { reviewer: string; catalog?: string }) => {
+    if (provider === "github-feed") {
+      const { feedTemplate } = await import("./modules/security-template-hosted.js");
+      try {
+        process.stdout.write(feedTemplate(opts.catalog ?? "", pkg.version));
+      } catch {
+        console.error("Give the catalog as a path inside the repository, with --catalog.");
+        process.exitCode = 2;
+      }
+      return;
+    }
     if (provider === "github-pr-hosted") {
       if (opts.reviewer !== "claude" && opts.reviewer !== "codex") {
         console.error("Choose claude or codex as the reviewer.");
@@ -337,7 +348,7 @@ security.command("template <provider>")
       return;
     }
     if (provider !== "github" && provider !== "azure") {
-      console.error("Choose github, azure, github-pr, azure-pr, github-pr-hosted or local.");
+      console.error("Choose github, azure, github-pr, azure-pr, github-pr-hosted, github-feed or local.");
       process.exitCode = 2;
       return;
     }

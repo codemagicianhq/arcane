@@ -637,3 +637,51 @@ the trusted-event file, the environment `security-review-spike` and its token.
 ### Version after merging main (2026-12-30)
 - Main moved to 1.40.0 (PR 614, private security reports) while this story's pull request
   was open. Main was merged in and this story now ships as 1.40.1, not 1.39.3.
+
+## Iteration 10 (2026-12-30): SR-10, the feed refresh workflow
+### Built
+- `spell security template github-feed --catalog <path>` (`feedTemplate` in
+  `src/modules/security-template-hosted.ts`, not `security-template.ts` as the story says: the
+  feed and the gate share names and pinned actions, so they sit in one module). The workflow
+  runs on a schedule (four times a day) and on manual start. `collect-a` and `collect-b` each
+  run `refresh-feed prepare` with the run's own token and hand their candidate on as an
+  artifact. `agree` runs `refresh-feed agree`, then `refresh-feed promote` on the approved
+  digest, and uploads `feed.json` as the artifact `security-feed`. Permissions are
+  `contents: read` in every job. No secret, no environment, no push, no store.
+- Manifest key `security.feed_catalog`. A change to the file it names, on the target or on
+  the head, makes the scope `full` (`feedCatalogs` in `src/modules/security-readiness.ts`).
+- The gate's feed selection (SR-09's code) now also checks on the client that the run's
+  branch is the default branch and that its conclusion is success, beside repository and
+  event. Before, branch and status were only query parameters sent to GitHub.
+### Checked here
+- The rendered file parses, every action is pinned by commit, and no step runs on failure.
+- The gate's selection step, run as written with a stub `gh`: a run from another repository,
+  another branch, a `pull_request` or `push` event, and a failed run are each refused; a
+  missing, misnamed or expired artifact and a digest mismatch are refused.
+- The publish step, run as written with the built CLI: a disagreement, a missing digest and
+  two copies of one candidate each exit 1 and write no feed; two agreeing candidates publish
+  a feed whose `source_sha256` is the approved digest (`test/security-export.test.ts`).
+- A catalog change is scope `full`; the same file under an undeclared name is not.
+### Not checked: nothing in this story ran on GitHub
+- Whether the built-in token is accepted by the advisory GraphQL query over a full
+  collection, and whether two collections in one run stay inside its rate limit. The spike
+  (test 8) ran the query once with that token, not a full collection twice.
+- `actions/download-artifact` at the pinned commit (v8.0.2) has never been run by Arcane.
+  The upload action's `path` with `runner.temp` is as the spike used it.
+- The collect step itself (`refresh-feed prepare` on a runner) is not run by any test here:
+  it needs the network. Its parts are covered by SR-08's tests in process.
+- Whether a scheduled workflow on a public repository keeps running: GitHub disables
+  schedules after 60 days without repository activity (from GitHub's documentation, not
+  observed). The gate then fails closed on a feed older than 24 hours.
+### Limits that stay
+- Both jobs run the same code against the same sources from the same network. Agreement
+  shows the collection was repeatable. It does not show it was correct (ARC-069).
+- Two jobs that produce byte-identical candidates fail the run (`same-candidate`), because
+  the comparison cannot tell that from one file offered twice. The next scheduled run
+  recovers. I first wrote a shortcut that accepted identical bytes and removed it: it
+  contradicted ARC-069 for a case I have not seen happen.
+- The catalog is whatever is on the default branch when the run starts. The only control on
+  it is the full review of the pull request that changes it. Nothing declares
+  `security.feed_catalog` in this repository yet: that is SR-14 and needs the operator's yes.
+- Anyone with write access can start the workflow by hand. That only produces another
+  agreed feed from the default branch's catalog.
