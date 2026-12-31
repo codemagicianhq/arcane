@@ -49,7 +49,21 @@ For a standalone review, use `spell security report --template` to see the struc
 }
 ```
 
-For a PR, `spell security review record` saves a summary automatically after it records the verdict. The existing six-line answer check and counts-only ledger stay separate. To add the detailed audit locally, include the evaluator's exact `binding` in the form and pass `--report-input <file>` to the record command. Mismatched counts, scope, verdict or binding leave the report without those notes and produce a warning. Keep raw answers out of a privileged gate. An exception is a separate counts-only decision. Earlier notes remain in history.
+## Automatic PR evidence
+
+Every review covers ten OWASP areas and six agent risks. A clean local report shows what was checked, excluded or left incomplete, with observations and verification steps. Zero findings alone cannot tell you that. The reviewer fills these in during the review. The operator does not need to copy observations into a second form.
+
+### Local pull requests
+
+Use the trusted target’s `.arcane/security/local-review-prompt.md` and `.arcane/security/local-review-answer.schema.json` together with the matching CLI. Run readiness first. The answer includes both commit IDs, trust boundaries, coverage, dependency and secret checks, verification and one set of remediation steps per finding. Save it in an owner-only file outside the checkout. Use an absolute path, mode 0600 on POSIX and a maximum of 1,000,000 bytes.
+
+Give `spell security review check` the answer and SARIF paths plus `--binding <binding> --reviewer <unique-run-reference>`. Use a new reference and output files for every attempt. The checker validates each observation and matches both revisions to the protected scan. It reserves a private file before writing the public outputs. The authorized local recorder uses the same store, repository, binding and reference to claim the notes once, after it records the decision. It checks the scope, counts and verdict again. Older local integrations can still use `--report-input` with an explicit protected audit and the exact binding. Do not mix the two paths.
+
+Invalid structured answers are refused. Incomplete checks cannot produce a pass. A summary-only entry contains the recorded decision and available scanner evidence. It makes no claim about individual checks. Exceptions get separate entries. Older snapshots remain unchanged. If a local attempt stops early, remove any leftover owner-only `.audit-*` file in the private report directory only after confirming the attempt has ended.
+
+### Hosted reviews
+
+Existing workflows keep their original prompt and schema. Newly generated hosted workflows add both commit IDs and all 16 check statuses to the answer format in temporary storage. Missing or mismatched evidence yields an incomplete review. The checker reads the provider’s answer from a file. Only six decision values reach the gate and only findings go to SARIF. Hosted providers can log model output. Never send the local private prompt, schema or notes to a hosted action. Run a protected local review when you need a persistent report with private observations.
 
 ## Location and recovery
 

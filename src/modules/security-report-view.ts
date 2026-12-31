@@ -1,6 +1,5 @@
 /** Offline security layout. Shared sections keep the brief and the complete Markdown audit in sync. */
-import { severities } from "./security-review-check.js";
-import { categories, type Report } from "./security-report-model.js";
+import { categories, severities, type Report } from "./security-report-model.js";
 
 const html = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -12,6 +11,14 @@ const title = (r: Report) => r.audit?.target ?? subject(r) + " · " + r.head.sli
 const counts = (r: Report) => severities.map(s => names[s] + " " + r.counts[s]).join(" · ");
 const decision = (r: Report) => labels[r.verdict] + (r.reason ? " · " + r.reason : "");
 const gaps = (r: Report) => r.scan?.blockers.length || r.audit?.gap || r.verdict === "incomplete";
+function evidenceLabel(r: Report) {
+  if (!r.audit) return "Summary only";
+  const checks = r.audit.checks;
+  const count = (status: string) => checks.filter(c => c.status === status).length;
+  return (r.audit.gap ? "Partial audit" : "Detailed audit") + " · " + count("pass") + " passed · "
+    + count("fail") + " failed · " + count("n/a") + " excluded · "
+    + (count("incomplete") + categories.length - checks.length) + " incomplete";
+}
 function summary(r: Report) {
   if (r.scan?.blockers.length) return "Blocked · reviewer decision · " + decision(r);
   if (gaps(r) && r.verdict !== "incomplete") return decision(r) + " · checks outstanding";
@@ -76,9 +83,8 @@ function sections(r: Report, prior: Report[], skipped: number): Section[] {
         : "Request the missing " + s + " finding details before choosing fixes."]);
     }
   }
-  if (!actions.length) actions.push(["Next step", r.verdict === "fail"
-    ? "Inspect the reason for the failed review before proceeding." : "No reviewer findings in the checked scope."]);
-  sections.push({ name: "What to fix", rows: actions, open: true });
+  if (!actions.length && r.verdict === "fail") actions.push(["Next step", "Inspect the reason for the failed review before proceeding."]);
+  if (actions.length) sections.push({ name: "What to fix", rows: actions, open: true });
   if (audit) {
     for (const severity of severities) {
       for (const f of audit.findings.filter(item => item.severity === severity)) {
@@ -88,43 +94,46 @@ function sections(r: Report, prior: Report[], skipped: number): Section[] {
       }
     }
   } else {
-    sections.push({ name: "Reviewer notes", rows: [["Unknown", "Only counts were provided. No individual explanations or remediation details were supplied."]] });
+    sections.push({ name: "Evidence available", open: true, rows: [["Summary only",
+      r.verdict === "overridden" ? "This entry records an exception. Open the original review in History for the evidence."
+        : "This decision has no per-check notes. The saved counts cannot tell you which checks passed. Run a detailed review to collect them."]] });
   }
   const coverage: Row[] = [
-    ["Scope", r.scope + " · " + (r.model ?? "model not supplied")],
+    ["Scope", r.model ? r.scope + " · " + r.model + " threat model" : r.scope],
     ["Target", audit?.target ?? subject(r)],
-    ["Trust boundaries", audit?.boundary ?? "Unknown"],
-    ["Coverage and gaps", audit?.coverage ?? "Reviewer notes unavailable"],
-    ["Verification", audit?.verification ?? "Unknown"],
   ];
+  if (audit) coverage.push(["Trust boundaries", audit.boundary], ["Coverage and gaps", audit.coverage],
+    ["Verification", audit.verification]);
   if (scan) {
     if (scan.withheld) coverage.push(["Privacy", scan.withheld + " scanner details withheld. Consult protected evidence."]);
-    coverage.push(["Evidence at review", scan.checked + " · " + scan.files + " changed files · " + scan.tools + " tools"],
+    coverage.push(["Evidence at review", scan.checked + " · " + scan.files + " changed files · MCP scan records " + scan.tools],
       ["Advisory data", scan.feed ?? "Unavailable"],
       ["CI definition", scan.ci],
       ["Other blockers", scan.blockers.join(", ") || "None reported"]);
     scan.roots.forEach((root, i) => coverage.push(["Root " + (i + 1), root.status + " · " + root.packages + " packages"]));
   }
-  sections.push({ name: "Coverage and verification", rows: coverage, open: !!gaps(r) });
-  const dependencies: Row[] = [["Dependency audit", audit?.dependencies ?? "No reviewer notes"]];
+  sections.push({ name: "Coverage and verification", rows: coverage, open: true });
+  const dependencies: Row[] = audit ? [["Dependency audit", audit.dependencies]] : [];
   if (scan) {
     dependencies.push(["Advisory matches", String(scan.advisories.length) + " in checked inputs"]);
     for (const hit of scan.advisories) dependencies.push([hit.severity + " · " + hit.id,
       hit.name + " " + hit.version + " · " + hit.scope + " · fixed version " + hit.fixed]);
   }
-  sections.push({ name: "Dependencies", rows: dependencies, open: !!scan?.advisories.length });
-  const flags: Row[] = [["Secret checks", audit?.secrets ?? "No reviewer notes"]];
+  if (dependencies.length) sections.push({ name: "Dependencies", rows: dependencies, open: !!scan?.advisories.length });
+  const flags: Row[] = audit ? [["Secret checks", audit.secrets]] : [];
   if (scan) {
     flags.push(["Scanner matches", scan.flags.filter(f => f.kind === "secret").length + " secret · "
       + scan.flags.filter(f => f.kind === "code").length + " code. Review each flag separately."]);
     for (const flag of scan.flags) flags.push([flag.kind + " · " + flag.rule, flag.file + " · line " + flag.line]);
   }
-  sections.push({ name: "Secrets and code flags", rows: flags });
-  const areas = categories.map((name): Row => {
-    const check = audit?.checks.find(c => c.area === name);
-    return [name, check ? check.status.toUpperCase() + " · " + check.note : "Unknown · no result supplied"];
-  });
-  sections.push({ name: "OWASP Top 10", rows: areas.slice(0, 10) }, { name: "AI and agent risks", rows: areas.slice(10) });
+  if (flags.length) sections.push({ name: "Secrets and code flags", rows: flags });
+  if (audit) {
+    const areas = categories.map((name): Row => {
+      const check = audit.checks.find(c => c.area === name);
+      return [name, check ? check.status.toUpperCase() + " · " + check.note : "INCOMPLETE · no observation recorded"];
+    });
+    sections.push({ name: "OWASP Top 10", rows: areas.slice(0, 10) }, { name: "AI and agent risks", rows: areas.slice(10) });
+  }
   const history = [r, ...prior.filter(p => sameSubject(r, p) && (r.pr || (p.scope === r.scope && p.model === r.model)))];
   sections.push({ name: "Decision history", rows: history.map(p =>
     [p.time, decision(p) + " · " + p.head.slice(0, 10) + " · " + counts(p)]) });
@@ -170,13 +179,14 @@ footer{border-top:1px solid var(--line);padding:18px 0}article b{display:block}
 
 export function renderReport(r: Report, prior: Report[], skipped = 0) {
   const blocks = sections(r, prior, skipped);
-  const text = [subject(r), summary(r), r.time, counts(r), takeaway(r)];
+  const text = [subject(r), summary(r), r.time, counts(r), evidenceLabel(r), takeaway(r)];
   const markdown = "# " + text.join("\n\n") + "\n\nHistorical evidence only. Recheck readiness before any action.\n\n"
     + blocks.map(section => "## " + md(section.name) + "\n\n"
       + section.rows.map(([key, value]) => "- **" + md(key) + "** — " + md(value)).join("\n")).join("\n\n") + "\n";
   const status = r.scan?.blockers.length ? "fail" : gaps(r) && r.verdict === "pass" ? "incomplete" : r.verdict;
   const content = `<p>${html(subject(r))} · ${html(r.time)} · ${html(r.scope)} · Reviewer findings</p>
 <aside class="${html(status)}"><b>${html(summary(r))}</b><p>${html(takeaway(r))}</p></aside>
+<p>${html(evidenceLabel(r))}</p>
 <div class="stats">${severities.map(s => `<div><small>${names[s]}</small><b class="${r.counts[s] ? s : ""}">${r.counts[s]}</b></div>`).join("")}</div>
 <nav class="links"><a href="../index.html">History</a><a href="report.md">Full Markdown</a><a href="report.json">JSON</a></nav>`
     + blocks.map(section => `<details${section.open ? " open" : ""}><summary>${html(section.name)}</summary><dl>`
@@ -188,5 +198,5 @@ export function renderIndex(records: Report[], skipped = 0) {
   const warning = skipped ? "<p>Incomplete history · unreadable reviews omitted.</p>" : "";
   return page("Review history", warning + (records.length ? "<p>Newest first · One entry per decision</p>" + records.map(r =>
     `<article><small>${html(r.time)} · ${html(subject(r))} · ${html(r.scope)}</small><b><a href="${html(r.id)}/report.html">${html(title(r))}</a></b>
-    ${html(summary(r))} · ${html(counts(r))}</article>`).join("") : "<p>No saved reviews for this repository and branch.</p>"));
+    ${html(summary(r))} · ${html(counts(r))}<p>${html(evidenceLabel(r))}</p></article>`).join("") : "<p>No saved reviews for this repository and branch.</p>"));
 }

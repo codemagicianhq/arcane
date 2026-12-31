@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { parse } from "yaml";
+import { categories } from "../src/modules/security-report-model.js";
 import { createFixtureDir, removeFixtureDir } from "./helpers/fixture-dir.js";
 import { TIMING_TEST_TIMEOUT } from "./helpers/timeouts.js";
 import { fixtureGitEnv, runGit } from "./helpers/git-fixture.js";
@@ -74,15 +75,19 @@ describe("the rendered workflow", () => {
           }
         }
       }
-      // The answer is never echoed, summarised or uploaded as an artifact.
+      // A runner may log a step environment before any shell code executes.
       const all = Object.values(flow.jobs).flatMap(job => job.steps);
       expect(all.some(item => (item.uses ?? "").includes("upload-artifact"))).toBe(false);
-      for (const item of all) {
-        const run = item.run ?? "";
-        if (!Object.values(item.env ?? {}).some(value => value.includes("structured_output") || value.includes("final-message")
-          || value.includes("outputs.answer"))) continue;
-        expect(run, item.name).not.toMatch(/echo[^;\n]*\$ANSWER|GITHUB_STEP_SUMMARY|cat [^\n]*answer/);
-        expect(run.match(/\$ANSWER/g)?.length, item.name).toBe(1);
+      expect(JSON.stringify(all)).not.toMatch(/structured_output\b.*outputs\.answer|outputs\.(structured_output|final-message|answer)|"ANSWER":|local-review-/);
+      const checker = step(flow.jobs.review, "check");
+      expect(checker.run).not.toMatch(/GITHUB_STEP_SUMMARY|cat [^\n]*answer/);
+      expect(JSON.stringify(flow)).not.toContain("claude-execution-output.json");
+      if (reviewer === "claude") {
+        expect(step(flow.jobs.review, "model").uses).toBe(actions.claude);
+        expect(checker.env?.CLAUDE_EXECUTION_FILE).toBe("${{ steps.model.outputs.execution_file }}");
+      } else {
+        expect(checker.env).not.toHaveProperty("CLAUDE_EXECUTION_FILE");
+        expect(step(flow.jobs.review, "model").with?.["output-file"]).toBe("${{ runner.temp }}/answer.json");
       }
     });
   }
@@ -317,23 +322,67 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     expect(final.out).toContain("blockers=ci-approval-required");
   }, TIMING_TEST_TIMEOUT);
 
-  it("turns an empty, missing or refused answer into incomplete, and passes on a checked one", async () => {
+  it("records incomplete for a missing or invalid Claude execution file even with a stale pass", async () => {
     const check = step(flow.jobs.review, "check").run!;
-    const run = async (answer: string) => {
+    const checks = Object.fromEntries(categories.map(area => [area, "pass"]));
+    const coverage = { base: "b".repeat(40), head: "a".repeat(40), checks };
+    const pass = { verdict: "pass", scope: "full", counts: { critical: 0, high: 0, medium: 0, low: 0 }, findings: [], coverage };
+    const result = { type: "result", subtype: "success", is_error: false, structured_output: pass };
+    const file = join(dir, "reported path.json");
+    // Neither the former default nor a previous extraction may substitute for this run.
+    await writeFile(join(dir, "claude-execution-output.json"), JSON.stringify([result]));
+    for (const content of [undefined, null, "", "PRIVATE-MARKER", JSON.stringify([result]) + " trailing text",
+      JSON.stringify([result]) + "\n" + JSON.stringify([result]),
+      "[]", JSON.stringify([{ type: "result", subtype: "success", is_error: false }]),
+      JSON.stringify([{ ...result, is_error: true }]), JSON.stringify([{ ...result, subtype: "error" }])]) {
       await writeFile(join(dir, "output"), "");
-      const result = await bash(check, { ANSWER: answer, DEMANDED: "full", HEAD_SHA: "a".repeat(40), PR: "7",
+      await writeFile(join(dir, "answer.json"), JSON.stringify(pass));
+      if (typeof content === "string") await writeFile(file, content);
+      const response = await bash(check, {
+        CLAUDE_EXECUTION_FILE: content === null ? "" : file, DEMANDED: "full", BASE_SHA: coverage.base,
+        HEAD_SHA: coverage.head, PR: "7", GH_TOKEN: "x", REPO: "o/r",
+      });
+      expect(response.code).toBe(0);
+      expect(response.out).not.toContain("PRIVATE-MARKER");
+      expect(await outputs()).toEqual({ verdict: "incomplete", scope: "full", critical: "0", high: "0", medium: "0", low: "0" });
+    }
+    await expect(readFile(join(dir, "upload.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  }, TIMING_TEST_TIMEOUT);
+
+  it.each(["claude", "codex"] as const)("checks hosted coverage and reads %s answers only from files", async reviewer => {
+    const check = step(render(reviewer).flow.jobs.review, "check").run!;
+    const executionFile = join(dir, "custom execution log.json");
+    const run = async (answer?: unknown) => {
+      await writeFile(join(dir, "output"), "");
+      if (answer !== undefined) {
+        if (reviewer === "claude") {
+          await writeFile(executionFile, JSON.stringify([
+            { type: "system", subtype: "init" },
+            { type: "result", subtype: "success", is_error: false, structured_output: answer },
+          ]));
+        } else await writeFile(join(dir, "answer.json"), JSON.stringify(answer));
+      }
+      const result = await bash(check, { ...(reviewer === "claude" ? { CLAUDE_EXECUTION_FILE: executionFile } : {}),
+        DEMANDED: "full", BASE_SHA: "b".repeat(40), HEAD_SHA: "a".repeat(40), PR: "7",
         GH_TOKEN: "x", REPO: "o/r" });
       return { ...result, values: await outputs() };
     };
     const incomplete = { verdict: "incomplete", scope: "full", critical: "0", high: "0", medium: "0", low: "0" };
-    for (const answer of ["", "\n", "not json", '{"verdict":"pass"}']) {
-      const result = await run(answer);
-      expect(result, answer).toMatchObject({ code: 0, values: incomplete });
+    const clean = { verdict: "pass", scope: "full", counts: { critical: 0, high: 0, medium: 0, low: 0 }, findings: [] };
+    const checks = Object.fromEntries(categories.map(area => [area, "pass"]));
+    const coverage = { base: "b".repeat(40), head: "a".repeat(40), checks };
+    for (const invalid of [undefined, "", "not json", clean, { ...clean, coverage: { ...coverage, base: coverage.head } },
+      { ...clean, coverage: { ...coverage, head: coverage.base } }, { ...clean, coverage: { ...coverage, checks: {} } },
+      ...["incomplete", "fail", "PRIVATE-MARKER"].map(status => ({ ...clean,
+        coverage: { ...coverage, checks: { ...checks, [categories[0]]: status } } }))]) {
+      const result = await run(invalid);
+      expect(result).toMatchObject({ code: 0, values: incomplete });
+      expect(result.out).not.toContain("PRIVATE-MARKER");
     }
+    const reviewed = await run({ ...clean, coverage });
+    expect(reviewed.values).toEqual({ ...incomplete, verdict: "pass" });
     const finding = { severity: "high", path: "pr-head/route.ts", line: 1, title: "SECRET-MARKER input reaches fetch", detail: "x" };
-    const good = await run(JSON.stringify({ verdict: "pass", scope: "focused",
-      counts: { critical: 0, high: 0, medium: 0, low: 0 }, findings: [finding] }));
-    // The stated pass with a high finding is passed on as a fail with the counts recomputed, and nothing of it is printed.
+    const good = await run({ ...clean, scope: "focused", findings: [finding], coverage });
     expect(good).toMatchObject({ code: 0, values: { verdict: "fail", scope: "focused", high: "1" } });
     expect(good.out).not.toContain("SECRET-MARKER");
     expect(JSON.parse(await readFile(join(dir, "upload.json"), "utf8"))).toMatchObject({ commit_sha: "a".repeat(40), ref: "refs/pull/7/head" });
@@ -419,6 +468,11 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     expect(written).toMatch(/^prompt<<ARCANE_[0-9a-f]{32}\n/);
     const schema = /^schema=(.*)$/m.exec(written)?.[1] ?? "";
     expect(JSON.parse(schema)).toHaveProperty("properties.verdict");
+    expect(JSON.parse(schema).properties.coverage.properties.checks.required).toEqual(categories);
+    expect(JSON.parse(schema).required).toContain("coverage");
+    expect(JSON.parse(schema).properties).not.toHaveProperty("evidence");
+    expect(JSON.parse(await readFile(join(dir, "review-schema.json"), "utf8"))).toEqual(JSON.parse(schema));
+    expect(prompt).toContain("Include coverage even for a clean review");
     // The schema is passed inside single quotes on the reviewer's command line.
     expect(schema).not.toContain("'");
   }, TIMING_TEST_TIMEOUT);

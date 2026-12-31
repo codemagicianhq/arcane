@@ -3,10 +3,12 @@
  * of features/security-review-enforcement). The answer is model output written under the influence of an
  * untrusted pull request, so nothing of it is ever printed. What leaves this module is a verdict, a scope
  * and four counts, each from a fixed list or computed here, and a SARIF file whose text has been cleaned.
+ * Validated private observations can be saved separately for the same local review run.
  */
+import { categories, reviewEvidence, severities } from "./security-report-model.js";
 import { gzipSync } from "node:zlib";
 
-export const severities = ["critical", "high", "medium", "low"] as const;
+export { severities };
 type Severity = typeof severities[number];
 const verdicts = ["pass", "fail", "incomplete"] as const;
 const scopes = ["focused", "full"] as const;
@@ -66,6 +68,22 @@ function relativePath(value: unknown, root?: string): string {
 
 /** Validates a model's answer strictly, cleans its text and recomputes the counts. Throws AnswerRefused. */
 export function checkAnswer(text: string, root?: string): Checked {
+  return parseAnswer(text, root).checked;
+}
+
+// Hosted jobs have no protected local handoff. Require status codes, never private notes.
+function hostedGap(value: unknown, base: string, head: string | undefined, findings: number) {
+  if (!isObject(value) || value.base !== base || value.head !== head || !isObject(value.checks)
+    || !/^[a-f0-9]{40}$/.test(base) || !head) return refuse("missing or mismatched hosted evidence");
+  keys(value, ["base", "head", "checks"], "hosted coverage");
+  keys(value.checks, categories, "hosted checks");
+  const statuses = Object.values(value.checks);
+  if (statuses.some(s => s !== "pass" && s !== "fail" && s !== "incomplete" && s !== "n/a")
+    || (statuses.includes("fail") && !findings)) return refuse("invalid hosted checks");
+  return statuses.includes("incomplete");
+}
+
+function parseAnswer(text: string, root?: string, hostedBase?: string, head?: string) {
   if (!text.trim()) refuse("the answer is empty");
   if (Buffer.byteLength(text) > limits.answerBytes) refuse("the answer is too large");
   let answer: unknown;
@@ -75,7 +93,10 @@ export function checkAnswer(text: string, root?: string): Checked {
     return refuse("the answer is not valid JSON");
   }
   if (!isObject(answer)) return refuse("the answer is not a JSON object");
-  keys(answer, ["verdict", "scope", "counts", "findings"], "the answer");
+  // Old installed prompts emit the four original fields. The current contract requires evidence.
+  const detailed = Object.hasOwn(answer, "evidence");
+  const fields = hostedBase !== undefined ? ["coverage"] : detailed ? ["evidence"] : [];
+  keys(answer, ["verdict", "scope", "counts", "findings", ...fields], "the answer");
   const stated = verdicts.find(item => item === answer.verdict) ?? refuse("invalid value: verdict");
   const scope = scopes.find(item => item === answer.scope) ?? refuse("invalid value: scope");
   // The stated counts are checked for shape and then ignored: the counts are computed from the findings.
@@ -102,7 +123,17 @@ export function checkAnswer(text: string, root?: string): Checked {
   });
   // The review spell's rule: a pass has no critical or high finding. A stated pass that has one is a fail.
   const verdict = stated === "pass" && counts.critical + counts.high > 0 ? "fail" : stated;
-  return { verdict, scope, counts, findings };
+  const checked: Checked = { verdict, scope, counts, findings };
+  if (hostedBase !== undefined && hostedGap(answer.coverage, hostedBase, head, findings.length)
+    && checked.verdict === "pass") checked.verdict = "incomplete";
+  if (!detailed) return { checked };
+  try {
+    const evidence = reviewEvidence(answer.evidence, checked);
+    if (evidence.gap && checked.verdict === "pass") checked.verdict = "incomplete";
+    return { checked, evidence };
+  } catch {
+    return refuse("invalid private evidence");
+  }
 }
 
 const levels: Record<Severity, { level: string; score: string }> = {
@@ -157,7 +188,7 @@ export function outputLines(checked: Checked): string {
   return lines.join("\n") + "\n";
 }
 
-export interface CheckOptions { answer: string; sarifOut: string; root?: string; commit?: string; ref?: string; uploadOut?: string }
+export interface CheckOptions { base?: string; binding?: string; reviewer?: string; answer: string; sarifOut: string; root?: string; commit?: string; ref?: string; uploadOut?: string }
 
 /**
  * Reads the answer file, checks it and writes the SARIF file, plus the upload body when a commit, a ref and
@@ -165,14 +196,50 @@ export interface CheckOptions { answer: string; sarifOut: string; root?: string;
  */
 export async function runCheck(options: CheckOptions): Promise<string> {
   const { readFile, writeFile } = await import("node:fs/promises");
+  const paired = options.binding !== undefined || options.reviewer !== undefined;
+  if (paired && (!options.binding || !options.reviewer)) refuse("--binding and --reviewer go together");
   const upload = [options.commit, options.ref, options.uploadOut].filter(value => value !== undefined).length;
   if (upload !== 0 && upload !== 3) refuse("--commit, --ref and --upload-out go together");
-  const text = await readFile(options.answer, "utf8").catch(() => refuse("the answer file could not be read"));
-  const checked = checkAnswer(text, options.root);
+  const text = paired
+    ? await (await import("./security-report-store.js")).readProtectedText(process.cwd(), options.answer, limits.answerBytes)
+      .catch(() => refuse("the protected answer could not be read"))
+    : await readFile(options.answer, "utf8").catch(() => refuse("the answer file could not be read"));
+  const { checked, evidence } = parseAnswer(text, options.root, paired ? undefined : options.base, options.commit);
+  if (paired && options.base !== undefined && (!options.commit || !evidence || options.base !== evidence.base)) {
+    refuse("missing review evidence or mismatched target");
+  }
+  if (paired && !evidence) refuse("the current local review requires evidence");
+  if (options.commit && evidence && options.commit !== evidence.head) refuse("reviewed head does not match --commit");
+  // Verify the caller's run and both answered revisions before issuing any result. Rendering
+  // and saving the private report remain separate from that check.
   const sarif = toSarif(checked.findings);
   const body = upload ? uploadBody(sarif, options.commit!, options.ref!) : null;
   const lines = outputLines(checked);
-  await writeFile(options.sarifOut, sarif, { mode: 0o600 }).catch(() => refuse("the SARIF file could not be written"));
-  if (body) await writeFile(options.uploadOut!, body, { mode: 0o600 }).catch(() => refuse("the upload file could not be written"));
+  let handoff;
+  if (options.binding && options.reviewer && evidence) {
+    const { prepareReviewEvidence } = await import("../commands/security-report.js");
+    const reserve = await prepareReviewEvidence(process.cwd(), options.binding, options.reviewer, evidence)
+      .catch(() => refuse("cannot match this review to the protected scan and revisions"));
+    handoff = await reserve().catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "EEXIST") return refuse("review reference already in use");
+      console.error("Private evidence unavailable. Check protected storage.");
+    });
+  } else if (evidence && !process.env.CI) {
+    console.error("Private evidence was checked but not saved. Supply --binding and --reviewer for local recording.");
+  }
+  try {
+    await writeFile(options.sarifOut, sarif, { mode: 0o600 }).catch(() => refuse("the SARIF file could not be written"));
+    if (body) await writeFile(options.uploadOut!, body, { mode: 0o600 }).catch(() => refuse("the upload file could not be written"));
+    if (handoff) {
+      try {
+        await handoff.publish();
+        handoff = undefined;
+      } catch {
+        console.error("Private evidence unavailable. Check protected storage.");
+      }
+    }
+  } finally {
+    if (handoff) await handoff.cancel().catch(() => console.error("Private evidence cleanup failed."));
+  }
   return lines;
 }

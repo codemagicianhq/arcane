@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-31
+
+### Added
+
+- Security reviews now request evidence for every category, including clean reviews. Local PR checks and records can share a private, single-use set of notes. Offline reports distinguish detailed audits, partial audits and summaries. New hosted templates check category statuses without asking for private notes.
+
 ## [1.41.0] - 2026-12-31
 
 ### Added

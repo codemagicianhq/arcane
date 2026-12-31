@@ -3,6 +3,7 @@
  * One workflow, three jobs, one secret. The document is printed only: installing it is the project's own step.
  */
 import { stringify } from "yaml";
+import { categories } from "./security-report-model.js";
 
 export type Reviewer = "claude" | "codex";
 
@@ -175,19 +176,41 @@ function evaluate() {
   };
 }
 
-const answerCheck = {
+// Older templates read the original four-field schema. Extend it only in the new job.
+const revision = { type: "string", pattern: "^[a-f0-9]{40}$" };
+const hostedCoverage = {
+  type: "object", additionalProperties: false, required: ["base", "head", "checks"],
+  properties: {
+    base: revision, head: revision,
+    checks: {
+      type: "object", additionalProperties: false, required: categories,
+      properties: Object.fromEntries(categories.map(area => [area, { type: "string", enum: ["pass", "fail", "incomplete", "n/a"] }])),
+    },
+  },
+};
+
+const answerCheck = (reviewer: Reviewer) => ({
   id: "check",
   name: "Check the answer, publish the findings, pass on six values",
   env: {
-    GH_TOKEN: token, REPO: expr("github.repository"), HEAD_SHA: pr("head.sha"), PR: pr("number"),
-    ANSWER: expr("steps.review.outputs.answer"), DEMANDED: expr("needs.evaluate.outputs.scope"),
+    GH_TOKEN: token, REPO: expr("github.repository"), BASE_SHA: pr("base.sha"), HEAD_SHA: pr("head.sha"), PR: pr("number"),
+    ...(reviewer === "claude" ? { CLAUDE_EXECUTION_FILE: expr("steps.model.outputs.execution_file") } : {}),
+    DEMANDED: expr("needs.evaluate.outputs.scope"),
   },
   // Nothing of the answer is printed. A refused, missing or empty answer becomes `incomplete`, never `pass`.
   run: lines(
     "set -uo pipefail",
-    'printf \'%s\' "$ANSWER" > "$RUNNER_TEMP/answer.json"',
-    'if values=$(spell security review check --answer "$RUNNER_TEMP/answer.json" --sarif-out "$RUNNER_TEMP/findings.sarif" \\',
-    '    --root pr-head --commit "$HEAD_SHA" --ref "refs/pull/$PR/head" --upload-out "$RUNNER_TEMP/upload.json" 2>/dev/null) \\',
+    "umask 077",
+    // Only the path comes from the action. A failed extraction must skip the checker,
+    // even if an earlier invocation left a valid answer in the temporary directory.
+    ...(reviewer === "claude" ? [
+      'if [ -f "${CLAUDE_EXECUTION_FILE:-}" ] &&',
+      "   jq -cse 'select(length == 1) | .[0] | select(type == \"array\") | last",
+      "     | select(.type == \"result\" and .subtype == \"success\" and .is_error == false)",
+      '     | .structured_output | select(type == "object")\' 2>/dev/null < "$CLAUDE_EXECUTION_FILE" > "$RUNNER_TEMP/answer.json" &&',
+    ] : []),
+    (reviewer === "claude" ? "   " : "if ") + 'values=$(spell security review check --answer "$RUNNER_TEMP/answer.json" --sarif-out "$RUNNER_TEMP/findings.sarif" \\',
+    '    --root pr-head --base "$BASE_SHA" --commit "$HEAD_SHA" --ref "refs/pull/$PR/head" --upload-out "$RUNNER_TEMP/upload.json" 2>/dev/null) \\',
     '    && [ -n "$values" ]; then',
     '  gh api -X POST "repos/$REPO/code-scanning/sarifs" --input "$RUNNER_TEMP/upload.json" > /dev/null \\',
     '    || { echo "The findings could not be published."; exit 1; }',
@@ -197,7 +220,7 @@ const answerCheck = {
     '  echo "The answer was missing or refused. Recorded as incomplete."',
     "fi",
   ),
-};
+});
 
 function review(reviewer: Reviewer) {
   const secret = reviewer === "claude" ? "CLAUDE_CODE_OAUTH_TOKEN" : "OPENAI_API_KEY";
@@ -225,8 +248,6 @@ function review(reviewer: Reviewer) {
         ),
       },
     },
-    { id: "review", name: "Take the structured answer", env: { ANSWER: expr("steps.model.outputs.structured_output") },
-      run: answerOutput },
   ] : [
     {
       id: "model",
@@ -235,12 +256,11 @@ function review(reviewer: Reviewer) {
       with: {
         "openai-api-key": key,
         "prompt-file": expr("runner.temp") + "/prompt.md",
-        "output-schema-file": ".arcane/security/review-answer.schema.json",
+        "output-schema-file": expr("runner.temp") + "/review-schema.json",
+        "output-file": expr("runner.temp") + "/answer.json",
         "safety-strategy": "read-only",
       },
     },
-    { id: "review", name: "Take the structured answer", env: { ANSWER: expr("steps.model.outputs.final-message") },
-      run: answerOutput },
   ];
   return {
     name: "Security gate: review",
@@ -289,23 +309,19 @@ function review(reviewer: Reviewer) {
           "prompt=${prompt//'{{changed_files}}'/review-input/changed-files.txt}",
           'prompt=${prompt//\'{{scope}}\'/$DEMANDED}',
           'prompt=${prompt//\'{{threat_model}}\'/$MODEL}',
+          'prompt+=$\'\\n\\nInclude coverage even for a clean review. Copy the exact base and head commit IDs. Give each check a status of pass, fail, incomplete or n/a. Report missing evidence as incomplete. Include a finding for a failed check. Do not include private notes.\'',
           'printf \'%s\\n\' "$prompt" > "$RUNNER_TEMP/prompt.md"',
+          `jq -c --argjson coverage '${JSON.stringify(hostedCoverage)}' '.required += ["coverage"] | .properties.coverage = $coverage' .arcane/security/review-answer.schema.json > "$RUNNER_TEMP/review-schema.json"`,
           'mark="ARCANE_$(od -An -N16 -tx1 /dev/urandom | tr -d \' \\n\')"',
           '{ echo "prompt<<$mark"; printf \'%s\\n\' "$prompt"; echo "$mark";',
-          '  echo "schema=$(jq -c . .arcane/security/review-answer.schema.json)"; } >> "$GITHUB_OUTPUT"',
+          '  echo "schema=$(cat "$RUNNER_TEMP/review-schema.json")"; } >> "$GITHUB_OUTPUT"',
         ),
       },
       ...model,
-      answerCheck,
+      answerCheck(reviewer),
     ],
   };
 }
-
-// The answer is passed between steps as an output, never echoed.
-const answerOutput = lines(
-  'mark="ARCANE_$(od -An -N16 -tx1 /dev/urandom | tr -d \' \\n\')"',
-  '{ echo "answer<<$mark"; printf \'%s\\n\' "$ANSWER"; echo "$mark"; } >> "$GITHUB_OUTPUT"',
-);
 
 function gate(reviewer: Reviewer) {
   return {
