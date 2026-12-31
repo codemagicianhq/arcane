@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.40.3] - 2026-12-31
+
+### Added
+
+- Security: `spell security ledger sync --comments <file>` copies the hosted gate's review records from pull request comments into `docs/security/reviews/` and regenerates the index. It makes no network request and writes nothing else. A comment from another author, a record for another pull request and an invalid record are each skipped and named, with exit 1.
+
 ## [1.40.2] - 2026-12-30
 
 ### Added

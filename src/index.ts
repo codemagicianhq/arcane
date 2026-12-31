@@ -497,6 +497,23 @@ securityReview.command("record")
     }
   });
 
+security.command("ledger").description("Keep the public ledger of security reviews")
+  .command("sync")
+  .description("Copy the gate's ledger records from pull request comments into docs/security/reviews. Makes no network request")
+  .requiredOption("--comments <file>", "A JSON list of {pr, author, body}: the comments of merged or closed pull requests, fetched by the caller")
+  .action(async (opts: { comments: string }) => {
+    try {
+      const { ledgerSync } = await import("./modules/security-ledger-sync.js");
+      const result = await ledgerSync(process.cwd(), opts.comments);
+      console.log(JSON.stringify(result));
+      if (result.skipped.length) process.exitCode = 1;
+    } catch (error) {
+      const { SyncStopped } = await import("./modules/security-ledger-sync.js");
+      console.error("Ledger sync stopped. " + (error instanceof SyncStopped ? error.message : "The ledger could not be written") + ".");
+      process.exitCode = 1;
+    }
+  });
+
 security.command("coordinator")
   .description("Serve the protected weekly recovery coordinator on loopback")
   .action(async () => {
