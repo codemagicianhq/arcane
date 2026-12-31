@@ -1,8 +1,10 @@
+import { lstat, rename, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LedgerRecord } from "../modules/security-ledger.js";
-import { auditInput, categories, matchingDetails, requireReport, scanEvidence } from "../modules/security-report-model.js";
-import { history, location, publishReport, readAudit, readPrivate, writeIndex, type StoreOptions } from "../modules/security-report-store.js";
+import { auditInput, categories, digest, matchingDetails, requireReport, scanEvidence, type reviewEvidence } from "../modules/security-report-model.js";
+import { history, location, publishReport, readAudit, readPrivate, writeIndex, writePrivate, type StoreOptions } from "../modules/security-report-store.js";
 import { securitySummary } from "../modules/security-report-summary.js";
 import { comparison } from "../modules/security-report-view.js";
 
@@ -78,6 +80,55 @@ export async function runReportCommand(opts: ReportOptions) {
   }
 }
 
+// No discovery by latest timestamp or counts. The caller assigns a unique reference to each run.
+function pending(dir: string, binding: string, reviewer: string) {
+  return join(dir, ".audit-" + digest(JSON.stringify([binding, reviewer])));
+}
+
+export async function prepareReviewEvidence(cwd: string, binding: string, reviewer: string,
+  evidence: ReturnType<typeof reviewEvidence>) {
+  const options = settings();
+  const { store, repository } = options;
+  requireReport(store && repository && /^[a-f0-9]{64}$/.test(binding) && /^[A-Za-z0-9_.:-]{8,128}$/.test(reviewer));
+  const scan = JSON.parse(await readPrivate(join(store, "pr-" + binding + ".json"))) as unknown;
+  const { base, head, input } = evidence;
+  const { branch } = scanEvidence(scan, { binding, base, head, ci_definition: "unchanged" }, repository);
+  return async () => {
+    const { dir } = await location(cwd, { ...options, branch });
+    const file = pending(dir, binding, reviewer);
+    // Reserve before touching public outputs. Only a completed handoff can be claimed.
+    const draft = file + ".pending";
+    await writePrivate(draft, JSON.stringify({ binding, ...input }));
+    const cancel = () => rm(draft, { force: true });
+    try {
+      const existing = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (existing) throw Object.assign(new Error("Duplicate reference"), { code: "EEXIST" });
+    } catch (error) {
+      await cancel();
+      throw error;
+    }
+    return { cancel, publish: () => rename(draft, file) };
+  };
+}
+
+async function takeEvidence(dir: string, r: LedgerRecord) {
+  // Claim once, even if two recording attempts overlap. Never consult this file during a gate decision.
+  const claim = join(dir, "." + randomUUID());
+  try {
+    await rename(pending(dir, r.binding, r.reviewer_ref), claim);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    return matchingDetails(JSON.parse(await readPrivate(claim)), r);
+  } finally {
+    await rm(claim, { force: true });
+  }
+}
+
 /** Runs only after the gate has finished. Neither report text nor a rendering error can change its decision. */
 export async function afterRecording(cwd: string, r: LedgerRecord | undefined, inputPath?: string) {
   try {
@@ -88,12 +139,11 @@ export async function afterRecording(cwd: string, r: LedgerRecord | undefined, i
     const { branch, scan } = scanEvidence(evidence, r, repository);
     const { dir } = await location(cwd, { ...options, branch });
     let audit;
-    if (inputPath !== undefined) {
-      try {
-        audit = matchingDetails(await readAudit(cwd, inputPath), r);
-      } catch {
-        console.error("Private audit details refused. Saving counts and scan evidence only.");
-      }
+    try {
+      if (inputPath !== undefined) audit = matchingDetails(await readAudit(cwd, inputPath), r);
+      else if (r.reviewer_place === "local" && r.verdict !== "overridden") audit = await takeEvidence(dir, r);
+    } catch {
+      console.error("Private audit details refused. Saving counts and scan evidence only.");
     }
     const file = await publishReport(dir, {
       time: r.reviewed_at, head: r.head, base: r.base, binding: r.binding, pr: r.pr, reviewer: r.reviewer_tool,

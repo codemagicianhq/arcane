@@ -64,10 +64,14 @@ function outside(root: string, path: string) {
   requireReport(isAbsolute(delta) || delta === ".." || delta.startsWith(".." + sep));
 }
 
-export async function readAudit(cwd: string, path: string): Promise<unknown> {
+export async function readProtectedText(cwd: string, path: string, limit?: number) {
   const root = (await runGit(cwd, ["rev-parse", "--show-toplevel"], { localObjectsOnly: true })).stdout.trim();
   outside(resolveRealPath(root), path);
-  return JSON.parse(await readPrivate(path));
+  return readPrivate(path, limit === undefined ? undefined : { remaining: limit });
+}
+
+export async function readAudit(cwd: string, path: string): Promise<unknown> {
+  return JSON.parse(await readProtectedText(cwd, path));
 }
 
 export async function location(cwd: string, options: StoreOptions, create = true) {
@@ -104,7 +108,7 @@ export async function location(cwd: string, options: StoreOptions, create = true
 }
 
 const eventName = /^\d{13}-[0-9a-f-]{36}$/;
-async function writePrivate(path: string, text: string) {
+export async function writePrivate(path: string, text: string) {
   const handle = await open(path, "wx", 0o600);
   try {
     restrictToCurrentUser(path);

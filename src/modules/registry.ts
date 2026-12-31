@@ -58,7 +58,10 @@ const COMPONENTS: RegistryComponent[] = [
   {
     name: "security-review-contract",
     description: "Reviewer prompt and answer schema for automated pull request security reviews",
-    files: [".arcane/security/review-prompt.md", ".arcane/security/review-answer.schema.json"],
+    files: [
+      ".arcane/security/review-prompt.md", ".arcane/security/review-answer.schema.json",
+      ".arcane/security/local-review-prompt.md", ".arcane/security/local-review-answer.schema.json",
+    ],
   },
   {
     name: "hardening-checklist",

@@ -1,8 +1,10 @@
 /** Private, display-only projection. Never consumed by the public ledger or readiness. */
 import { createHash } from "node:crypto";
 import type { LedgerRecord } from "./security-ledger.js";
-import { severities } from "./security-review-check.js";
+import type { Checked } from "./security-review-check.js";
 import { scanLines } from "./security-text.js";
+
+export const severities = ["critical", "high", "medium", "low"] as const;
 
 export const categories = [
   "A01 Access control", "A02 Cryptography", "A03 Injection", "A04 Design", "A05 Configuration",
@@ -73,11 +75,32 @@ export function auditInput(value: unknown) {
   } as const;
 }
 
+/** Validate reviewer observations independently of the public findings. Never copy the raw answer. */
+export function reviewEvidence(value: unknown, checked: Checked) {
+  const { base, head, actions, ...notes } = object(value, [
+    "base", "head", "boundary", "coverage", "dependencies", "secrets", "verification", "checks", "actions",
+  ]);
+  requireReport(typeof base === "string" && /^[a-f0-9]{40}$/.test(base));
+  requireReport(typeof head === "string" && /^[a-f0-9]{40}$/.test(head));
+  const steps = list(actions, 50);
+  requireReport(steps.length === checked.findings.length);
+  const findings = checked.findings.map(({ title, severity, path, line }, i) => ({
+    ...object(steps[i], ["impact", "fix", "verification"]), title, severity, evidence: path + " line " + line,
+  }));
+  const input = { ...notes, scope: checked.scope, verdict: checked.verdict, findings };
+  const audit = auditInput(input);
+  requireReport(audit.checks.length === categories.length);
+  requireReport(!audit.checks.some(c => c.status === "fail") || findings.length > 0);
+  return { base, head, input, gap: audit.gap };
+}
+
 type Audit = ReturnType<typeof auditInput>;
 export function matchingDetails(input: unknown, record: LedgerRecord) {
   requireReport(object(input).binding === record.binding);
   const review = auditInput(input);
-  requireReport(review.scope === record.scope && review.verdict === record.verdict
+  // A checked incomplete answer can also contain a blocking finding. Preserve both facts.
+  const incomplete = record.verdict === "incomplete" && object(input).verdict === "incomplete" && review.gap;
+  requireReport(review.scope === record.scope && (review.verdict === record.verdict || incomplete)
     && severities.every(s => review.counts[s] === record.counts[s]));
   return review;
 }
@@ -88,7 +111,7 @@ function number(value: unknown) {
 }
 
 /** Project only the evidence for this exact revision. Never embed checkout paths or source lines. */
-export function scanEvidence(value: unknown, record: LedgerRecord, repository: string) {
+export function scanEvidence(value: unknown, record: Pick<LedgerRecord, "binding" | "base" | "head" | "ci_definition">, repository: string) {
   const raw = object(value);
   const { checked_at, feed_at, roots, tools, blockers, changed, ...context } = raw;
   requireReport(digest(JSON.stringify(context)) === record.binding && context.repository === digest(JSON.stringify(repository))

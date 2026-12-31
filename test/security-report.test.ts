@@ -150,7 +150,7 @@ it("withholds unsafe scanner locations and reports the CI decision without losin
     advisories: [{ hits: [{ id: "sample", severity: "low", scope: "development", name: "test", version: "1.0.0", fixed: null }] }],
   };
   const record = { ...sample, binding: digest(JSON.stringify(context)), base: sample.head, ci_definition: "unapproved" } as unknown as LedgerRecord;
-  const evidence = { ...context, changed: [], checked_at: data.time, roots: [], tools: [], blockers: ["ci-approval-required"] };
+  const evidence = { ...context, changed: [], checked_at: data.time, roots: [], tools: [{ status: "failed" }], blockers: ["ci-approval-required"] };
   const { scan } = scanEvidence(evidence, record, "fixture");
   expect(scan.flags[0].file).toBe("Withheld");
   expect(scan.withheld).toBe(1);
@@ -159,6 +159,7 @@ it("withholds unsafe scanner locations and reports the CI decision without losin
   expect(() => scanEvidence({ ...evidence, branch: "other" }, record, "fixture")).toThrow();
   const view = renderReport({ ...sample, scan }, []);
   expect(view.markdown).toContain("fixed version Unknown");
+  expect(view.markdown).toContain("MCP scan records 1");
   expect(view.html).not.toContain("someone@example.invalid");
 });
 
