@@ -205,9 +205,9 @@
         "A change produced by the command, committed alone, is evaluated by readiness as scope 'none' in a fixture repository"
       ],
       "priority": 12,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-ledger-sync.test.ts (6 tests): byte-for-byte records and index, a second run changes nothing, each refusal skipped and named, latest of a repeated review kept, no rewrite, links refused, the command's output evaluated as scope none."
     },
     {
       "id": "SR-12",

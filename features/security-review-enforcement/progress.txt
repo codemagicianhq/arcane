@@ -685,3 +685,41 @@ the trusted-event file, the environment `security-review-spike` and its token.
   `security.feed_catalog` in this repository yet: that is SR-14 and needs the operator's yes.
 - Anyone with write access can start the workflow by hand. That only produces another
   agreed feed from the default branch's catalog.
+
+## Iteration 11 (2026-12-30): SR-11, `spell security ledger sync`
+### Built
+- `spell security ledger sync --comments <file>` in a new module
+  `src/modules/security-ledger-sync.ts` (the story names `security-ledger.ts`; that module
+  is pure and the evaluator imports it, so the file writing sits beside it). The input is a
+  JSON list of `{pr, author, body}`. A comment is accepted when `author` is
+  `github-actions[bot]`, the body is the gate's marker and one fenced record and nothing
+  else, the record passes `validateRecord`, and it names the comment's pull request.
+- It writes `docs/security/reviews/<year>/pr-<number>-<binding8>.json` and the index, and
+  nothing else. It prints one JSON line and exits 1 when anything was skipped.
+### Checked here
+- Records are written byte for byte; a second run writes nothing; an index edited by hand
+  is put back; the command's output committed alone is evaluated `ready`, scope `none`.
+- Nine refusals are skipped and named by position without quoting the comment.
+- A link at any part of the ledger path, or an index that is a link, stops the sync before
+  anything is written. My first version checked the folder with a trailing slash, which
+  follows a link; the test I wrote for it failed and I fixed the check. That was my error.
+### Decisions the story did not make
+- A review recorded more than once for one pull request and binding (a repeated run): the
+  latest `reviewed_at` in the file is kept. That is the one the gate decided on.
+- A record already in the ledger is never rewritten, because the evaluator treats a changed
+  record as invalid (ARC-068). A different record for the same pull request and binding is
+  skipped and named. So if a sync runs between two runs of one review, the ledger keeps the
+  earlier outcome. Syncing only merged or closed pull requests, as the story says, avoids it.
+- Anything in the ledger folder that is not a valid record at its own path stops the sync.
+- The index keeps SR-04's order, by review time. The story says by pull request number. I
+  did not change a merged function the evaluator compares against for a different order;
+  time order also makes the index grow at its end.
+- CRLF line ends and trailing space after the closing fence are tolerated in a body.
+  Whether GitHub returns a comment body byte for byte as posted is not observed.
+### Limits that stay
+- The command cannot tell a real comment from a made-up file. Whoever runs it can write any
+  valid record. And any workflow in the repository, including one a pull request edits,
+  posts as `github-actions[bot]` if it has `pull-requests: write`. The ledger is a log of
+  what the gate said, never evidence, which is what ARC-068 already states.
+- Nothing fetches the comments. The caller does, and the plan gives one `gh api` line.
+  Nothing schedules the sync either; SR-12's spells decide who runs it and when.
