@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, opendir, readdir, rename, rm } from "node:fs/promises";
 import { restrictToCurrentUser } from "./session-store.js";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -29,7 +29,7 @@ function privateMode(mode: number, uid: number) {
   if (process.getuid) requireReport(uid === process.getuid() && !(mode & 0o077));
 }
 
-export async function readPrivate(path: string) {
+export async function readPrivate(path: string, budget?: { remaining: number }) {
   requireReport(isAbsolute(path));
   const file = await lstat(path);
   requireReport(file.isFile() && file.nlink === 1);
@@ -38,14 +38,18 @@ export async function readPrivate(path: string) {
   try {
     const info = await handle.stat();
     requireReport(info.dev === file.dev && info.ino === file.ino && info.isFile());
+    if (budget) {
+      requireReport(info.size <= budget.remaining);
+      budget.remaining -= info.size;
+    }
     return (await readSnapshotBytes(handle, BigInt(info.size))).toString("utf8");
   } finally {
     await handle.close();
   }
 }
 
-async function ensureFolder(path: string) {
-  if (!await stat(path)) {
+async function ensureFolder(path: string, create: boolean) {
+  if (create && !await stat(path)) {
     await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EEXIST") throw error;
     });
@@ -66,7 +70,7 @@ export async function readAudit(cwd: string, path: string): Promise<unknown> {
   return JSON.parse(await readPrivate(path));
 }
 
-export async function location(cwd: string, options: StoreOptions) {
+export async function location(cwd: string, options: StoreOptions, create = true) {
   const git = async (...args: string[]) => (await runGit(cwd, args, { localObjectsOnly: true })).stdout.trim();
   const root = resolveRealPath(await git("rev-parse", "--show-toplevel"));
   const head = await git("rev-parse", "--verify", "HEAD");
@@ -87,14 +91,14 @@ export async function location(cwd: string, options: StoreOptions) {
   if (!options.store) {
     const arcane = join(home, ".arcane");
     const existing = await stat(arcane);
-    if (!existing) await ensureFolder(arcane);
+    if (!existing) await ensureFolder(arcane, create);
     else requireReport(existing.isDirectory() && resolveRealPath(arcane) === arcane);
   }
-  await ensureFolder(dir);
+  await ensureFolder(dir, create);
   for (const part of parts) {
     dir = join(dir, part);
     outside(root, dir);
-    await ensureFolder(dir);
+    await ensureFolder(dir, create);
   }
   return { dir, head };
 }
@@ -110,18 +114,30 @@ async function writePrivate(path: string, text: string) {
   }
 }
 
-export async function history(dir: string) {
+export async function history(dir: string, mode: "full" | "summary" = "full") {
   const records: Report[] = [];
-  let skipped = 0;
-  for (const id of (await readdir(dir)).filter(name => eventName.test(name)).sort().reverse()) {
+  const summary = mode === "summary";
+  const budget = summary ? { remaining: 4 * 1024 * 1024 } : undefined;
+  const limit = summary ? 32 : Infinity;
+  const ids: string[] = [];
+  let seen = 0;
+  for await (const entry of await opendir(dir)) {
+    // Directory order is arbitrary. A partial listing cannot establish which reports are recent.
+    if (summary && ++seen > 4096) return { records, skipped: 1 };
+    if (eventName.test(entry.name)) ids.push(entry.name);
+  }
+  ids.sort().reverse();
+  let skipped = Math.max(0, ids.length - limit);
+  for (const id of ids.slice(0, limit)) {
     try {
       const folder = join(dir, id);
       const meta = await lstat(folder);
       requireReport(meta.isDirectory());
       privateMode(meta.mode, meta.uid);
-      const bytes = await readPrivate(join(folder, "report.json"));
+      const bytes = await readPrivate(join(folder, "report.json"), budget);
+      requireReport(digest(bytes) === await readPrivate(join(folder, "report.sha256"), budget));
       const report = JSON.parse(bytes) as Report;
-      requireReport(report.schema === 1 && report.id === id && digest(bytes) === await readPrivate(join(folder, "report.sha256")));
+      requireReport(report.schema === 1 && report.id === id);
       const rendered = await lstat(join(folder, "report.html"));
       requireReport(rendered.isFile() && rendered.nlink === 1);
       privateMode(rendered.mode, rendered.uid);
@@ -130,7 +146,7 @@ export async function history(dir: string) {
       skipped++;
     }
   }
-  if (skipped) console.error("Private history is incomplete. Unreadable snapshots were skipped.");
+  if (skipped && !summary) console.error("Private history is incomplete. Unreadable snapshots were skipped.");
   return { records, skipped };
 }
 

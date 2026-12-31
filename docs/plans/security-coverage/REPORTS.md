@@ -16,6 +16,14 @@ spell security report --branch topic --pr 42 --compare
 
 Omit `--open` to show the location in an interactive terminal. In a trusted local client capturing stdout use `--print-path`. Do not capture that output in shared logs. CI suppresses the URL. The history index is private and can be opened directly when the original checkout is gone.
 
+## At session open
+
+The session-opening spell checks `spell security report --summary` for this branch using the same local store and repository identity. It never runs a review, creates files, rebuilds the index or opens a browser. Missing or unreadable evidence means unknown. A clean saved review on the current commit stays quiet. The summary cannot establish PR readiness or account for uncommitted edits.
+
+The line shows the last review date and counts from **one** review, prioritizing the highest severity. Scanner flags, dependency matches and blockers have separate counts from reviewer findings. Other reviews are counted separately because scopes can overlap. A later complete assessment replaces earlier results only for the same PR or named target, scope and model source. Incomplete checks keep earlier findings visible. An exception is labeled and only replaces an older complete decision for the same review identifier and counts. Pending CI approval also requires explicit approval in that decision. A different revision needs rechecking. To keep startup bounded the command reads up to 32 recent snapshots and 4 MiB of data. Omitted or damaged history is marked incomplete. More than 4,096 directory entries makes the result unknown. The full history remains available on request.
+
+Fix suggestions appear only when the counts match individually identified findings. Ask to “view private history” to pick a review, “fix all high findings in this review” or “fix selected findings”, then rerun the review. Recheck incomplete results or changed code first. No fixes start automatically.
+
 ## Reading a report
 
 - **What to fix** offers requests by severity and finding ID. Tell the reviewer which items to address. For example, “Fix all highs in this review, keep the medium and low findings visible, then rerun the same checks.” Reading a report never starts a fix. IDs derive from the title and evidence and can change when either changes.

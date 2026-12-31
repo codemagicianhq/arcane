@@ -3,10 +3,12 @@ import { pathToFileURL } from "node:url";
 import type { LedgerRecord } from "../modules/security-ledger.js";
 import { auditInput, categories, matchingDetails, requireReport, scanEvidence } from "../modules/security-report-model.js";
 import { history, location, publishReport, readAudit, readPrivate, writeIndex, type StoreOptions } from "../modules/security-report-store.js";
+import { securitySummary } from "../modules/security-report-summary.js";
 import { comparison } from "../modules/security-report-view.js";
 
 interface ReportOptions extends StoreOptions {
   template?: boolean;
+  summary?: boolean;
   pr?: string;
   history?: boolean;
   compare?: boolean;
@@ -47,6 +49,12 @@ export async function viewReport(cwd: string, options: ReportOptions) {
 
 export async function runReportCommand(opts: ReportOptions) {
   try {
+    if (opts.summary) {
+      requireReport(Object.keys(opts).length === 1);
+      const line = await securitySummary(process.cwd(), settings());
+      if (line) console.log(line);
+      return;
+    }
     if (opts.template) {
       requireReport(Object.keys(opts).length === 1);
       console.log(JSON.stringify({
