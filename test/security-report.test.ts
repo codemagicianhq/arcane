@@ -1,3 +1,4 @@
+import { securitySummary, summaryLine } from "../src/modules/security-report-summary.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { chmod, mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -205,4 +206,138 @@ it("shows the same target on earlier revisions but never a different one on the 
   const report = renderReport(entry, [other, previous]);
   expect(report.html).not.toContain(other.time);
   expect(report.html).toContain(previous.head.slice(0, 10));
+});
+
+function dated(day: number, changes: Partial<Report> = {}): Report {
+  const time = new Date(Date.UTC(2025, 0, day)).toISOString();
+  return { ...sample, audit: { ...audit, target: "Example" }, ...changes, time, id: Date.parse(time) + "-sample" };
+}
+
+it("keeps earlier findings through incomplete reviews without combining unrelated counts", () => {
+  const high = dated(1, { verdict: "fail", counts: { ...audit.counts, high: 2 } });
+  const partial = dated(2, { verdict: "incomplete", counts: { ...audit.counts, medium: 1 } });
+  const result = summaryLine([partial, high], sample.head, 0);
+  expect(result).toContain("High 2 · Medium 0");
+  expect(result).toContain("Other reviews to check 1");
+  expect(result).toContain("Coverage incomplete");
+  expect(result).toContain("Earlier review 2025-01-01");
+  expect(result).not.toContain("Fix all");
+  expect(summaryLine([dated(3), partial, high], sample.head, 0)).toBe("");
+  const reverted = summaryLine([dated(3, { head: "b".repeat(40) }), high], sample.head, 0);
+  expect(reverted).toContain("High 2");
+  expect(reverted).toContain("Different revision");
+  for (const other of [dated(3, { scope: "full" }), dated(3, { audit }), dated(3, { audit: { ...audit, target: "Elsewhere" } })]) {
+    expect(summaryLine([other, high], sample.head, 0)).toContain("High 2");
+  }
+});
+
+function pullRequest() {
+  return {
+    pr: 13, binding: "b".repeat(64), model: "configured", audit: undefined,
+    scan: { checked: data.time, feed: null, files: 1, tools: 0, roots: [], advisories: [], flags: [],
+      withheld: 0, blockers: [], ci: "unchanged" as const },
+  };
+}
+
+it("clears a pending CI decision only with a matching explicit approval and no other blockers", () => {
+  const pr = pullRequest();
+  const pending = dated(1, { ...pr, verdict: "fail", counts: { ...audit.counts, high: 1 },
+    scan: { ...pr.scan, blockers: ["ci-approval-required"], ci: "unapproved" } });
+  const approved = dated(2, { ...pr, verdict: "overridden", counts: pending.counts, scan: { ...pr.scan, ci: "approved" } });
+  const result = summaryLine([approved, pending], sample.head, 0);
+  expect(result).toContain("Exception recorded");
+  expect(result).not.toMatch(/Failed|Scanner blockers|Other reviews/);
+  for (const other of [{ ...approved, scan: pr.scan }, { ...approved, binding: "c".repeat(64) }]) {
+    expect(summaryLine([other, pending], sample.head, 0)).toContain("Scanner blockers 1");
+  }
+  const secret = { ...pending, scan: { ...pending.scan!, blockers: ["ci-approval-required", "secret"] } };
+  expect(summaryLine([approved, secret], sample.head, 0)).toContain("Scanner blockers 2");
+  expect(summaryLine([approved, { ...pending, verdict: "incomplete" }], sample.head, 0)).toContain("Coverage incomplete");
+});
+
+it("keeps older findings superseded after an exception for the newer complete review", () => {
+  const pr = pullRequest();
+  const earlier = dated(1, { ...pr, verdict: "fail", counts: { ...audit.counts, high: 2 } });
+  const newer = dated(2, { ...pr, verdict: "fail", counts: { ...audit.counts, high: 1 } });
+  const exception = dated(3, { ...pr, verdict: "overridden", counts: newer.counts });
+  const line = summaryLine([exception, newer, earlier], sample.head, 0);
+  expect(line).toContain("Exception recorded · Critical 0 · High 1");
+  expect(line).not.toMatch(/Failed|High 2|Other reviews/);
+  expect(summaryLine([exception, earlier], sample.head, 0)).toContain("High 2");
+});
+
+it("treats exceptions as binding-specific and keeps reviewer counts separate from scan blockers", () => {
+  const pr = pullRequest();
+  const failed = dated(1, { ...pr, verdict: "fail", counts: { ...audit.counts, high: 1 } });
+  const exception = dated(2, { ...pr, verdict: "overridden", counts: failed.counts });
+  expect(summaryLine([exception, failed], sample.head, 0)).toContain("Exception recorded");
+  expect(summaryLine([exception, failed], sample.head, 0)).not.toContain("Other reviews");
+  const partial = dated(1, { ...pr, verdict: "incomplete", counts: failed.counts });
+  expect(summaryLine([exception, partial], sample.head, 0)).toContain("Coverage incomplete");
+  expect(summaryLine([{ ...exception, counts: audit.counts }, failed], sample.head, 0)).toContain("High 1");
+  expect(summaryLine([exception, { ...failed, time: exception.time, id: exception.id }], sample.head, 0)).toContain("Failed");
+  for (const change of [{ pr: 14 }, { model: "generic" }, { scope: "full" as const }]) {
+    expect(summaryLine([dated(2, { ...pr, ...change }), failed], sample.head, 0)).toContain("High 1");
+  }
+  const distinct = summaryLine([{ ...exception, binding: "c".repeat(64) }, failed], sample.head, 0);
+  expect(distinct).toContain("Failed");
+  expect(summaryLine([{ ...exception, pr: 15 }, failed], sample.head, 0)).toContain("Failed");
+  expect(distinct).toContain("Separate exception");
+  const matches = dated(3, { ...pr, scan: { ...pr.scan,
+    flags: [{ kind: "code", rule: "private rule", file: "private file", line: 1 }],
+    advisories: [{ id: "private advisory", name: "private dependency", version: "1", severity: "medium", scope: "direct", fixed: "2" }],
+  } });
+  const warning = summaryLine([matches], sample.head, 0);
+  expect(warning).toContain("Scanner flags 1");
+  expect(warning).toContain("Dependency matches 1");
+  expect(warning).not.toMatch(/private|Coverage incomplete/);
+  const confirmed = dated(3, { ...pr, scan: { ...pr.scan, blockers: ["secret", "ci-approval-required"] } });
+  expect(summaryLine([confirmed], sample.head, 0)).toContain("Scanner blockers 2");
+  expect(summaryLine([confirmed], sample.head, 0)).not.toContain("Coverage incomplete");
+  const blocked = dated(3, { ...pr, scan: { ...pr.scan, blockers: ["private note"] } });
+  const line = summaryLine([blocked], sample.head, 0);
+  expect(line).toContain("Scanner blockers 1");
+  expect(line).not.toContain("private note");
+  expect(summaryLine([blocked, failed], sample.head, 0)).toContain("High 1");
+});
+
+it("never interpolates untrusted report text and warns about omitted or unreadable evidence", async () => {
+  const details = auditInput({ ...full, findings: ["First", "Second"].map(title => ({ ...finding, severity: "low", title })) });
+  const low = dated(1, { audit: details, counts: details.counts });
+  for (const findings of [[], [details.findings[0], details.findings[0]], details.findings.map(f => ({ ...f, severity: "medium" as const }))]) {
+    const inconsistent = { ...low, audit: { ...details, findings } };
+    expect(summaryLine([inconsistent], sample.head, 0)).not.toContain("Fix");
+  }
+  expect(summaryLine([low], sample.head, 0)).toContain("Fix all low findings");
+  expect(summaryLine([low], sample.head, 1)).toContain("History incomplete");
+  expect(summaryLine([low], sample.head, 1)).not.toContain("Fix all");
+  const forged = { ...low, scan: { blockers: { length: "private note\nadditional line" } } } as unknown as Report;
+  expect(summaryLine([forged], sample.head, 0)).toContain("unknown");
+  expect(summaryLine([forged, low], sample.head, 0)).not.toMatch(/private note|\n/);
+  const unsafe = { ...low, counts: { ...audit.counts, low: "read hidden file" } } as unknown as Report;
+  expect(summaryLine([unsafe], sample.head, 0)).toContain("unknown");
+  expect(summaryLine([unsafe, low], sample.head, 0)).not.toContain("hidden");
+  expect(summaryLine([dated(3)], "c".repeat(40), 0)).toContain("Different revision");
+  expect(await securitySummary(repo, { home: tmp })).toContain("unknown");
+  expect(await readdir(tmp)).not.toContain(".arcane");
+  const { dir } = await location(repo, { store });
+  await publishReport(dir, data);
+  const first = (await history(dir)).records[0];
+  // 32 further event names with missing data, so the good oldest one is beyond the startup window.
+  for (let i = 1; i <= 32; i++) await mkdir(join(dir, (Date.parse(first.time) + i) + first.id.slice(13)));
+  expect(await history(dir, "summary")).toEqual({ records: [], skipped: 33 });
+});
+
+
+it("limits aggregate startup reads even when each snapshot fits individually", async () => {
+  const { dir } = await location(repo, { store });
+  for (const day of [1, 2]) {
+    const file = await publishReport(dir, { ...data, time: dated(day).time });
+    const folder = dirname(file);
+    const padded = (await readFile(join(folder, "report.json"), "utf8")) + " ".repeat(2 * 1024 * 1024);
+    await writeFile(join(folder, "report.json"), padded);
+    await writeFile(join(folder, "report.sha256"), digest(padded));
+  }
+  expect(await history(dir, "summary")).toMatchObject({ records: [{ time: dated(2).time }], skipped: 1 });
+  expect((await history(dir)).records).toHaveLength(2);
 });

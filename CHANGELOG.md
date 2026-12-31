@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-31
+
+### Added
+
+- Session opening now surfaces outstanding security findings by severity from saved reviews on the current branch. Use `spell security report --summary` for the same read-only reminder without starting a scan or revealing private notes.
+
 ## [1.40.3] - 2026-12-31
 
 ### Added
