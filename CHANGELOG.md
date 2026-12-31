@@ -13,6 +13,17 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.40.2] - 2026-12-30
+
+### Added
+
+- Security: `spell security template github-feed --catalog <path>` prints the scheduled advisory feed refresh for GitHub-hosted runners. Two jobs collect separately and the feed is published as an artifact only when both agree. It holds no secret and writes nothing to the repository. Printing it installs nothing.
+- Security: the manifest key `security.feed_catalog` names the feed's catalog file. A pull request that changes that file is reviewed in full.
+
+### Changed
+
+- Security: the hosted gate takes the feed only from a successful scheduled or manual run on this repository's default branch, and now checks the branch and the result of the run itself as well as asking GitHub for them.
+
 ## [1.40.1] - 2026-12-30
 
 ### Added

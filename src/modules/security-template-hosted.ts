@@ -6,11 +6,13 @@ import { stringify } from "yaml";
 
 export type Reviewer = "claude" | "codex";
 
-// Pinned by commit. The first two are the commits the SR-01 spike ran; the third has not been run by Arcane.
+// Pinned by commit. checkout, claude and upload are the commits the SR-01 spike ran; codex and download have not been run by Arcane.
 export const actions = {
   checkout: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", // v4.4.0
   claude: "anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23", // v1.0.298
   codex: "openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6", // v1.9
+  upload: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", // v7.0.2
+  download: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", // v8.0.2
 } as const;
 
 /** The only tools the reviewing session may use. */
@@ -54,8 +56,8 @@ const feed = (artifact: string) => ({
     "set -euo pipefail",
     'if [ -z "$FEED_ARTIFACT" ]; then',
     '  run=$(gh api "repos/$REPO/actions/workflows/$FEED_WORKFLOW/runs?branch=$DEFAULT_BRANCH&status=success&per_page=20" \\',
-    "    | jq -r --arg repo \"$REPO\" '[.workflow_runs[] | select(.head_repository.full_name == $repo and (.event == \"schedule\" or .event == \"workflow_dispatch\"))][0].id // empty')",
-    '  [ -n "$run" ] || { echo "No successful run of the feed workflow on the default branch."; exit 1; }',
+    "    | jq -r --arg repo \"$REPO\" --arg branch \"$DEFAULT_BRANCH\" '[.workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == $branch and .conclusion == \"success\" and (.event == \"schedule\" or .event == \"workflow_dispatch\"))][0].id // empty')",
+    '  [ -n "$run" ] || { echo "No successful scheduled or manual run of the feed workflow on the default branch of this repository."; exit 1; }',
     '  FEED_ARTIFACT=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \\',
     "    | jq -r --arg name " + JSON.stringify(feedArtifact) + " '[.artifacts[] | select(.name == $name and .expired == false)][0].id // empty')",
     "fi",
@@ -407,5 +409,110 @@ export function hostedGateTemplate(reviewer: Reviewer, version: string): string 
     concurrency: { group: "security-gate-" + pr("number"), "cancel-in-progress": true },
     env: { ARCANE_CLI: cli },
     jobs: { evaluate: evaluate(), review: review(reviewer), gate: gate(reviewer) },
+  }, { lineWidth: 0, aliasDuplicateObjects: false });
+}
+
+const collect = (side: "a" | "b", catalog: string) => ({
+  name: "Security feed: collect " + side,
+  "runs-on": "ubuntu-latest",
+  "timeout-minutes": 30,
+  permissions: { contents: "read" },
+  outputs: { sha256: expr("steps.prepare.outputs.sha256") },
+  steps: [
+    { name: "Check out the default branch for the catalog", uses: actions.checkout, with: { "persist-credentials": false } },
+    install,
+    {
+      id: "prepare",
+      name: "Collect a candidate",
+      // The run's own credential reads public advisory data. Nothing else is given to the collector.
+      env: { CATALOG_PATH: catalog, ARCANE_SECURITY_GITHUB_TOKEN: token },
+      run: lines(
+        "set -euo pipefail",
+        'mkdir -p "$RUNNER_TEMP/inbox"',
+        "# The catalog on the default branch is the approved one: a change to it takes effect when it merges.",
+        'cp -- "$CATALOG_PATH" "$RUNNER_TEMP/catalog.json"',
+        'export ARCANE_SECURITY_CATALOG="$RUNNER_TEMP/catalog.json" ARCANE_SECURITY_INBOX="$RUNNER_TEMP/inbox"',
+        'ARCANE_SECURITY_CATALOG_SHA256=$(sha256sum "$RUNNER_TEMP/catalog.json" | cut -d\' \' -f1)',
+        "export ARCANE_SECURITY_CATALOG_SHA256",
+        "result=$(spell security refresh-feed prepare)",
+        "sha=$(jq -r '.sha256 // empty' <<<\"$result\")",
+        'printf \'%s\' "$sha" | grep -Eqx \'[0-9a-f]{64}\' || { echo "The collection returned no digest."; exit 1; }',
+        '[ -f "$RUNNER_TEMP/inbox/$sha.json" ] || { echo "The candidate is missing."; exit 1; }',
+        'echo "sha256=$sha" >> "$GITHUB_OUTPUT"',
+      ),
+    },
+    { name: "Hand the candidate to the comparison", uses: actions.upload,
+      with: { name: "candidate-" + side, path: expr("runner.temp") + "/inbox/" + expr("steps.prepare.outputs.sha256") + ".json",
+        "retention-days": 1, "if-no-files-found": "error" } },
+  ],
+});
+
+/**
+ * The scheduled feed refresh (architecture D8, ARC-069): two separate collections, a comparison, and the agreed
+ * feed published as an artifact of a run on the default branch. It holds no secret and pushes nowhere.
+ */
+export function feedTemplate(catalog: string, version: string): string {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid version");
+  if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(catalog) || catalog.split("/").some(part => /^\.+$/.test(part))) {
+    throw new Error("Invalid catalog path");
+  }
+  const cli = "arcane-cli@" + version;
+  const head = [
+    "Arcane's advisory feed refresh. Printed by `spell security template github-feed --catalog " + catalog + "`.",
+    "Printing it installs nothing. Save it as `.github/workflows/" + feedWorkflow + "` on the default branch:",
+    "the pull request gate takes the feed only from a run of that file.",
+    "It collects the advisory data twice on separate runners and publishes it only when both collections agree.",
+    "Agreement does not show that the collector is correct or that npm and GitHub served true data.",
+    "The catalog of public package names is `" + catalog + "` on the default branch. A person approves it by merging it.",
+    "It installs " + cli + " from npm. That version must be published.",
+    "It holds no secret, writes nothing to the repository and needs no store.",
+  ].map(line => "# " + line).join("\n") + "\n";
+  return head + stringify({
+    name: "Security feed",
+    // Four times a day, so that one failed run does not leave the gate without a feed under 24 hours old.
+    on: { schedule: [{ cron: "23 */6 * * *" }], workflow_dispatch: {} },
+    permissions: {},
+    concurrency: { group: "security-feed", "cancel-in-progress": false },
+    env: { ARCANE_CLI: cli },
+    jobs: {
+      "collect-a": collect("a", catalog),
+      "collect-b": collect("b", catalog),
+      agree: {
+        name: "Security feed: agree and publish",
+        needs: ["collect-a", "collect-b"],
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 15,
+        permissions: { contents: "read" },
+        steps: [
+          { name: "Check out the default branch for the catalog", uses: actions.checkout, with: { "persist-credentials": false } },
+          install,
+          ...(["a", "b"] as const).map(side => ({ name: "Take candidate " + side, uses: actions.download,
+            with: { name: "candidate-" + side, path: expr("runner.temp") + "/" + side } })),
+          {
+            id: "agree",
+            name: "Compare the two collections and promote what they agree on",
+            env: { CATALOG_PATH: catalog, A: expr("needs.collect-a.outputs.sha256"), B: expr("needs.collect-b.outputs.sha256") },
+            // A disagreement exits here. No later step runs, so nothing is published.
+            run: lines(
+              "set -euo pipefail",
+              'for sha in "$A" "$B"; do printf \'%s\' "$sha" | grep -Eqx \'[0-9a-f]{64}\' || { echo "A candidate digest is missing."; exit 1; }; done',
+              "# Two copies of one file count as one collection and are refused, as the comparison command says.",
+              'result=$(spell security refresh-feed agree --a "$RUNNER_TEMP/a/$A.json" --b "$RUNNER_TEMP/b/$B.json") || { echo "$result"; echo "The two collections do not agree. Nothing is published."; exit 1; }',
+              "approved=$(jq -r '.approved_sha256 // empty' <<<\"$result\")",
+              'printf \'%s\' "$approved" | grep -Eqx \'[0-9a-f]{64}\' || { echo "No agreed digest."; exit 1; }',
+              'mkdir -p "$RUNNER_TEMP/feed"',
+              'cp -- "$CATALOG_PATH" "$RUNNER_TEMP/catalog.json"',
+              'export ARCANE_SECURITY_CATALOG="$RUNNER_TEMP/catalog.json" ARCANE_SECURITY_INBOX="$RUNNER_TEMP/a"',
+              'ARCANE_SECURITY_CATALOG_SHA256=$(sha256sum "$RUNNER_TEMP/catalog.json" | cut -d\' \' -f1)',
+              'export ARCANE_SECURITY_CATALOG_SHA256 ARCANE_SECURITY_EXPORT_SHA256="$approved" ARCANE_SECURITY_FEED="$RUNNER_TEMP/feed/feed.json"',
+              "spell security refresh-feed promote > /dev/null",
+              'echo "feed_sha256=$(sha256sum "$RUNNER_TEMP/feed/feed.json" | cut -d\' \' -f1)"',
+            ),
+          },
+          { name: "Publish the agreed feed", uses: actions.upload,
+            with: { name: feedArtifact, path: expr("runner.temp") + "/feed/feed.json", "retention-days": 3, "if-no-files-found": "error" } },
+        ],
+      },
+    },
   }, { lineWidth: 0, aliasDuplicateObjects: false });
 }

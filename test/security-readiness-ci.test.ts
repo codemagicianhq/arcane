@@ -193,3 +193,14 @@ it("clears the approval blocker only for an approved record of the same binding,
   expect((await readiness(root, opts)).blockers).toEqual(["secret"]);
   expect(secret.blockers).toContain("secret");
 }, VERY_HEAVY_TEST_TIMEOUT);
+
+it("reviews a change to the declared feed catalog in full, whichever side declares it", async () => {
+  await repository(manifest({ feed_catalog: "security/catalog.json" }));
+  const changed = await change({ "security/catalog.json": '{"publicPackages":["sample"]}' });
+  expect(changed).toMatchObject({ scope: "full", blockers: ["review-required"] });
+  // The same file under a name nobody declared is not a catalog.
+  expect(await change({ "security/other.json": '{"publicPackages":["sample"]}' })).toMatchObject({ scope: "none", ready: true });
+  // A pull request that moves the declaration cannot make the old path ordinary, and the new one counts at once.
+  const moved = await change({ ".arcane.json": manifest({ feed_catalog: "other/catalog.json" }), "other/catalog.json": "{}" });
+  expect(moved.scope).toBe("full");
+}, HEAVY_TEST_TIMEOUT);

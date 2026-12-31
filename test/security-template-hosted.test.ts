@@ -8,7 +8,7 @@ import { TIMING_TEST_TIMEOUT } from "./helpers/timeouts.js";
 import { fixtureGitEnv, runGit } from "./helpers/git-fixture.js";
 import { resolveBuiltCli } from "./helpers/resolve-cli.js";
 import {
-  actions, allowedTools, deniedTools, gateCheckName, hostedGateTemplate, reviewEnvironment,
+  actions, allowedTools, deniedTools, feedArtifact, feedTemplate, gateCheckName, hostedGateTemplate, reviewEnvironment,
 } from "../src/modules/security-template-hosted.js";
 
 interface Step { id?: string; name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown> }
@@ -119,6 +119,45 @@ describe("the rendered workflow", () => {
   });
 });
 
+describe("the feed workflow", () => {
+  const text = feedTemplate("security/catalog.json", "1.2.3");
+  const flow = parse(text) as unknown as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, Job> };
+
+  it("is valid YAML that runs on a schedule or by hand, holds no secret and writes nowhere", () => {
+    expect(Object.keys(flow.on)).toEqual(["schedule", "workflow_dispatch"]);
+    expect(Object.keys(flow.jobs)).toEqual(["collect-a", "collect-b", "agree"]);
+    expect(flow.permissions).toEqual({});
+    expect(text).not.toMatch(/secrets\.|environment:|git push|gh api|contents: write|pull-requests|id-token/);
+    for (const job of Object.values(flow.jobs)) expect(job.permissions).toEqual({ contents: "read" });
+    const used = Object.values(flow.jobs).flatMap(job => job.steps.map(item => item.uses)).filter(Boolean) as string[];
+    expect(used.length).toBe(8);
+    for (const action of used) expect(action).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    expect(text).toContain("ARCANE_CLI: arcane-cli@1.2.3");
+    // The two collections are separate jobs with the same steps.
+    expect(JSON.stringify(flow.jobs["collect-a"]).replaceAll("candidate-a", "").replace("collect a", ""))
+      .toBe(JSON.stringify(flow.jobs["collect-b"]).replaceAll("candidate-b", "").replace("collect b", ""));
+  });
+
+  it("publishes only after the comparison step, with nothing that runs on failure", () => {
+    const steps = flow.jobs.agree.steps;
+    const compare = steps.findIndex(item => item.id === "agree");
+    const publish = steps.findIndex(item => item.uses === actions.upload);
+    expect(compare).toBeGreaterThan(-1);
+    expect(publish).toBe(compare + 1);
+    expect(steps[publish].with).toMatchObject({ name: feedArtifact, "if-no-files-found": "error" });
+    expect(steps.every(item => item.if === undefined)).toBe(true);
+    expect(flow.jobs.agree).not.toHaveProperty("if");
+    expect(flow.jobs.agree.needs).toEqual(["collect-a", "collect-b"]);
+  });
+
+  it("refuses a catalog that is not a plain path inside the repository", () => {
+    for (const bad of ["", "/etc/passwd", "../catalog.json", "a/../b.json", "a b.json", "a//b", "$(x).json", "a/./b"]) {
+      expect(() => feedTemplate(bad, "1.2.3"), bad).toThrow("Invalid catalog path");
+    }
+    expect(() => feedTemplate("catalog.json", "latest")).toThrow("Invalid version");
+  });
+});
+
 // The steps are run as written, with the built CLI standing in for the installed one and a stub for `gh`.
 describe.skipIf(process.platform === "win32")("the workflow's steps, run against a fixture", () => {
   let dir: string;
@@ -164,7 +203,8 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     await mkdir(bin);
     await writeFile(join(bin, "spell"), '#!/bin/sh\nexec node "' + resolveBuiltCli() + '" "$@"\n');
     // The stub answers the permission lookup from a file and accepts the findings upload.
-    await writeFile(join(bin, "gh"), '#!/bin/sh\ncase "$*" in *collaborators*) cat "$GH_PERMISSION" ;; */files*) echo route.ts ;; esac\n');
+    await writeFile(join(bin, "gh"), '#!/bin/sh\ncase "$*" in *collaborators*) cat "$GH_PERMISSION" ;; */files*) echo route.ts ;;\n'
+      + '  */zip) printf zip ;; *.digest) echo "$GH_DIGEST" ;; */artifacts) cat "$GH_ARTIFACTS" ;; */runs\\?*) cat "$GH_RUNS" ;; esac\n');
     await chmod(join(bin, "spell"), 0o755);
     await chmod(join(bin, "gh"), 0o755);
     for (const name of ["feed", "store", "reviews"]) await mkdir(join(dir, name));
@@ -297,6 +337,67 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     expect(good).toMatchObject({ code: 0, values: { verdict: "fail", scope: "focused", high: "1" } });
     expect(good.out).not.toContain("SECRET-MARKER");
     expect(JSON.parse(await readFile(join(dir, "upload.json"), "utf8"))).toMatchObject({ commit_sha: "a".repeat(40), ref: "refs/pull/7/head" });
+  }, TIMING_TEST_TIMEOUT);
+
+  it("takes the feed only from a successful scheduled or manual run on this repository's default branch", async () => {
+    const feedStep = step(flow.jobs.evaluate, "feed").run!;
+    const good = { id: 41, event: "schedule", conclusion: "success", head_branch: "main", head_repository: { full_name: "o/r" } };
+    const attempt = async (runs: unknown[], artifacts: unknown[] = [{ id: 9, name: feedArtifact, expired: false }]) => {
+      await writeFile(join(dir, "runs.json"), JSON.stringify({ workflow_runs: runs }));
+      await writeFile(join(dir, "artifacts.json"), JSON.stringify({ artifacts }));
+      return bash(feedStep, { GH_TOKEN: "x", REPO: "o/r", DEFAULT_BRANCH: "main", FEED_WORKFLOW: "security-feed.yml",
+        FEED_ARTIFACT: "", GH_RUNS: join(dir, "runs.json"), GH_ARTIFACTS: join(dir, "artifacts.json"), GH_DIGEST: "sha256:0" });
+    };
+    const none = "No successful scheduled or manual run of the feed workflow on the default branch of this repository.";
+    // Another repository (a fork whose branch is also called main), another branch, another event, a failed run.
+    for (const change of [
+      { head_repository: { full_name: "fork/r" } }, { head_branch: "topic" }, { event: "pull_request" },
+      { event: "push" }, { conclusion: "failure" },
+    ]) {
+      const refused = await attempt([{ ...good, ...change }]);
+      expect(refused, JSON.stringify(change)).toMatchObject({ code: 1 });
+      expect(refused.out).toContain(none);
+    }
+    expect((await attempt([])).out).toContain(none);
+    // An acceptable run is chosen past the others, and its artifact must be the named, unexpired one.
+    for (const artifacts of [[], [{ id: 9, name: "other", expired: false }], [{ id: 9, name: feedArtifact, expired: true }]]) {
+      const missing = await attempt([{ ...good, event: "push" }, good], artifacts);
+      expect(missing).toMatchObject({ code: 1 });
+      expect(missing.out).toContain("No feed artifact.");
+    }
+    // Then the download must match the digest GitHub reports for the artifact.
+    const mismatch = await attempt([{ ...good, event: "workflow_dispatch" }]);
+    expect(mismatch).toMatchObject({ code: 1 });
+    expect(mismatch.out).toContain("The feed artifact does not match its digest.");
+    expect(await readFile(join(dir, "output"), "utf8").catch(() => "")).not.toContain("artifact=");
+  }, TIMING_TEST_TIMEOUT);
+
+  it("stops the feed workflow at a disagreement, before anything is published", async () => {
+    const feed = parse(feedTemplate("catalog.json", "1.2.3")) as unknown as { jobs: Record<string, Job> };
+    const agree = step(feed.jobs.agree, "agree").run!;
+    const work = join(dir, "work");
+    await writeFile(join(work, "catalog.json"), '{"publicPackages":["sample"]}');
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    for (const [side, sha] of [["a", a], ["b", b]]) {
+      await mkdir(join(dir, side));
+      await writeFile(join(dir, side, sha + ".json"), JSON.stringify({ side }));
+    }
+    const before = await readFile(join(dir, "feed", "feed.json"), "utf8");
+    const disagreed = await bash(agree, { A: a, B: b, CATALOG_PATH: "catalog.json" }, work);
+    expect(disagreed).toMatchObject({ code: 1 });
+    expect(disagreed.out).toContain('"status":"disagreed"');
+    expect(disagreed.out).toContain("The two collections do not agree. Nothing is published.");
+    // The feed in place is the fixture's own: the step did not write one.
+    expect(await readFile(join(dir, "feed", "feed.json"), "utf8")).toBe(before);
+    // A missing digest from either collection stops it too.
+    expect((await bash(agree, { A: a, B: "", CATALOG_PATH: "catalog.json" }, work)).out).toContain("A candidate digest is missing.");
+    // The same bytes from both jobs are one collection, as the comparison command holds, and are refused.
+    await writeFile(join(dir, "b", a + ".json"), JSON.stringify({ side: "a" }));
+    const same = await bash(agree, { A: a, B: a, CATALOG_PATH: "catalog.json" }, work);
+    expect(same).toMatchObject({ code: 1 });
+    expect(same.out).toContain("Nothing is published.");
+    expect(await readFile(join(dir, "feed", "feed.json"), "utf8")).toBe(before);
   }, TIMING_TEST_TIMEOUT);
 
   it("fills every placeholder of the reviewer's prompt", async () => {
