@@ -81,8 +81,14 @@ describe("the rendered workflow", () => {
       expect(JSON.stringify(all)).not.toMatch(/structured_output\b.*outputs\.answer|outputs\.(structured_output|final-message|answer)|"ANSWER":|local-review-/);
       const checker = step(flow.jobs.review, "check");
       expect(checker.run).not.toMatch(/GITHUB_STEP_SUMMARY|cat [^\n]*answer/);
-      if (reviewer === "claude") expect(checker.run).toContain("claude-execution-output.json");
-      else expect(step(flow.jobs.review, "model").with?.["output-file"]).toBe("${{ runner.temp }}/answer.json");
+      expect(JSON.stringify(flow)).not.toContain("claude-execution-output.json");
+      if (reviewer === "claude") {
+        expect(step(flow.jobs.review, "model").uses).toBe(actions.claude);
+        expect(checker.env?.CLAUDE_EXECUTION_FILE).toBe("${{ steps.model.outputs.execution_file }}");
+      } else {
+        expect(checker.env).not.toHaveProperty("CLAUDE_EXECUTION_FILE");
+        expect(step(flow.jobs.review, "model").with?.["output-file"]).toBe("${{ runner.temp }}/answer.json");
+      }
     });
   }
 
@@ -316,17 +322,48 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     expect(final.out).toContain("blockers=ci-approval-required");
   }, TIMING_TEST_TIMEOUT);
 
+  it("records incomplete for a missing or invalid Claude execution file even with a stale pass", async () => {
+    const check = step(flow.jobs.review, "check").run!;
+    const checks = Object.fromEntries(categories.map(area => [area, "pass"]));
+    const coverage = { base: "b".repeat(40), head: "a".repeat(40), checks };
+    const pass = { verdict: "pass", scope: "full", counts: { critical: 0, high: 0, medium: 0, low: 0 }, findings: [], coverage };
+    const result = { type: "result", subtype: "success", is_error: false, structured_output: pass };
+    const file = join(dir, "reported path.json");
+    // Neither the former default nor a previous extraction may substitute for this run.
+    await writeFile(join(dir, "claude-execution-output.json"), JSON.stringify([result]));
+    for (const content of [undefined, null, "", "PRIVATE-MARKER", JSON.stringify([result]) + " trailing text",
+      JSON.stringify([result]) + "\n" + JSON.stringify([result]),
+      "[]", JSON.stringify([{ type: "result", subtype: "success", is_error: false }]),
+      JSON.stringify([{ ...result, is_error: true }]), JSON.stringify([{ ...result, subtype: "error" }])]) {
+      await writeFile(join(dir, "output"), "");
+      await writeFile(join(dir, "answer.json"), JSON.stringify(pass));
+      if (typeof content === "string") await writeFile(file, content);
+      const response = await bash(check, {
+        CLAUDE_EXECUTION_FILE: content === null ? "" : file, DEMANDED: "full", BASE_SHA: coverage.base,
+        HEAD_SHA: coverage.head, PR: "7", GH_TOKEN: "x", REPO: "o/r",
+      });
+      expect(response.code).toBe(0);
+      expect(response.out).not.toContain("PRIVATE-MARKER");
+      expect(await outputs()).toEqual({ verdict: "incomplete", scope: "full", critical: "0", high: "0", medium: "0", low: "0" });
+    }
+    await expect(readFile(join(dir, "upload.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  }, TIMING_TEST_TIMEOUT);
+
   it.each(["claude", "codex"] as const)("checks hosted coverage and reads %s answers only from files", async reviewer => {
     const check = step(render(reviewer).flow.jobs.review, "check").run!;
+    const executionFile = join(dir, "custom execution log.json");
     const run = async (answer?: unknown) => {
       await writeFile(join(dir, "output"), "");
       if (answer !== undefined) {
         if (reviewer === "claude") {
-          await writeFile(join(dir, "claude-execution-output.json"),
-            JSON.stringify([{ type: "result", structured_output: answer }]));
+          await writeFile(executionFile, JSON.stringify([
+            { type: "system", subtype: "init" },
+            { type: "result", subtype: "success", is_error: false, structured_output: answer },
+          ]));
         } else await writeFile(join(dir, "answer.json"), JSON.stringify(answer));
       }
-      const result = await bash(check, { DEMANDED: "full", BASE_SHA: "b".repeat(40), HEAD_SHA: "a".repeat(40), PR: "7",
+      const result = await bash(check, { ...(reviewer === "claude" ? { CLAUDE_EXECUTION_FILE: executionFile } : {}),
+        DEMANDED: "full", BASE_SHA: "b".repeat(40), HEAD_SHA: "a".repeat(40), PR: "7",
         GH_TOKEN: "x", REPO: "o/r" });
       return { ...result, values: await outputs() };
     };

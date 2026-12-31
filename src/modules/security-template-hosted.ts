@@ -194,18 +194,22 @@ const answerCheck = (reviewer: Reviewer) => ({
   name: "Check the answer, publish the findings, pass on six values",
   env: {
     GH_TOKEN: token, REPO: expr("github.repository"), BASE_SHA: pr("base.sha"), HEAD_SHA: pr("head.sha"), PR: pr("number"),
+    ...(reviewer === "claude" ? { CLAUDE_EXECUTION_FILE: expr("steps.model.outputs.execution_file") } : {}),
     DEMANDED: expr("needs.evaluate.outputs.scope"),
   },
   // Nothing of the answer is printed. A refused, missing or empty answer becomes `incomplete`, never `pass`.
   run: lines(
     "set -uo pipefail",
     "umask 077",
-    // Never interpolate the model answer into a step environment, script, or workflow output.
+    // Only the path comes from the action. A failed extraction must skip the checker,
+    // even if an earlier invocation left a valid answer in the temporary directory.
     ...(reviewer === "claude" ? [
-      `jq -ce '[.[] | select(.type == "result")] | last | .structured_output | select(type == "object")' \
-        "$RUNNER_TEMP/claude-execution-output.json" > "$RUNNER_TEMP/answer.json" 2>/dev/null || : > "$RUNNER_TEMP/answer.json"`,
+      'if [ -f "${CLAUDE_EXECUTION_FILE:-}" ] &&',
+      "   jq -cse 'select(length == 1) | .[0] | select(type == \"array\") | last",
+      "     | select(.type == \"result\" and .subtype == \"success\" and .is_error == false)",
+      '     | .structured_output | select(type == "object")\' 2>/dev/null < "$CLAUDE_EXECUTION_FILE" > "$RUNNER_TEMP/answer.json" &&',
     ] : []),
-    'if values=$(spell security review check --answer "$RUNNER_TEMP/answer.json" --sarif-out "$RUNNER_TEMP/findings.sarif" \\',
+    (reviewer === "claude" ? "   " : "if ") + 'values=$(spell security review check --answer "$RUNNER_TEMP/answer.json" --sarif-out "$RUNNER_TEMP/findings.sarif" \\',
     '    --root pr-head --base "$BASE_SHA" --commit "$HEAD_SHA" --ref "refs/pull/$PR/head" --upload-out "$RUNNER_TEMP/upload.json" 2>/dev/null) \\',
     '    && [ -n "$values" ]; then',
     '  gh api -X POST "repos/$REPO/code-scanning/sarifs" --input "$RUNNER_TEMP/upload.json" > /dev/null \\',
