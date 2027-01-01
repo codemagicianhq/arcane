@@ -1,6 +1,6 @@
 {
   "name": "arcane-cli",
-  "version": "1.42.1",
+  "version": "1.42.2",
   "description": "Arcane framework CLI — scaffold and manage governance files in consuming repositories",
   "keywords": [
     "arcane",
@@ -41,6 +41,7 @@
     "lint": "eslint src test scripts",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc -p tsconfig.all.json",
+    "check:release": "tsx scripts/check-release.ts",
     "check:self-host-parity": "tsx scripts/self-host-parity.ts --check",
     "fix:self-host-parity": "tsx scripts/self-host-parity.ts --fix",
     "check:spell-catalog": "tsx scripts/spell-catalog.ts --check",

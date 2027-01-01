@@ -1,4 +1,5 @@
 import { stringify } from "yaml";
+import { checkoutAction } from "./security-template-checkout.js";
 
 // These documents are emitted to stdout only. Never write to provider discovery paths.
 export function securityTemplate(provider: "github" | "azure"): string {
@@ -22,7 +23,7 @@ export function securityTemplate(provider: "github" | "azure"): string {
             ARCANE_SECURITY_CI_REVISION: "${{ github.sha }}",
           },
           steps: [
-            { uses: "actions/checkout@v4", with: { "persist-credentials": false } },
+            { uses: checkoutAction, with: { "persist-credentials": false } },
             { name: "Audit dependencies", if: `github.event.schedule != '${weekly}'`, run: command("daily") },
             { name: "Review upgrades, code and secrets", if: `github.event.schedule == '${weekly}'`, run: command("weekly") },
           ],
@@ -65,7 +66,7 @@ export function readinessTemplate(provider: "github-pr" | "azure-pr"): string {
           "runs-on": ["self-hosted", "arcane-pr-isolated"],
           "timeout-minutes": 30,
           steps: [
-            { uses: "actions/checkout@v4", with: { "persist-credentials": false, "fetch-depth": 0 } },
+            { uses: checkoutAction, with: { "persist-credentials": false, "fetch-depth": 0 } },
             { name: "Check revision", run: command, env: {
               PR_BASE: "${{ github.event.pull_request.base.sha }}",
               PR_HEAD: "${{ github.event.pull_request.head.sha }}",
