@@ -19,6 +19,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 - Security: `spell security setup verify` reports each requirement of the hosted pull request gate as met, not met or cannot check from here, with the next action and the support matrix row for the repository. It reads committed files and an optional facts file, and makes no network request.
 - Spells: `spell-security-setup` guides a maintainer through turning on the hosted pull request gate, one step per turn, running `spell security setup verify` after each. It states what the repository's plan can enforce before the first step, puts the environment's branch limit before the token and the required check last, never asks for a secret and never changes a setting.
+- Security: the hosted gate printed by `spell security template github-pr-hosted` has a fourth job, `approve`, for a pull request that changes the declared CI definition. It runs only after a passing review, waits in the environment `security-approval` for the maintainer, holds no secret and runs nothing of the pull request. It fails unless GitHub shows an approval of that run for that environment. The gate records `ci_definition` as `approved` only on that job's success. Not yet run on GitHub.
 
 ### Changed
 

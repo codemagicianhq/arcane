@@ -380,9 +380,9 @@
         "A label alone changes nothing"
       ],
       "priority": 23,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "2027-01-01: job `approve` in src/modules/security-template-hosted.ts, environment `security-approval`. test/security-template-hosted.test.ts: the job is skipped unless a declared path changed and the review verdict is pass (its `if`, no always()); it has one step, no action, no checkout, no install, no secret; the gate needs it and still runs with always(); the rendered text contains no label. Run against a fixture with the built CLI: approval result failure, skipped or empty records ci_definition unapproved and Decide exits 1; success with a failing review stays unapproved; success with a passing review records approved and Decide exits 0. The approval step, run with a stub for gh: exits 0 only when the run's approvals list holds an approved entry for the approval environment; empty list, rejected, another environment, an error body, bad JSON and a failed lookup exit 1. Deviations from the story text: the flag is `--ci-approved` (SR-27's name), and the job runs only for verdict pass, not for every non-failed review. The list's shape and the fact that naming a missing environment creates it were read in GitHub's docs and API description on 2027-01-01. NOT observed in a run: that the built-in token can read a run's approvals with `actions: read`, and that the entry is listed when the job starts. Both fail closed. SR-15 tests them."
     }
   ]
 }

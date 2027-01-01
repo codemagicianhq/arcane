@@ -164,7 +164,7 @@ export async function setupVerify(cwd: string, facts: Facts = {}, revision = "HE
     "A session cannot read the environment's branch rule. Look at the environment's deployment branches yourself, or pass `environment_branch_limit` in the facts file."));
 
   add("The model token is entered and well formed", facts.token === undefined
-    ? { status: "cannot check from here", next: "The gate's review job reports the secret's shape in its first step without printing it. Read that step, or pass `token` in the facts file." }
+    ? { status: "cannot check from here", next: "The gate's review job reports the secret's shape in a step of its own, before the review, without printing it. Read that step, or pass `token` in the facts file." }
     : tokenLine[facts.token]);
 
   add("`" + gateCheckName + "` is a required check", stated(facts.required_check, "Nothing to do.",

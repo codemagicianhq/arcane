@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { setupVerify } from "../src/modules/security-setup.js";
-import { reviewEnvironment } from "../src/modules/security-template-hosted.js";
+import { approvalEnvironment, reviewEnvironment } from "../src/modules/security-template-hosted.js";
 
 /** SR-21: the setup spell's promises that a test can hold it to. */
 describe("spell-security-setup", () => {
@@ -40,6 +40,7 @@ describe("spell-security-setup", () => {
     expect(step("limited to the default branch")).toBeLessThan(step("model token is entered"));
     expect(step("is a required check")).toBe(Math.max(...rows.map(row => Number(row[1]))));
     expect(spell).toContain("the environment `" + reviewEnvironment + "`");
+    expect(spell).toContain("the environment `" + approvalEnvironment + "`");
   });
 
   it("never asks for a secret and never has the agent change a setting", () => {

@@ -32,6 +32,8 @@ export const gateCheckName = "Security review gate";
 export const feedWorkflow = "security-feed.yml";
 export const feedArtifact = "security-feed";
 export const reviewEnvironment = "security-review";
+/** The maintainer is its required reviewer. It holds no secret. */
+export const approvalEnvironment = "security-approval";
 
 const expr = (text: string) => "${{ " + text + " }}";
 const pr = (field: string) => expr("github.event.pull_request." + field);
@@ -323,10 +325,42 @@ function review(reviewer: Reviewer) {
   };
 }
 
+/**
+ * D14: a change to the declared CI definition needs the maintainer's approval of this head commit. The job waits
+ * in an environment whose required reviewer is the maintainer, and only after a passing review, so nobody is
+ * asked to approve what the review already refused. It then asks GitHub whether this run was in fact approved
+ * for that environment: a repository where the environment was never set up would otherwise approve by itself.
+ */
+function approve() {
+  return {
+    name: "Security gate: approve the CI definition change",
+    needs: ["evaluate", "review"],
+    if: "needs.evaluate.outputs.ci_changed != '0' && needs.review.outputs.verdict == 'pass'",
+    "runs-on": "ubuntu-latest",
+    "timeout-minutes": 5,
+    environment: approvalEnvironment,
+    permissions: { actions: "read" },
+    steps: [
+      {
+        name: "Confirm that the maintainer approved this run",
+        env: { GH_TOKEN: token, REPO: expr("github.repository"), RUN: expr("github.run_id"), ENVIRONMENT: approvalEnvironment },
+        // Nothing of the pull request is fetched or run here. A lookup that fails or shows no approval fails the job.
+        run: lines(
+          "set -uo pipefail",
+          'approvals=$(gh api "repos/$REPO/actions/runs/$RUN/approvals" 2>/dev/null) || { echo "The approvals of this run could not be read."; exit 1; }',
+          "jq -e --arg name \"$ENVIRONMENT\" 'type == \"array\" and any(.[]; .state == \"approved\" and any(.environments[]?; .name == $name))' <<<\"$approvals\" > /dev/null \\",
+          '  || { echo "No approval of this run is recorded for the environment. Is a required reviewer set on it?"; exit 1; }',
+          'echo "The maintainer approved this head commit\'s change to the CI definition."',
+        ),
+      },
+    ],
+  };
+}
+
 function gate(reviewer: Reviewer) {
   return {
     name: gateCheckName,
-    needs: ["evaluate", "review"],
+    needs: ["evaluate", "review", "approve"],
     // Runs whatever happened before it: this job's result is the required check.
     if: "always()",
     "runs-on": "ubuntu-latest",
@@ -349,6 +383,7 @@ function gate(reviewer: Reviewer) {
         env: {
           ...evaluatorEnv, BINDING: expr("needs.evaluate.outputs.binding"), DEMANDED: expr("needs.evaluate.outputs.scope"),
           ACCESS: expr("needs.evaluate.outputs.access"), RUN: expr("github.run_id"), RESULT: expr("needs.review.result"),
+          APPROVAL: expr("needs.approve.result"), CI_CHANGED: expr("needs.evaluate.outputs.ci_changed"),
           VERDICT: expr("needs.review.outputs.verdict"), SCOPE: expr("needs.review.outputs.scope"),
           CRITICAL: expr("needs.review.outputs.critical"), HIGH: expr("needs.review.outputs.high"),
           MEDIUM: expr("needs.review.outputs.medium"), LOW: expr("needs.review.outputs.low"),
@@ -359,9 +394,13 @@ function gate(reviewer: Reviewer) {
           'if [ "$RESULT" != success ] || ! printf \'%s\' "$VERDICT" | grep -Eqx \'pass|fail|incomplete\'; then',
           "  VERDICT=incomplete; SCOPE=$DEMANDED; CRITICAL=0; HIGH=0; MEDIUM=0; LOW=0",
           "fi",
+          "# Only the approval job's own success counts, for a passing review of a change to the CI definition.",
+          "# A rejected, skipped or cancelled approval records the review with the change still unapproved.",
+          "approved=",
+          'if [ "${APPROVAL:-}" = success ] && [ "$VERDICT" = pass ] && [ "${CI_CHANGED:-0}" != 0 ]; then approved=yes; fi',
           'spell security review record --base "$BASE_SHA" --head "$HEAD_SHA" --branch "pull-$PR" --pr "$PR" \\',
           '  --binding "$BINDING" --scope "$SCOPE" --verdict "$VERDICT" --counts "$CRITICAL,$HIGH,$MEDIUM,$LOW" \\',
-          '  --author-access "$ACCESS" --tool ' + reviewer + ' --place ci --reviewer "$RUN" \\',
+          '  --author-access "$ACCESS" --tool ' + reviewer + ' --place ci --reviewer "$RUN" ${approved:+--ci-approved} \\',
           '  --ledger-out "$RUNNER_TEMP/ledger.json" || echo "The outcome could not be recorded."',
         ),
       },
@@ -405,12 +444,15 @@ const header = (reviewer: Reviewer, cli: string) => [
     + (reviewer === "claude" ? "CLAUDE_CODE_OAUTH_TOKEN." : "OPENAI_API_KEY."),
   "  4. The feed workflow (`" + feedWorkflow + "`) with a successful run on the default branch in the last 24 hours.",
   "  5. The job `" + gateCheckName + "` as a required check, once you have seen it work.",
+  "  6. Only if the project declares a CI definition: an environment named `" + approvalEnvironment + "` with the maintainer as",
+  "     required reviewer, no secret, and self-review allowed. A change to the declared paths waits there after its review.",
   "It installs " + cli + " from npm. That version must be published.",
   ...(reviewer === "codex" ? [
     "The codex reviewer needs an OpenAI API key, which is billed per use. It is not covered by a subscription.",
     "Arcane has not run this variant. Its review step follows the action's documentation only.",
   ] : []),
   "The evaluate and gate jobs hold no secret and no environment. Only the review job holds the model token.",
+  "The approve job holds no secret. It waits for the maintainer and then reads whether this run was approved.",
   "The pull request is read as Git objects or as files in `pr-head`. Nothing from it is executed.",
 ].map(line => "# " + line).join("\n") + "\n";
 
@@ -424,7 +466,7 @@ export function hostedGateTemplate(reviewer: Reviewer, version: string): string 
     permissions: {},
     concurrency: { group: "security-gate-" + pr("number"), "cancel-in-progress": true },
     env: { ARCANE_CLI: cli },
-    jobs: { evaluate: evaluate(), review: review(reviewer), gate: gate(reviewer) },
+    jobs: { evaluate: evaluate(), review: review(reviewer), approve: approve(), gate: gate(reviewer) },
   }, { lineWidth: 0, aliasDuplicateObjects: false });
 }
 

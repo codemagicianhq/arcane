@@ -94,6 +94,9 @@ outside contributor, an override of a failed review, and a change to the CI defi
 - The environment must let the maintainer approve runs of their own pull requests: leave "prevent
   self-review" off. Otherwise a maintainer who is the only approver can never pass a CI definition
   change of their own.
+- The approval job does not trust the environment to exist: after it is released, it asks the provider
+  whether this run was approved for `security-approval`, and fails when no approval is on record. An
+  environment created without a required reviewer therefore approves nothing.
 - The command has no line for this environment. Say that it is the maintainer's word.
 
 ## Failure cases
@@ -104,8 +107,8 @@ outside contributor, an override of a failed review, and a change to the CI defi
 - **A workflow line reads `not met` after the file is merged.** The file differs from what this Arcane
   version prints for the CLI version the file names. Print it again and commit it unchanged. Never edit
   the printed file by hand.
-- **The token line reads `not met`.** The gate's review job reports the secret's shape in its first
-  step without printing it. Relay the line's next action. Never ask to see the value.
+- **The token line reads `not met`.** The gate's review job reports the secret's shape in a step of
+  its own, before the review, without printing it. Relay the line's next action. Never ask to see the value.
 - **A step cannot be done on this plan.** Stop, say which step and why, and leave what is already done
   in place. Nothing in the earlier steps is harmful on its own.
 - **The maintainer stops midway.** The next run starts at Step 0 and skips what reads `met`.
