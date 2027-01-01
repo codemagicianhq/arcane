@@ -330,8 +330,10 @@ describe("backwards compatibility of the split", () => {
   // 42: spell-parallel-workers joined spells-build (2026-11-02, orchestrator and worker sessions
   //     that prepare disjoint slices in parallel and integrate them in order).
   // 43: spell-unattended-run joined spells-build (2026-11-06), bounded delivery orchestration.
+  // 45: spell-security-setup joined spells-build (2027-01-01), the step-by-step setup of the hosted
+  //     pull request security gate.
   it.each(["lite", "methodology"] as const)(
-    "%s still ships the 44 spells the monolith + spells-build/spells-delivery/spells-capture/spells-venture growth hold, in every format",
+    "%s still ships the 45 spells the monolith + spells-build/spells-delivery/spells-capture/spells-venture growth hold, in every format",
     (profileId) => {
       const files = getProfile(profileId).flatMap((c) => c.files);
       // LH-05: deliberately NOT derived from the registry -- see the comment
@@ -342,13 +344,13 @@ describe("backwards compatibility of the split", () => {
       // cases apart -- a registry-derived count cannot, since both look
       // identical from the registry's own point of view.
       // eslint-disable-next-line no-restricted-syntax
-      expect(files.filter((f) => f.startsWith(".arcane/spells/"))).toHaveLength(44);
+      expect(files.filter((f) => f.startsWith(".arcane/spells/"))).toHaveLength(45);
       // eslint-disable-next-line no-restricted-syntax
-      expect(files.filter((f) => f.startsWith(".github/prompts/"))).toHaveLength(44);
+      expect(files.filter((f) => f.startsWith(".github/prompts/"))).toHaveLength(45);
       // eslint-disable-next-line no-restricted-syntax
-      expect(files.filter((f) => f.startsWith(".claude/commands/"))).toHaveLength(44);
+      expect(files.filter((f) => f.startsWith(".claude/commands/"))).toHaveLength(45);
       // eslint-disable-next-line no-restricted-syntax
-      expect(files.filter((f) => f.startsWith(".agents/skills/"))).toHaveLength(44);
+      expect(files.filter((f) => f.startsWith(".agents/skills/"))).toHaveLength(45);
     },
   );
 

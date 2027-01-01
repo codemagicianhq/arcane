@@ -39,13 +39,13 @@ text{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mon
 <g id="r22"><text y="13.5"><tspan x="0" class="s0">$</tspan><tspan x="8.4" class="s1"> spell init --profile full</tspan></text></g>
 <g id="r23"><text y="13.5"><tspan x="0" class="s0">  ✦ Arcane v1.42.2</tspan></text></g>
 <g id="r24"><text y="13.5"><tspan x="0" class="s2">─</tspan><tspan x="16.8" class="s3">📦</tspan><tspan x="33.6" class="s3"> Profile: full</tspan></text></g>
-<g id="r25"><text y="13.5"><tspan x="0" class="s1">  ✨</tspan><tspan x="33.6" class="s1"> 45 Spells (Copilot, Claude Code, Codex) · 🤖</tspan><tspan x="411.6" class="s1"> 12 Agent Roles · 📋</tspan><tspan x="579.6" class="s1"> 25 Governance Docs · 🛡️</tspan><tspan x="781.2" class="s1"> 1 Agen</tspan></text></g>
+<g id="r25"><text y="13.5"><tspan x="0" class="s1">  ✨</tspan><tspan x="33.6" class="s1"> 46 Spells (Copilot, Claude Code, Codex) · 🤖</tspan><tspan x="411.6" class="s1"> 12 Agent Roles · 📋</tspan><tspan x="579.6" class="s1"> 25 Governance Docs · 🛡️</tspan><tspan x="781.2" class="s1"> 1 Agen</tspan></text></g>
 <g id="r26"><text y="13.5"><tspan x="0" class="s1">t Policies · 📄</tspan><tspan x="126" class="s1"> 3 Templates</tspan></text></g>
-<g id="r27"><text y="13.5"><tspan x="16.8" class="s4">▸</tspan><tspan x="25.2" class="s1"> ✨</tspan><tspan x="50.4" class="s1"> 45 Spells (Copilot, Claude Code, Codex)</tspan></text></g>
+<g id="r27"><text y="13.5"><tspan x="16.8" class="s4">▸</tspan><tspan x="25.2" class="s1"> ✨</tspan><tspan x="50.4" class="s1"> 46 Spells (Copilot, Claude Code, Codex)</tspan></text></g>
 <g id="r28"><text y="13.5"><tspan x="16.8" class="s4">▸</tspan><tspan x="25.2" class="s1"> 📋</tspan><tspan x="50.4" class="s1"> 25 Governance Docs</tspan></text></g>
 <g id="r29"><text y="13.5"><tspan x="16.8" class="s4">▸</tspan><tspan x="25.2" class="s1"> 🛡️</tspan><tspan x="50.4" class="s1"> 1 Agent Policies</tspan></text></g>
 <g id="r30"><text y="13.5"><tspan x="16.8" class="s4">▸</tspan><tspan x="25.2" class="s1"> 📄</tspan><tspan x="50.4" class="s1"> 3 Templates</tspan></text></g>
-<g id="r31"><text y="13.5"><tspan x="0" class="s2">✦</tspan><tspan x="16.8" class="s3">Initialized with profile &quot;full&quot; — 222 files installed</tspan></text></g>
+<g id="r31"><text y="13.5"><tspan x="0" class="s2">✦</tspan><tspan x="16.8" class="s3">Initialized with profile &quot;full&quot; — 226 files installed</tspan></text></g>
 <g id="r32"><text y="13.5"><tspan x="16.8" class="s5">Some setup questions were left unanswered. Answer them without a prompt with:</tspan></text></g>
 <g id="r33"><text y="13.5"><tspan x="16.8" class="s5">  spell update --role &lt;hub|consumer&gt; --tracking-mode &lt;internal|external&gt; --content-sensitivity &lt;st</tspan></text></g>
 <g id="r34"><text y="13.5"><tspan x="0" class="s5">andard|sensitive&gt; --push-policy &lt;open|guarded|blocked&gt;</tspan></text></g>

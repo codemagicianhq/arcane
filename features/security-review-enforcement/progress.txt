@@ -801,3 +801,12 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - Run against fixture repositories only. Arcane's own checkout has no gate or feed
   workflow yet, so the command there reports them as not met, which is correct today.
 - The private-repository rows of the matrix are inferred, as D11 says.
+
+## Iteration 14 (2027-01-01): SR-21, the setup spell
+
+- New spell `spell-security-setup` (spells-build). Ten steps, one per turn, each tied to the line of `spell security setup verify` that must read met. Files first (declaration, catalog, feed workflow, gate workflow), then the provider settings the maintainer makes (Actions policy, environment, branch limit, token, first feed run), the required check last.
+- Decision: the branch limit is its own step before the token, because an environment any branch can use hands the secret to a pull request's own workflow (observed in the SR-01 spike).
+- Decision: the approval environment is an optional step after the ten, named `security-approval`. SR-28 uses that name in the template. The verify command has no line for it, and the spell says so.
+- Decision: the spell does not write a threat model. Its first draft said the review spell does on its first run. I had not checked that and removed it.
+- Version: SR-21 ships in 1.42.2 with SR-20. The pull request carries one version for all its stories.
+- The literal spell count in test/docs-profile-registry-split.test.ts went from 44 to 45, and test/action-required.test.ts lists the new spell.

@@ -18,6 +18,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 ### Added
 
 - Security: `spell security setup verify` reports each requirement of the hosted pull request gate as met, not met or cannot check from here, with the next action and the support matrix row for the repository. It reads committed files and an optional facts file, and makes no network request.
+- Spells: `spell-security-setup` guides a maintainer through turning on the hosted pull request gate, one step per turn, running `spell security setup verify` after each. It states what the repository's plan can enforce before the first step, puts the environment's branch limit before the token and the required check last, never asks for a secret and never changes a setting.
 
 ### Changed
 
