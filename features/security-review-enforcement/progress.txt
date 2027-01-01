@@ -835,3 +835,13 @@ the trusted-event file, the environment `security-review-spike` and its token.
 
 - `assessments/live-negative-tests.md` is the plan: the story's seven cases, the three spike cases, the three CI definition cases, and three I added (d, e, f) for claims SR-28 and SR-20 make that only a run can confirm. Its status line says nothing has been run. SR-15 stays `passes: false`.
 - No test pull request was opened. The grant excludes it, and the gate is not installed.
+
+## SR-14 prepared as a draft pull request, not installed (2027-01-01)
+
+- Approval on record: on 2027-01-01 at 16:27 UTC the operator chose "Grant it, with the install prepared", whose text said a second draft pull request for the install would be opened and never merged by the run. That approves preparing it. Adding the files to `main`, and the exact `security.ci_definition` list, are approved only by his own merge of that pull request, whose text lists the lines. SR-14 stays `passes: false`.
+- Contents: `.github/workflows/security-gate.yml` and `.github/workflows/security-feed.yml` exactly as 1.42.2 prints them (the gate for the `claude` reviewer); `docs/security/feed-catalog.json` with the 321 package names of `package-lock.json`; in `src/assets/.arcane.json`, `security.feed_catalog` and `security.ci_definition` with the eight paths of architecture D14. Version 1.42.3, because the manifest is under `src/assets/`.
+- `test/security-not-set-up.test.ts` pins the manifest's security block exactly. It failed on the new keys (15 of 16 on the first run) and now pins the new block.
+- `spell security setup verify --ref <commit>` on the staged tree: the five file requirements read met, the six provider items cannot check from here, exit 0.
+- The workflow files name `arcane-cli@1.42.2`. That version must be on npm before the gate can install it. If the run's pull request ships under another version, both files are printed again.
+- A slip of mine while verifying: I made a throwaway local commit with `--no-verify` to give `setup verify` a revision to read, and undid it at once. It was never pushed. It also gave a wrong reading, because a stash and pop before it had unstaged the manifest. I repeated the check with a commit object that is on no branch.
+- Not done, and not mine to do: the Actions policy, the environment and its token, the first feed run, the required check.

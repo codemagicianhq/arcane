@@ -1,0 +1,413 @@
+# Arcane's hosted pull request gate. Printed by `spell security template github-pr-hosted --reviewer claude`.
+# Printing it installs nothing. Before it can work, the repository needs:
+#   1. This file on the default branch. It runs from there, never from a pull request.
+#   2. An Actions policy that allows the pull_request_target event for this one file.
+#   3. An environment named `security-review`, limited to the default branch, holding the secret CLAUDE_CODE_OAUTH_TOKEN.
+#   4. The feed workflow (`security-feed.yml`) with a successful run on the default branch in the last 24 hours.
+#   5. The job `Security review gate` as a required check, once you have seen it work.
+#   6. Only if the project declares a CI definition: an environment named `security-approval` with the maintainer as
+#      required reviewer, no secret, and self-review allowed. A change to the declared paths waits there after its review.
+# It installs arcane-cli@1.42.2 from npm. That version must be published.
+# The evaluate and gate jobs hold no secret and no environment. Only the review job holds the model token.
+# The approve job holds no secret. It waits for the maintainer and then reads whether this run was approved.
+# The pull request is read as Git objects or as files in `pr-head`. Nothing from it is executed.
+name: Security review gate
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+permissions: {}
+concurrency:
+  group: security-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  ARCANE_CLI: arcane-cli@1.42.2
+jobs:
+  evaluate:
+    name: "Security gate: evaluate"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      binding: ${{ steps.decide.outputs.binding }}
+      scope: ${{ steps.decide.outputs.scope }}
+      blockers: ${{ steps.decide.outputs.blockers }}
+      review: ${{ steps.decide.outputs.review }}
+      threat_model: ${{ steps.decide.outputs.threat_model }}
+      ci_changed: ${{ steps.decide.outputs.ci_changed }}
+      access: ${{ steps.access.outputs.access }}
+      feed: ${{ steps.feed.outputs.artifact }}
+    steps:
+      - name: Install the pinned Arcane CLI
+        run: |
+          npm install --global --ignore-scripts "$ARCANE_CLI"
+      - id: feed
+        name: Take the advisory feed from the feed workflow's run on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          FEED_WORKFLOW: security-feed.yml
+          FEED_ARTIFACT: ""
+        run: |
+          set -euo pipefail
+          if [ -z "$FEED_ARTIFACT" ]; then
+            run=$(gh api "repos/$REPO/actions/workflows/$FEED_WORKFLOW/runs?branch=$DEFAULT_BRANCH&status=success&per_page=20" \
+              | jq -r --arg repo "$REPO" --arg branch "$DEFAULT_BRANCH" '[.workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == $branch and .conclusion == "success" and (.event == "schedule" or .event == "workflow_dispatch"))][0].id // empty')
+            [ -n "$run" ] || { echo "No successful scheduled or manual run of the feed workflow on the default branch of this repository."; exit 1; }
+            FEED_ARTIFACT=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \
+              | jq -r --arg name "security-feed" '[.artifacts[] | select(.name == $name and .expired == false)][0].id // empty')
+          fi
+          printf '%s' "$FEED_ARTIFACT" | grep -Eqx '[0-9]{1,20}' || { echo "No feed artifact."; exit 1; }
+          digest=$(gh api "repos/$REPO/actions/artifacts/$FEED_ARTIFACT" --jq .digest)
+          gh api "repos/$REPO/actions/artifacts/$FEED_ARTIFACT/zip" > "$RUNNER_TEMP/feed.zip"
+          [ "sha256:$(sha256sum "$RUNNER_TEMP/feed.zip" | cut -d' ' -f1)" = "$digest" ] || { echo "The feed artifact does not match its digest."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/feed" "$RUNNER_TEMP/store" "$RUNNER_TEMP/reviews"
+          unzip -o -q "$RUNNER_TEMP/feed.zip" feed.json -d "$RUNNER_TEMP/feed"
+          echo "artifact=$FEED_ARTIFACT" >> "$GITHUB_OUTPUT"
+      - name: Fetch the pull request as Git objects, with no checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/pr"
+          cd "$RUNNER_TEMP/pr"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags "$SERVER/$REPO.git" "$BASE_SHA" "$HEAD_SHA"
+          git update-ref --no-deref HEAD "$HEAD_SHA"
+      - id: access
+        name: Ask GitHub for the author's permission on this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        run: |
+          set -uo pipefail
+          access=outside
+          if [ "$AUTHOR_TYPE" = User ] && printf '%s' "$AUTHOR" | grep -Eqx '[A-Za-z0-9-]{1,39}'; then
+            permission=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || true)
+            case "$permission" in admin|maintain|write) access=write ;; esac
+          fi
+          echo "access=$access" >> "$GITHUB_OUTPUT"
+          echo "Author access: $access"
+      - id: decide
+        name: Evaluate the change
+        working-directory: ${{ runner.temp }}/pr
+        env:
+          ARCANE_SECURITY_REPOSITORY: ${{ github.repository_id }}
+          ARCANE_SECURITY_FEED: ${{ runner.temp }}/feed/feed.json
+          ARCANE_SECURITY_STORE: ${{ runner.temp }}/store
+          ARCANE_SECURITY_REVIEWS: ${{ runner.temp }}/reviews
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          ACCESS: ${{ steps.access.outputs.access }}
+        run: |
+          set -uo pipefail
+          result=$(spell security readiness --base "$BASE_SHA" --head "$HEAD_SHA" --branch "pull-$PR" || true)
+          binding=$(jq -r '.binding // empty' <<<"$result")
+          scope=$(jq -r '.scope // empty' <<<"$result")
+          blockers=$(jq -r '(.blockers // ["unavailable"]) | join(",")' <<<"$result")
+          ci_changed=$(jq -r '.ci_definition_changed // 0' <<<"$result")
+          printf '%s' "$binding" | grep -Eqx '[0-9a-f]{64}' || { echo "The evaluator returned no binding."; exit 1; }
+          printf '%s' "$scope" | grep -Eqx 'none|focused|full' || { echo "Scope rejected."; exit 1; }
+          printf '%s' "$blockers" | grep -Eqx '([a-z-]+(,[a-z-]+)*)?' || { echo "Blockers rejected."; exit 1; }
+          printf '%s' "$ci_changed" | grep -Eqx '[0-9]{1,6}' || { echo "Count rejected."; exit 1; }
+          # The review runs only when nothing but the review, and the approval of a CI definition change, is missing.
+          review=false
+          case ",$blockers," in *,review-required,*)
+            rest=$(printf '%s' "$blockers" | tr ',' '\n' | grep -Evx 'review-required|ci-approval-required' || true)
+            if [ -z "$rest" ] && [ "$ACCESS" = write ]; then review=true; fi ;;
+          esac
+          # The threat model's path comes from the evidence file. Anything but a plain path is replaced.
+          model=$(jq -r '.model.path // "generic"' "$ARCANE_SECURITY_STORE/pr-$binding.json" 2>/dev/null || echo generic)
+          printf '%s' "$model" | grep -Eqx '[A-Za-z0-9._/-]{1,200}' || model=generic
+          { echo "binding=$binding"; echo "scope=$scope"; echo "blockers=$blockers"; echo "review=$review";
+            echo "threat_model=$model"; echo "ci_changed=$ci_changed"; } >> "$GITHUB_OUTPUT"
+          echo "scope=$scope blockers=$blockers review=$review"
+          if [ "$ACCESS" != write ]; then
+            echo "::notice::The author has no write access here. The deterministic checks ran. The security review of this pull request needs the maintainer."
+          fi
+          if [ "$ci_changed" != 0 ]; then
+            {
+              echo "### This pull request changes the CI definition"
+              echo "It needs the maintainer's approval for this head commit. Changed paths (at most 50):"
+              # A path is text the author chose: cut to plain characters and shown as code.
+              jq -r '.ci_definition[:50][]' "$ARCANE_SECURITY_STORE/pr-$binding.json" | tr -c 'A-Za-z0-9._/\n-' '?' | cut -c1-200 | sed 's/^/- `/; s/$/`/'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+  review:
+    name: "Security gate: review"
+    needs: evaluate
+    if: needs.evaluate.outputs.review == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: security-review
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+    outputs:
+      verdict: ${{ steps.check.outputs.verdict }}
+      scope: ${{ steps.check.outputs.scope }}
+      critical: ${{ steps.check.outputs.critical }}
+      high: ${{ steps.check.outputs.high }}
+      medium: ${{ steps.check.outputs.medium }}
+      low: ${{ steps.check.outputs.low }}
+    steps:
+      - name: Check out the target branch (the trusted side)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Fetch the pull request as data
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr-head
+          persist-credentials: false
+      - name: Say whether the token arrived, without printing it
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "token_present=false"; exit 1; fi
+          echo "token_present=true"
+          case "$TOKEN" in sk-ant-oat*) echo "token_kind=subscription" ;; sk-ant-api*) echo "token_kind=api_key" ;; sk-*) echo "token_kind=key" ;; *) echo "token_kind=unrecognised" ;; esac
+          case "$TOKEN" in *[[:space:]]*) echo "token_has_whitespace=true"; exit 1 ;; *) echo "token_has_whitespace=false" ;; esac
+      - name: Install the pinned Arcane CLI
+        run: |
+          npm install --global --ignore-scripts "$ARCANE_CLI"
+      - id: contract
+        name: Fill the reviewer's prompt from the target branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEMANDED: ${{ needs.evaluate.outputs.scope }}
+          MODEL: ${{ needs.evaluate.outputs.threat_model }}
+        run: |
+          set -euo pipefail
+          # The list of changed files is data for the reviewer. It sits outside the pull request's directory.
+          mkdir -p review-input
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' > review-input/changed-files.txt
+          prompt=$(cat .arcane/security/review-prompt.md)
+          prompt=${prompt//'{{pull_request_dir}}'/pr-head}
+          prompt=${prompt//'{{base_sha}}'/$BASE_SHA}
+          prompt=${prompt//'{{head_sha}}'/$HEAD_SHA}
+          prompt=${prompt//'{{changed_files}}'/review-input/changed-files.txt}
+          prompt=${prompt//'{{scope}}'/$DEMANDED}
+          prompt=${prompt//'{{threat_model}}'/$MODEL}
+          prompt+=$'\n\nInclude coverage even for a clean review. Copy the exact base and head commit IDs. Give each check a status of pass, fail, incomplete or n/a. Report missing evidence as incomplete. Include a finding for a failed check. Do not include private notes.'
+          printf '%s\n' "$prompt" > "$RUNNER_TEMP/prompt.md"
+          jq -c --argjson coverage '{"type":"object","additionalProperties":false,"required":["base","head","checks"],"properties":{"base":{"type":"string","pattern":"^[a-f0-9]{40}$"},"head":{"type":"string","pattern":"^[a-f0-9]{40}$"},"checks":{"type":"object","additionalProperties":false,"required":["A01 Access control","A02 Cryptography","A03 Injection","A04 Design","A05 Configuration","A06 Components","A07 Authentication","A08 Integrity","A09 Logging","A10 Server-side requests","Prompt injection","Output handling","Excessive authority","Secrets in context","Tool exposure","Tool trust"],"properties":{"A01 Access control":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A02 Cryptography":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A03 Injection":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A04 Design":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A05 Configuration":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A06 Components":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A07 Authentication":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A08 Integrity":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A09 Logging":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"A10 Server-side requests":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Prompt injection":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Output handling":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Excessive authority":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Secrets in context":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Tool exposure":{"type":"string","enum":["pass","fail","incomplete","n/a"]},"Tool trust":{"type":"string","enum":["pass","fail","incomplete","n/a"]}}}}}' '.required += ["coverage"] | .properties.coverage = $coverage' .arcane/security/review-answer.schema.json > "$RUNNER_TEMP/review-schema.json"
+          mark="ARCANE_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          { echo "prompt<<$mark"; printf '%s\n' "$prompt"; echo "$mark";
+            echo "schema=$(cat "$RUNNER_TEMP/review-schema.json")"; } >> "$GITHUB_OUTPUT"
+      - id: model
+        name: Review
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          display_report: "false"
+          show_full_output: "false"
+          prompt: ${{ steps.contract.outputs.prompt }}
+          claude_args: |
+            --add-dir pr-head
+            --permission-mode default
+            --setting-sources user
+            --allowedTools "Read,Grep,Glob"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,ListAgents,ReportFindings,ScheduleWakeup,SendMessage,Skill,TaskStop,ToolSearch,Workflow"
+            --max-turns 40
+            --json-schema '${{ steps.contract.outputs.schema }}'
+      - id: check
+        name: Check the answer, publish the findings, pass on six values
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          CLAUDE_EXECUTION_FILE: ${{ steps.model.outputs.execution_file }}
+          DEMANDED: ${{ needs.evaluate.outputs.scope }}
+        run: |
+          set -uo pipefail
+          umask 077
+          if [ -f "${CLAUDE_EXECUTION_FILE:-}" ] &&
+             jq -cse 'select(length == 1) | .[0] | select(type == "array") | last
+               | select(.type == "result" and .subtype == "success" and .is_error == false)
+               | .structured_output | select(type == "object")' 2>/dev/null < "$CLAUDE_EXECUTION_FILE" > "$RUNNER_TEMP/answer.json" &&
+             values=$(spell security review check --answer "$RUNNER_TEMP/answer.json" --sarif-out "$RUNNER_TEMP/findings.sarif" \
+              --root pr-head --base "$BASE_SHA" --commit "$HEAD_SHA" --ref "refs/pull/$PR/head" --upload-out "$RUNNER_TEMP/upload.json" 2>/dev/null) \
+              && [ -n "$values" ]; then
+            gh api -X POST "repos/$REPO/code-scanning/sarifs" --input "$RUNNER_TEMP/upload.json" > /dev/null \
+              || { echo "The findings could not be published."; exit 1; }
+            printf '%s\n' "$values" >> "$GITHUB_OUTPUT"
+          else
+            { echo "verdict=incomplete"; echo "scope=$DEMANDED"; echo "critical=0"; echo "high=0"; echo "medium=0"; echo "low=0"; } >> "$GITHUB_OUTPUT"
+            echo "The answer was missing or refused. Recorded as incomplete."
+          fi
+  approve:
+    name: "Security gate: approve the CI definition change"
+    needs:
+      - evaluate
+      - review
+    if: needs.evaluate.outputs.ci_changed != '0' && needs.review.outputs.verdict == 'pass'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: security-approval
+    permissions:
+      actions: read
+    steps:
+      - name: Confirm that the maintainer approved this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          ENVIRONMENT: security-approval
+        run: |
+          set -uo pipefail
+          approvals=$(gh api "repos/$REPO/actions/runs/$RUN/approvals" 2>/dev/null) || { echo "The approvals of this run could not be read."; exit 1; }
+          jq -e --arg name "$ENVIRONMENT" 'type == "array" and any(.[]; .state == "approved" and any(.environments[]?; .name == $name))' <<<"$approvals" > /dev/null \
+            || { echo "No approval of this run is recorded for the environment. Is a required reviewer set on it?"; exit 1; }
+          echo "The maintainer approved this head commit's change to the CI definition."
+  gate:
+    name: Security review gate
+    needs:
+      - evaluate
+      - review
+      - approve
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Stop when the evaluation did not finish
+        if: needs.evaluate.result != 'success'
+        run: |
+          echo "The evaluation did not finish, so nothing can be decided."
+          exit 1
+      - name: Install the pinned Arcane CLI
+        run: |
+          npm install --global --ignore-scripts "$ARCANE_CLI"
+      - name: Take the advisory feed from the feed workflow's run on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          FEED_WORKFLOW: security-feed.yml
+          FEED_ARTIFACT: ${{ needs.evaluate.outputs.feed }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FEED_ARTIFACT" ]; then
+            run=$(gh api "repos/$REPO/actions/workflows/$FEED_WORKFLOW/runs?branch=$DEFAULT_BRANCH&status=success&per_page=20" \
+              | jq -r --arg repo "$REPO" --arg branch "$DEFAULT_BRANCH" '[.workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == $branch and .conclusion == "success" and (.event == "schedule" or .event == "workflow_dispatch"))][0].id // empty')
+            [ -n "$run" ] || { echo "No successful scheduled or manual run of the feed workflow on the default branch of this repository."; exit 1; }
+            FEED_ARTIFACT=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \
+              | jq -r --arg name "security-feed" '[.artifacts[] | select(.name == $name and .expired == false)][0].id // empty')
+          fi
+          printf '%s' "$FEED_ARTIFACT" | grep -Eqx '[0-9]{1,20}' || { echo "No feed artifact."; exit 1; }
+          digest=$(gh api "repos/$REPO/actions/artifacts/$FEED_ARTIFACT" --jq .digest)
+          gh api "repos/$REPO/actions/artifacts/$FEED_ARTIFACT/zip" > "$RUNNER_TEMP/feed.zip"
+          [ "sha256:$(sha256sum "$RUNNER_TEMP/feed.zip" | cut -d' ' -f1)" = "$digest" ] || { echo "The feed artifact does not match its digest."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/feed" "$RUNNER_TEMP/store" "$RUNNER_TEMP/reviews"
+          unzip -o -q "$RUNNER_TEMP/feed.zip" feed.json -d "$RUNNER_TEMP/feed"
+          echo "artifact=$FEED_ARTIFACT" >> "$GITHUB_OUTPUT"
+      - name: Fetch the pull request as Git objects, with no checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/pr"
+          cd "$RUNNER_TEMP/pr"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch -q --no-tags "$SERVER/$REPO.git" "$BASE_SHA" "$HEAD_SHA"
+          git update-ref --no-deref HEAD "$HEAD_SHA"
+      - id: record
+        name: Record the review's outcome
+        if: needs.evaluate.outputs.review == 'true'
+        working-directory: ${{ runner.temp }}/pr
+        env:
+          ARCANE_SECURITY_REPOSITORY: ${{ github.repository_id }}
+          ARCANE_SECURITY_FEED: ${{ runner.temp }}/feed/feed.json
+          ARCANE_SECURITY_STORE: ${{ runner.temp }}/store
+          ARCANE_SECURITY_REVIEWS: ${{ runner.temp }}/reviews
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          BINDING: ${{ needs.evaluate.outputs.binding }}
+          DEMANDED: ${{ needs.evaluate.outputs.scope }}
+          ACCESS: ${{ needs.evaluate.outputs.access }}
+          RUN: ${{ github.run_id }}
+          RESULT: ${{ needs.review.result }}
+          APPROVAL: ${{ needs.approve.result }}
+          CI_CHANGED: ${{ needs.evaluate.outputs.ci_changed }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          SCOPE: ${{ needs.review.outputs.scope }}
+          CRITICAL: ${{ needs.review.outputs.critical }}
+          HIGH: ${{ needs.review.outputs.high }}
+          MEDIUM: ${{ needs.review.outputs.medium }}
+          LOW: ${{ needs.review.outputs.low }}
+        run: |
+          set -uo pipefail
+          if [ "$RESULT" != success ] || ! printf '%s' "$VERDICT" | grep -Eqx 'pass|fail|incomplete'; then
+            VERDICT=incomplete; SCOPE=$DEMANDED; CRITICAL=0; HIGH=0; MEDIUM=0; LOW=0
+          fi
+          # Only the approval job's own success counts, for a passing review of a change to the CI definition.
+          # A rejected, skipped or cancelled approval records the review with the change still unapproved.
+          approved=
+          if [ "${APPROVAL:-}" = success ] && [ "$VERDICT" = pass ] && [ "${CI_CHANGED:-0}" != 0 ]; then approved=yes; fi
+          spell security review record --base "$BASE_SHA" --head "$HEAD_SHA" --branch "pull-$PR" --pr "$PR" \
+            --binding "$BINDING" --scope "$SCOPE" --verdict "$VERDICT" --counts "$CRITICAL,$HIGH,$MEDIUM,$LOW" \
+            --author-access "$ACCESS" --tool claude --place ci --reviewer "$RUN" ${approved:+--ci-approved} \
+            --ledger-out "$RUNNER_TEMP/ledger.json" || echo "The outcome could not be recorded."
+      - name: Post the counts-only record on the pull request
+        if: needs.evaluate.outputs.review == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          [ -s "$RUNNER_TEMP/ledger.json" ] || exit 0
+          jq -n --rawfile record "$RUNNER_TEMP/ledger.json" '{body: ("<!-- arcane-security-review -->\n```json\n" + $record + "```\n")}' \
+            | gh api -X POST "repos/$REPO/issues/$PR/comments" --input - > /dev/null || echo "The record could not be posted."
+      - name: Decide
+        working-directory: ${{ runner.temp }}/pr
+        env:
+          ARCANE_SECURITY_REPOSITORY: ${{ github.repository_id }}
+          ARCANE_SECURITY_FEED: ${{ runner.temp }}/feed/feed.json
+          ARCANE_SECURITY_STORE: ${{ runner.temp }}/store
+          ARCANE_SECURITY_REVIEWS: ${{ runner.temp }}/reviews
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          ACCESS: ${{ needs.evaluate.outputs.access }}
+        run: |
+          set -uo pipefail
+          result=$(spell security readiness --base "$BASE_SHA" --head "$HEAD_SHA" --branch "pull-$PR")
+          status=$?
+          jq -r '"ready=\(.ready) scope=\(.scope) blockers=\((.blockers // []) | join(","))"' <<<"$result"
+          if [ "$ACCESS" != write ]; then
+            echo "The author has no write access here. The security review of this pull request needs the maintainer."
+          fi
+          exit "$status"

@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.42.3] - 2027-01-01
+
+### Changed
+
+- Arcane's own repository: the hosted pull request gate and the advisory feed workflow are added as printed by 1.42.2, with a catalog of the 321 public packages in the lockfile. The manifest declares the catalog (`security.feed_catalog`) and the paths that define CI (`security.ci_definition`). Nothing is required by this: the gate is not a required check, and it cannot run until the maintainer has allowed its event and created its environment.
+
 ## [1.42.2] - 2027-01-01
 
 ### Added
