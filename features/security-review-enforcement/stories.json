@@ -269,9 +269,9 @@
         "Doc lint and drift checks pass"
       ],
       "priority": 16,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "2027-01-01: ARC-066 and ARC-067 in DECISIONS.md with options, decision, rationale and known limits, both in the index; ARC-067 cites ARC-071 and states what was observed and what is not prevented in D4's words. The statuses of ARC-068, ARC-069 and ARC-071 were brought up to date (each said a part was not built that now is). PLAN.md has the section 'The hosted gate is the recommended setup' with the ten steps and the support matrix. The threat model template has a section naming the gate workflow, the two environments, the model provider and the CI definition guard with its limits. test/security-gate-docs.test.ts (3 tests) checks these against the names the code exports. check:citations, check:stale-claims, check:followups and check:adr-references pass. README: it has no description of the security check to update; only its generated spell list changed (SR-21). Not done: nobody but the author has read the two records."
     },
     {
       "id": "SR-14",

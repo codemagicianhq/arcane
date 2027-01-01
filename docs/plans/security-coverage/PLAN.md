@@ -196,6 +196,35 @@ All examples use synthetic data. These tests exercise the local evaluator and te
 
 `spell security setup verify [--facts <file>] [--ref <revision>]` reports each requirement of the hosted gate as `met`, `not met` or `cannot check from here`, with the next action, and prints the row of the support matrix that applies. From the committed files it checks the declaration, the threat model, the feed catalog, and that the gate and feed workflows equal what this CLI prints for the CLI version they name. It makes no network request. What only the provider knows (the event policy, the environment and its branch limit, the token's shape, the required check, the age of the last feed run, the repository's visibility and plan) comes from a facts file the caller fills in. A requirement nobody stated is `cannot check from here`, never `met`. The exit code is 0 when nothing it checked is missing, so a run with no facts file passes on the committed files alone and says how many requirements it could not check. A blocked `spell security readiness` in a project that declares the check with no feed configured names this command.
 
+### The hosted gate is the recommended setup
+
+For a repository on GitHub, the hosted gate (ARC-066, ARC-067) is the setup to use. The two unscheduled templates above stay for projects that run their own trusted runners. The difference is who can write what the check trusts: under the hosted gate no agent session can, because the review, its record and the check are all produced by a workflow that is read from the default branch.
+
+What a project needs, in the order `spell-security-setup` gives it, one step per turn:
+
+1. The declaration and the threat model in the manifest: `"security": { "readiness": "required", "threat_model": "<path>" }`.
+2. A committed catalog of public package names, named as `security.feed_catalog`.
+3. `.github/workflows/security-feed.yml`, as `spell security template github-feed --catalog <path>` prints it.
+4. `.github/workflows/security-gate.yml`, as `spell security template github-pr-hosted` prints it.
+5. An Actions policy that allows `pull_request_target` for the gate's workflow file only.
+6. The environment `security-review`.
+7. That environment limited to the default branch, before any secret is in it.
+8. The model token, entered by the maintainer as that environment's secret.
+9. One successful run of the feed workflow.
+10. `Security review gate` as a required check, added last, after the gate has been seen to work.
+
+Optional: the environment `security-approval`, with the maintainer as required reviewer, no secret and self-review allowed. A project that declares `security.ci_definition` needs it, because a change to a declared path waits there after its review (ARC-071).
+
+`spell security setup verify` reports each of these as `met`, `not met` or `cannot check from here`. Arcane changes no setting and asks for no secret: steps 5 to 10 are the maintainer's.
+
+| Repository | Plan | Can the gate be required? | Reviewing provider |
+| --- | --- | --- | --- |
+| Public | Any (observed on GitHub Free) | Yes, with an Actions policy, a ruleset and an environment | Claude on a subscription token (observed to run). Codex needs an API key, which is billed, and has not been run. Copilot as the reviewer is not built. Dependabot pull requests are refused until one is observed. |
+| Private | Pro, Team, Enterprise | Yes (inferred from the plan pages, not observed) | The same. Findings need another sink unless code scanning is licensed. |
+| Private | Free | No. The review can run and nothing can require it. | The same |
+
+What the hosted gate does not do: it does not stop a repository administrator from changing the rules, it does not stop a session on the maintainer's own machine that uses their login, and it does not make the model's verdict correct. ARC-067 lists what was observed and what is only claimed. As of 2027-01-01 the gate is not installed in Arcane's own repository and the template has not run on GitHub as a whole.
+
 Run these definitions only under trusted policy control on ephemeral isolated agents. Keep the trusted CLI and workflow definition outside contributor control. Never expose protected feeds or review stores to arbitrary PR code. Restrict evidence writes and keep review mounts read-only. Fork execution requires a separately isolated trusted setup.
 
 The shared spell fragment covers authoring, synchronization, review updates, completion and raw CLI, MCP and REST fallbacks. It does not intercept independent provider commands. Provider enforcement requires installing and requiring the checks separately. No active workflow, schedule, provider policy, vote, merge or publication is created here.

@@ -819,3 +819,14 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - Decision: verdict pass only. The story says "the review did not fail". An incomplete review cannot pass the check either, so asking for an approval there would only be noise.
 - Correction (my error in SR-20): the setup command's token line said the review job reports the secret's shape "in its first step". It is the third step. The text now says "in a step of its own, before the review". The spell had the same wording and is corrected too.
 - The rendered file's header gained a sixth item (the approval environment) and a line about the approve job. Any gate file printed by an earlier version differs from what this version prints, which `spell security setup verify` reports as not met. No repository has the file installed yet.
+
+## Iteration 16 (2027-01-01): SR-13, decisions and documentation
+
+- ARC-066 (where the gate runs, guided setup, support matrix) and ARC-067 (the review inside the trusted workflow, four jobs, one secret, what is prevented and what is only claimed, providers) are in DECISIONS.md and its index. Dated 2027-01-01; the operator's confirmation they record is revision 6, 2026-12-30.
+- ARC-067's job table has four jobs, not the three of architecture D3, because SR-28 added `approve`.
+- Three older records said a part was not built that now is (ARC-068 the commands, ARC-069 the workflow, ARC-071 the approval job). Their status lines are updated. ARC-071's sentence "That job does not exist yet" now names the job and says its approvals read is unobserved.
+- PLAN.md: a new section states the hosted gate as the recommended setup, the ten steps in the setup spell's order, the optional approval environment and the support matrix.
+- Threat model template (shipped to installed projects): a section for the hosted gate. It names the model provider as a party that receives what the review reads, which for a private repository is a disclosure the maintainer decides on. It lists the maintainer's own account as not mitigated.
+- README: the story says to update it where it describes the security check. It does not describe it anywhere (searched for "security"), so nothing was changed by hand. Its generated spell list gained the setup spell in SR-21.
+- Correction: the run record and my notes listed ARC-070 under this story. ARC-070 belongs to the deferred story for D13 and is not written.
+- Not done: an independent read of the two records. The operator reads them in the pull request.

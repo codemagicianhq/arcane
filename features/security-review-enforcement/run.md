@@ -22,7 +22,7 @@ Completion stage: draft pull requests, green on the required checks, for the ope
 | 1 | SR-20 | `spell security setup verify`; SR-01 closed in the records | first |
 | 2 | SR-21 | `spell-security-setup`, one step at a time | first |
 | 3 | SR-28 | The approval job for CI definition changes in the gate template | first |
-| 4 | SR-13 | ARC-066, ARC-067, ARC-070, the plan, the threat model, the README | first |
+| 4 | SR-13 | ARC-066, ARC-067, the plan, the threat model, the README | first |
 | 5 | SR-14 | The install, prepared: rendered workflow files, catalog, manifest lines | second, never merged by the run |
 | 6 | SR-15 | The written test plan only | first or second, as a file |
 
@@ -58,6 +58,7 @@ SR-28 was moved ahead of SR-14 by the agent's recommendation, stated in the plan
 
 | Time (UTC) | Checkpoint |
 | --- | --- |
+| 2027-01-01 17:32 | SR-20 (73ace78), SR-21 (313bbd3) and SR-28 (13cf7f0) are committed and pushed to draft pull request 623, each after 16 of 16 local commands. SR-13 is written. Correction: this file first listed ARC-070 under SR-13. That was the agent's error; ARC-070 belongs to the deferred story for D13 and is not written in this run. |
 | 2027-01-01 17:06 | Grant recorded. SR-20 is built and uncommitted in the working tree: 16 of 16 local commands passed on it before the changelog date moved to today; `check:changelog` and `check:version-bump` were re-run after. |
 
 ## Handoff
