@@ -221,9 +221,9 @@
         "The version is bumped per spell-bump and CHANGELOG.md has an entry"
       ],
       "priority": 13,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-readiness.test.ts, 'tells an authoring session that the hosted gate reviews and that it never records a review', plus the two existing fragment tests and npm run check:self-host-parity. The wording has not been followed by a session against a live gate: none is installed."
     },
     {
       "id": "SR-20",

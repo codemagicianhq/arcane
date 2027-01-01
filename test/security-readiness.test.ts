@@ -175,6 +175,25 @@ it("shares the same guard across spell and raw provider paths", async () => {
   expect(fragment).toContain("direct `gh` and `az`");
 });
 
+it("tells an authoring session that the hosted gate reviews and that it never records a review", async () => {
+  const base = "src/assets/.arcane/spells/";
+  const fragment = await readFile(base + "_fragments/pr-readiness.md", "utf8");
+  // The old instruction to record is gone, with or without the hosted gate.
+  expect(fragment).not.toContain("Record the review against the exact returned binding");
+  expect(fragment).toContain("An authoring session never records a review of its own change");
+  expect(fragment).toContain("never run `spell security review record`");
+  expect(fragment).toContain("a job named `Security review gate` on the `pull_request_target` event");
+  expect(fragment).toContain("Read that from the default branch, never from the pull request");
+  expect(fragment).toContain("fix what the gate shows on the lines the pull request added");
+  expect(fragment).toContain("wait for the maintainer's approval");
+  // The local check stays for projects without the hosted gate.
+  expect(fragment).toContain("for a project that runs `spell security readiness` without the hosted gate");
+  expect(await readFile(base + "spell-security-review.md", "utf8")).toContain("a review run in a session is advisory");
+  const close = await readFile(base + "spell-close-session.md", "utf8");
+  expect(close).toContain("spell security ledger sync --comments <file>");
+  expect(close).toContain("commit them alone on their own branch");
+});
+
 it("catches removed authentication checks and distinguishes skipped and unlocked roots", async () => {
   opts.base = await commit("main.ts", "requireAuth(user);");
   opts.head = await commit("main.ts", "return true;");

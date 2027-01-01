@@ -13,6 +13,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.42.1] - 2026-12-31
+
+### Changed
+
+- Spells: where a project runs the hosted pull request gate, the authoring session no longer runs or records a security review. It opens the pull request, reads the gate's result and fixes what the gate shows. The local `spell security readiness` instructions stay for projects without the hosted gate. `spell-security-review` says a session review is advisory under the hosted gate, and `spell-close-session` runs `spell security ledger sync` after a merge.
+
 ## [1.42.0] - 2026-12-31
 
 ### Added

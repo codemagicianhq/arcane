@@ -723,3 +723,45 @@ the trusted-event file, the environment `security-review-spike` and its token.
   what the gate said, never evidence, which is what ARC-068 already states.
 - Nothing fetches the comments. The caller does, and the plan gives one `gh api` line.
   Nothing schedules the sync either; SR-12's spells decide who runs it and when.
+
+## Iteration 12 (2026-12-31): SR-12, the spells
+### Built
+- `_fragments/pr-readiness.md` opens with a section for a project that runs the hosted
+  gate: the session is the author, it never runs `spell security review record`, never
+  posts the gate's marker, never approves a waiting run; it opens the pull request, reads
+  the `Security review gate` check and the counts comment after every push, and fixes what
+  the gate shows. A CI definition change and an outside author wait for the maintainer.
+  The local `spell security readiness` text follows, unchanged except for one sentence:
+  "Record the review against the exact returned binding in protected storage" became a
+  statement that the reviewer records it and an authoring session never does.
+- The fragment is expanded into eight spells and `governance/git-conventions.md`
+  (`npm run fix:self-host-parity`: 9 fragments, 10 copies).
+- `spell-security-review`: a session review is advisory under the hosted gate.
+  `spell-close-session` step 10: the ledger sync after a merge, committed alone.
+### Decisions the story did not make
+- How a session knows the hosted gate is there: a workflow on the default branch with a job
+  named `Security review gate` on `pull_request_target`. Read from the default branch. No
+  manifest key was added for it.
+- Under the hosted gate the session is not told to hold the pull request in draft. The
+  required check blocks the merge; the session must not request approval or complete
+  until the check is green on the current head.
+- The one changed sentence also applies without the hosted gate. That is the brief's rule
+  (the author session must not produce the evidence that gates its own change), now in
+  the spell text for both cases. It forbids nothing the evaluator enforces: a session
+  with write access to a local store can still record. It is an instruction, not a control.
+### Not checked
+- No session has followed this text against a live gate, because no gate is installed
+  (SR-14). SR-16, the 31-fix run, is the first real use.
+- I did not regenerate client wrappers by hand; `check:self-host-parity` passing is the
+  evidence that the copies match.
+### Rebuilt over main (2026-12-31)
+- Before this story was committed, main gained pull requests 620 and 621 from other
+  sessions (versions 1.41.0 and 1.42.0). 621 rewrote step 8 of `spell-security-review`,
+  the paragraph this story edited, and added a "Local PR" path in which a session runs
+  `spell security review check` and an authorized local `spell security review record`.
+  This story now adds a "Hosted gate" line under it: under the hosted gate that path does
+  not apply and a session never records. It ships as 1.42.1.
+- 621 also changed the hosted gate template (SR-09): the review job reads Claude's answer
+  from the action's execution file instead of its `structured_output` output, and the
+  answer schema gains a `coverage` block. I read that change and did not write it. The
+  shape of the execution file's last entry is unobserved; a mismatch records `incomplete`.
