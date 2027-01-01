@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.42.2] - 2027-01-01
+## [1.42.3] - 2027-01-01
 
 ### Added
 
@@ -25,6 +25,12 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 ### Changed
 
 - Security: when `spell security readiness` cannot run in a project that declares the check and has no feed configured, its result carries a message that names `spell security setup verify`.
+## [1.42.2] - 2027-01-01
+
+### Fixed
+
+- Release builds now include a runtime-only shrinkwrap for npm registry installs. CI checks the reviewed versions, integrity and native packages on Linux, Windows and macOS. Direct archive installs can still resolve different dependencies (#604).
+- GitHub workflows and generated security templates use Node 24 actions. CI retains a Node 20 CLI compatibility check. The CLI's minimum Node version is unchanged.
 
 ## [1.42.1] - 2026-12-31
 

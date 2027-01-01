@@ -21,7 +21,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  platforms:
+    name: Require successful install checks on this main revision
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    if: github.ref == 'refs/heads/main' && inputs.commit == github.sha && github.run_attempt == '1'
+    steps:
+      - name: Check the main CI matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run=$(gh api "$api/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion == "success") | .id')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::Wait for successful main CI before publishing."; exit 1; }
+          gh api "$api/runs/$run/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.conclusion == "success" and
+              any(.steps[]; .name == "Verify release installs" and .conclusion == "success")) | .name] as $passed |
+            (["Sign-in tests (ubuntu-latest)", "Sign-in tests (windows-latest)", "Sign-in tests (macos-26-intel)"] - $passed) == []'
+
   publish:
+    needs: platforms
     name: Publish approved version
     if: >-
       github.repository == 'codemagicianhq/arcane' &&
@@ -38,7 +60,7 @@ jobs:
       APPROVED_COMMIT: ${{ inputs.commit }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -57,14 +79,14 @@ jobs:
           '
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           registry-url: "https://registry.npmjs.org"
-          cache: npm
+          package-manager-cache: false
 
       - name: Update npm (OIDC trusted publishing needs npm >= 11.5)
-        run: npm install -g npm@11
+        run: npm install -g npm@11.16.0
 
       - name: Install dependencies
         run: npm ci
@@ -86,15 +108,13 @@ jobs:
           set -euo pipefail
           VERIFY_DIR="$(mktemp -d)"
           trap 'rm -rf "$VERIFY_DIR"' EXIT
-          npm pack --json --pack-destination "$VERIFY_DIR" > "$VERIFY_DIR/pack.json"
-          TARBALL_NAME="$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))[0].filename)' "$VERIFY_DIR/pack.json")"
-          TARBALL="$VERIFY_DIR/$TARBALL_NAME"
+          TARBALL="$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"
           INSTALL_DIR="$VERIFY_DIR/installed"
           CONSUMER_DIR="$VERIFY_DIR/consumer"
           HOME_DIR="$VERIFY_DIR/home"
           VERSION="$(node -p "require('./package.json').version")"
 
-          npm install --prefix "$INSTALL_DIR" --no-audit --no-fund "$TARBALL"
+          npm run check:release -- --save "$TARBALL" "$INSTALL_DIR"
           CLI="$INSTALL_DIR/node_modules/.bin/spell"
           test "$("$CLI" --version)" = "$VERSION"
 
@@ -142,7 +162,7 @@ jobs:
           [[ "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" == "$APPROVED_COMMIT" ]] || { echo "::error::The release tag differs from the approved SHA"; exit 1; }
 
       - name: Publish to npm (OIDC trusted publishing — no token)
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public "$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"
 
       - name: Wait for published tarball to become downloadable
         timeout-minutes: 17
@@ -189,3 +209,7 @@ jobs:
           fi
           echo "::error::npm accepted arcane-cli@$VERSION, but the standard npm download did not verify after ${ELAPSED}s. Check registry availability before retrying the publish."
           exit 1
+
+      # This runs only after npm has accepted the version. Never republish on failure.
+      - name: Verify public registry installation and signatures
+        run: npm run check:release -- --published "$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"
