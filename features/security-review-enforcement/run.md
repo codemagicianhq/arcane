@@ -38,7 +38,7 @@ SR-28 was moved ahead of SR-14 by the agent's recommendation, stated in the plan
 - Ends 2027-01-02 08:00 UTC, or when the run ends, or when the operator says stop (recorded as revoked).
 - The commit that records this grant is authorized by the taps themselves, not by the grant. Later commits carry `Approval: grant` and `Grant: security-gate-remaining-20270101`.
 - `spell grant check` is run before each action. Observed at the start: `commit` matches, `complete-pr` is refused as excluded.
-- Terminal record: the run's last commit on the first pull request sets the grant to `ended`. Anything after that goes back to the ordinary sign-off card.
+- Terminal record: the run's last commit on the first pull request sets the grant to `ended`. Once the record reads `ended` in the checkout the grant authorizes nothing, so that last commit and its push go through the ordinary sign-off card, as `spell-unattended-run` requires. Anything after it does too.
 
 ## Readiness (observed 2027-01-01, 16:27 to 17:06 UTC)
 
@@ -58,6 +58,7 @@ SR-28 was moved ahead of SR-14 by the agent's recommendation, stated in the plan
 
 | Time (UTC) | Checkpoint |
 | --- | --- |
+| 2027-01-01 17:34 | SR-13 (4237ec0) is committed and pushed. GitHub's seven checks were green on 13cf7f0 (read 17:33). The live test plan for SR-15 is written as `assessments/live-negative-tests.md`; no test pull request is opened. Next: the install as a second draft pull request, then the terminal record. |
 | 2027-01-01 17:32 | SR-20 (73ace78), SR-21 (313bbd3) and SR-28 (13cf7f0) are committed and pushed to draft pull request 623, each after 16 of 16 local commands. SR-13 is written. Correction: this file first listed ARC-070 under SR-13. That was the agent's error; ARC-070 belongs to the deferred story for D13 and is not written in this run. |
 | 2027-01-01 17:06 | Grant recorded. SR-20 is built and uncommitted in the working tree: 16 of 16 local commands passed on it before the changelog date moved to today; `check:changelog` and `check:version-bump` were re-run after. |
 

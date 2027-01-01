@@ -830,3 +830,8 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - README: the story says to update it where it describes the security check. It does not describe it anywhere (searched for "security"), so nothing was changed by hand. Its generated spell list gained the setup spell in SR-21.
 - Correction: the run record and my notes listed ARC-070 under this story. ARC-070 belongs to the deferred story for D13 and is not written.
 - Not done: an independent read of the two records. The operator reads them in the pull request.
+
+## SR-15 prepared, not run (2027-01-01)
+
+- `assessments/live-negative-tests.md` is the plan: the story's seven cases, the three spike cases, the three CI definition cases, and three I added (d, e, f) for claims SR-28 and SR-20 make that only a run can confirm. Its status line says nothing has been run. SR-15 stays `passes: false`.
+- No test pull request was opened. The grant excludes it, and the gate is not installed.
