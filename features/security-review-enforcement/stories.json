@@ -18,9 +18,9 @@
         "No workflow, secret, check or setting introduced for the spike remains afterwards"
       ],
       "priority": 1,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "Closed 2026-12-31: the operator said he deleted the temporary Actions policy for the removed spike workflow (told, in the project chat at 07:48 UTC; not read back, because a session cannot read Actions policies)."
     },
     {
       "id": "SR-02",
@@ -238,9 +238,9 @@
         "Each token-shape outcome has its own message"
       ],
       "priority": 14,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-setup.test.ts (6 tests): everything met exits 0; each of seven committed requirements and five provider facts, missing alone, is named with its fix; an unstated fact is cannot check from here and never met; one message per token shape; every support matrix row; the readiness message. Fixture repositories only."
     },
     {
       "id": "SR-21",

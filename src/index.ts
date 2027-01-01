@@ -401,8 +401,31 @@ security.command("readiness")
       console.log(JSON.stringify(result));
       if (!result.ready) process.exitCode = 1;
     } catch {
-      console.log(JSON.stringify({ ready: false, blockers: ["invalid-revision-or-unavailable-evidence"] }));
+      // A project that declares the check but has no feed configured has not finished its setup.
+      const { declaresCheck } = await import("./modules/security-setup.js");
+      const unfinished = !process.env.ARCANE_SECURITY_FEED?.trim() && await declaresCheck(process.cwd());
+      console.log(JSON.stringify({
+        ready: false, blockers: ["invalid-revision-or-unavailable-evidence"],
+        ...(unfinished ? { message: "This project declares the check but no feed is configured. Run `spell security setup verify` to see what is missing." } : {}),
+      }));
       process.exitCode = 1;
+    }
+  });
+
+security.command("setup").description("Check the setup of the hosted pull request gate")
+  .command("verify")
+  .description("Report each requirement of the hosted gate as met, not met or cannot check from here. Makes no network request (exit 0 when nothing checked is missing)")
+  .option("--facts <file>", "A JSON object of what you read from the provider: visibility, plan, event_policy, environment, environment_branch_limit, token, required_check, feed_run_age_hours")
+  .option("--ref <revision>", "The commit to read the committed files from. Use the default branch", "HEAD")
+  .action(async (opts: { facts?: string; ref: string }) => {
+    const { InvalidFacts, readFacts, report, setupVerify } = await import("./modules/security-setup.js");
+    try {
+      const result = await setupVerify(process.cwd(), await readFacts(opts.facts), opts.ref);
+      process.stdout.write(report(result));
+      if (!result.ok) process.exitCode = 1;
+    } catch (error) {
+      console.error(error instanceof InvalidFacts ? error.message + "." : "The committed files could not be read. Run this in the project's checkout.");
+      process.exitCode = 2;
     }
   });
 

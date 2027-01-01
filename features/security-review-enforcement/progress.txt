@@ -765,3 +765,39 @@ the trusted-event file, the environment `security-review-spike` and its token.
   from the action's execution file instead of its `structured_output` output, and the
   answer schema gains a `coverage` block. I read that change and did not write it. The
   shape of the execution file's last entry is unobserved; a mismatch records `incomplete`.
+
+## SR-01 closed (2026-12-31)
+- The operator wrote in the project chat at 07:48 UTC that he deleted the Actions policy he
+  had created for `.github/workflows/spike-sr01-trusted-event.yml`. That was the last
+  temporary thing the spike left in settings. Told, not checked: a session cannot read
+  Actions policies. SR-01 is marked as passing on that statement.
+- SR-14 needs a new policy for the real gate file, which is his step there.
+
+## Iteration 13 (2026-12-31): SR-20, `spell security setup verify`
+### Built
+- `src/modules/security-setup.ts` and `spell security setup verify [--facts <file>]
+  [--ref <revision>]`. Eleven requirements, one line each with the next action, and the
+  support matrix row of D11. Five are read from the committed files; six come from a
+  facts file (`event_policy`, `environment`, `environment_branch_limit`, `token`,
+  `required_check`, `feed_run_age_hours`), with `visibility` and `plan` for the matrix.
+- The readiness command adds a message naming this command when it cannot run, the
+  project declares the check, and no feed is configured.
+### Decisions the story did not make
+- "Equal to the rendered templates" means: equal to what this CLI prints for the CLI
+  version the workflow file itself names. So a file printed by an older CLI whose template
+  text has since changed reads as "differs", and the fix is to print it again. That is
+  strict on purpose; it also means every template change (PR 621 was one) asks adopters
+  to re-print.
+- Exit 0 means nothing that was checked is missing. A run with no facts file can exit 0
+  with six requirements unchecked. The report says so in words. The story's criterion is
+  "exit 0 only when every checkable requirement is met", which this is, but a caller that
+  reads only the exit code learns nothing about the provider side.
+- The facts file is the caller's statement. Nothing verifies it. `token` is one of four
+  words, never the token, and a refused facts file is not echoed back.
+- The environment's branch limit is `cannot check from here` unless the caller states it;
+  the message says a session cannot read it.
+- `security.ci_definition` is not a requirement here: D14 makes it optional.
+### Not checked
+- Run against fixture repositories only. Arcane's own checkout has no gate or feed
+  workflow yet, so the command there reports them as not met, which is correct today.
+- The private-repository rows of the matrix are inferred, as D11 says.

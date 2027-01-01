@@ -13,6 +13,16 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
+## [1.42.2] - 2027-01-01
+
+### Added
+
+- Security: `spell security setup verify` reports each requirement of the hosted pull request gate as met, not met or cannot check from here, with the next action and the support matrix row for the repository. It reads committed files and an optional facts file, and makes no network request.
+
+### Changed
+
+- Security: when `spell security readiness` cannot run in a project that declares the check and has no feed configured, its result carries a message that names `spell security setup verify`.
+
 ## [1.42.1] - 2026-12-31
 
 ### Changed

@@ -268,7 +268,9 @@ describe.skipIf(!CLI)("spell security readiness", () => {
     expect(missing).toMatchObject({ code: 1, result: { ready: false, blockers: expect.arrayContaining(["missing-or-stale-feed"]) } });
     await writeFile(settings.ARCANE_SECURITY_FEED, JSON.stringify({ generated_at: new Date().toISOString(), packages: {} }));
     expect(await run(head, settings)).toMatchObject({ code: 0, result: { ready: true } });
-    expect(await run(await commit({ ".arcane.json": required }))).toEqual({ code: 1, result: old });
+    // Declared, with no feed configured: the setup is unfinished, and the result names the command that says what is missing.
+    expect(await run(await commit({ ".arcane.json": required }))).toEqual({ code: 1, result: { ...old,
+      message: "This project declares the check but no feed is configured. Run `spell security setup verify` to see what is missing." } });
   }, VERY_HEAVY_TEST_TIMEOUT);
 });
 
