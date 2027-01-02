@@ -13,7 +13,7 @@ Releases `0.22.1` through `0.39.0` were written up together on 2026-09-09, after
 
 ## [Unreleased]
 
-## [1.42.3] - 2027-01-01
+## [1.42.3] - 2027-01-02
 
 ### Added
 
