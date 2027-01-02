@@ -4,7 +4,18 @@
     "external_provider": null,
     "security": {
         "readiness": "required",
-        "threat_model": ".arcane/governance/threat-model.md"
+        "threat_model": ".arcane/governance/threat-model.md",
+        "feed_catalog": "docs/security/feed-catalog.json",
+        "ci_definition": [
+            ".github/**",
+            ".husky/**",
+            "scripts/**",
+            "package.json#scripts",
+            "vitest.config.ts",
+            "eslint.config.js",
+            "tsconfig*.json",
+            "tsup.config.ts"
+        ]
     },
     "secretsScanExcludePrefixes": [
         "test/copy-assets.test.ts",

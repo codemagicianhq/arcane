@@ -149,9 +149,13 @@ describe("anything that shows the check is configured", () => {
     expect(await unset(await commit({
       [marker]: JSON.stringify({ selfHosted: true, tracking_mode: "internal", security }),
     }))).toBe(false);
-    // This repository uses the check, so it must keep declaring it, with its own threat model.
-    expect(JSON.parse(await readFile(marker, "utf8")).security)
-      .toEqual({ ...security, threat_model: ".arcane/governance/threat-model.md" });
+    // This repository uses the check, so it must keep declaring it, with its own threat model,
+    // the catalog the feed workflow reads and the paths that define its CI (ARC-071).
+    expect(JSON.parse(await readFile(marker, "utf8")).security).toEqual({
+      ...security, threat_model: ".arcane/governance/threat-model.md", feed_catalog: "docs/security/feed-catalog.json",
+      ci_definition: [".github/**", ".husky/**", "scripts/**", "package.json#scripts", "vitest.config.ts", "eslint.config.js",
+        "tsconfig*.json", "tsup.config.ts"],
+    });
   }, HEAVY_TEST_TIMEOUT);
 });
 
