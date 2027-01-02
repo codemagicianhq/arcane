@@ -16,8 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR head with full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
@@ -40,12 +41,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -62,14 +65,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -149,20 +153,24 @@ jobs:
       - name: Test
         run: npm run test:coverage
 
-      # The ordinary CLI runs on Node 20 here. The opt-in coordinator loads
-      # node:sqlite on 24+, so exercise its real CLI and loopback tests too.
-      - uses: actions/setup-node@v4
+      # Keep the old client runtime covered separately. The full suite above
+      # now includes the coordinator (node:sqlite requires Node 24 or newer).
+      - name: Switch to Node 20 for CLI compatibility
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
-      - name: Test coordinated security checks
-        run: npm test -- test/security-coordinated.test.ts
+          node-version: 20
+          package-manager-cache: false
+      - name: Smoke test the built CLI on Node 20
+        run: |
+          node dist/index.js --version
+          node dist/index.js security report --template > /dev/null
 
   # The macOS leg runs on an Intel Mac for the reason the fixture job below
   # does: GitHub cancels a job that gets no runner within 15 minutes, and its
   # arm64 Macs ran short in December 2026 (ARC-056, amended 2026-12-25). A
-  # cancelled leg fails the whole run, on `main` too. These suites are plain
-  # JavaScript against mock identity and keychain fixtures and load no native
-  # binary, so nothing they check depends on the processor.
+  # cancelled leg fails the whole run, on `main` too. Sign-in uses mock identity and
+  # keychain fixtures. Release verification also loads the host's native
+  # keyring binding, so the macOS leg covers Intel, not Apple silicon.
   # test/ci-macos-runners.test.ts holds every job in this file to that.
   auth-cross-platform:
     name: Sign-in tests (${{ matrix.os }})
@@ -173,13 +181,18 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-26-intel]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
+
+      - name: Match the release npm version
+        run: npm install --global npm@11.16.0
 
       - name: Install dependencies
         run: npm ci
@@ -201,6 +214,9 @@ jobs:
       # the 2-second budget, which spawns the built CLI and so needs a build.
       - name: Build the CLI for the presence tests
         run: npm run build
+
+      - name: Verify release installs
+        run: npm run check:release
 
       - name: Test the presence channel on this OS (PC-02, PC-06)
         run: npm test -- test/presence-store.test.ts test/presence-lifecycle.test.ts --testTimeout=60000
@@ -233,12 +249,14 @@ jobs:
     runs-on: macos-26-intel
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies

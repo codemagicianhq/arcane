@@ -76,6 +76,18 @@ Merging to main runs CI and a read-only release status check when the version or
 
 If publication stops after creating a GitHub Release, first check whether npm already accepted the version. Allow time for registry propagation. For an unpublished version, a new dispatch can resume only when the existing stable release tag still matches the approved main commit. Stop on a conflicting tag or changed main and investigate before proceeding. Never move a published tag or retry an accepted version. Use the updated workflow on main, never an older tag or a historical run.
 
+### Reviewing a dependency refresh
+
+Use npm registry installs such as `npm install --global arcane-cli@X.Y.Z`. npm uses the registry's `_hasShrinkwrap` flag to discover the packaged lock. A direct archive, a registry mirror missing the flag or another package manager can resolve different versions. Installing from Git or running `npm pack` in the checkout also skips release staging.
+
+1. For a dependency fix, update the affected package and the development lock in a clean checkout without an existing `node_modules`. Review the changed versions, registry URLs, SHA-512 values and optional native variants for all supported platforms. Keep security updates in a focused PR and request a patch release promptly. Existing releases keep their original pins.
+2. With Node 24 and npm 11.16.0, run `npm ci`, `npm run build` and `npm run check:release`. The last step creates a temporary runtime-only `npm-shrinkwrap.json` from the reviewed lock. Never commit a second root lock. The test uses a loopback registry with and without the flag, verifies a fresh project install, compares a temporary global installation byte for byte (excluding generated shims and npm metadata), loads the native keyring binding and reports drift from a separate archive install. It needs access to the public npm registry.
+3. Check all three install jobs on main before dispatching Publish. The workflow requires their success on the approved SHA, builds and checks an archive on Linux, then publishes those same bytes with provenance. After npm accepts it, the workflow checks a public installation, archive integrity, registry signatures and verified provenance. On a failure, pause distribution and investigate the registry metadata and affected versions. Ship a new reviewed patch for a defective release.
+
+### GitHub runner compatibility
+
+Node 24 actions require Actions Runner 2.327.1 or newer. Authenticated Git operations inside Docker actions require 2.329.0 or newer. [Checkout v7](https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/README.md) blocks fork head checkouts in privileged pull request workflows by default. The generated hosted security review keeps that guard. A blocked checkout leaves the review incomplete. Keep the gate closed and use an independently trusted review path for forks. Regenerate and review existing workflow files before adopting the new pins.
+
 ## Authoring spells
 
 New or changed spells follow the **Spell Authoring Standards** rubric (`spell-authoring-standards.md`). In short: a clear invocation contract, no org-specific coupling, a complete workflow, and an explicit output/acceptance spec. Run the org-token lint before submitting.

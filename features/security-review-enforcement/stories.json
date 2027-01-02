@@ -255,7 +255,7 @@
       "priority": 15,
       "passes": true,
       "assignedTo": "claude",
-      "testEvidence": "2027-01-01: src/assets/.arcane/spells/spell-security-setup.md with its generated copies, registered in spells-build. test/security-setup-spell.test.ts (5 tests) holds it to: one step per turn with the verify command after each; the support statement before the first step; every requirement line of `spell security setup verify` named by the command's own wording; branch limit before token, required check last; settings steps are the maintainer's only. check:self-host-parity passes; shipped in 1.42.2 with SR-20 (one version for the pull request). Not tested: an agent actually following it with a maintainer."
+      "testEvidence": "2027-01-01: src/assets/.arcane/spells/spell-security-setup.md with its generated copies, registered in spells-build. test/security-setup-spell.test.ts (5 tests) holds it to: one step per turn with the verify command after each; the support statement before the first step; every requirement line of `spell security setup verify` named by the command's own wording; branch limit before token, required check last; settings steps are the maintainer's only. check:self-host-parity passes; shipped with SR-20 under one version for the pull request (1.42.3 after main took 1.42.2). Not tested: an agent actually following it with a maintainer."
     },
     {
       "id": "SR-13",

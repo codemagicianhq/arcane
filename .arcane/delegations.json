@@ -652,7 +652,7 @@
         "Fixture tests (macos-latest)",
         "all 16 commands of the CI job run locally on each head"
       ],
-      "status": "active",
+      "status": "ended",
       "revocation": "Stop on withdrawal, expiry or completion. Record withdrawal as revoked. Set ended in the run's last commit."
     }
   ]

@@ -4,12 +4,13 @@
  */
 import { stringify } from "yaml";
 import { categories } from "./security-report-model.js";
+import { checkoutAction } from "./security-template-checkout.js";
 
 export type Reviewer = "claude" | "codex";
 
-// Pinned by commit. checkout, claude and upload are the commits the SR-01 spike ran; codex and download have not been run by Arcane.
+// Pinned by commit. claude and upload are the commits the SR-01 spike ran; codex and download have not been run by Arcane.
 export const actions = {
-  checkout: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262", // v4.4.0
+  checkout: checkoutAction,
   claude: "anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23", // v1.0.298
   codex: "openai/codex-action@10cb888d2ed3b99867f7e7ccff174a861a75aeb6", // v1.9
   upload: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", // v7.0.2

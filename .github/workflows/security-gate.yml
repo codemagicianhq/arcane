@@ -7,7 +7,7 @@
 #   5. The job `Security review gate` as a required check, once you have seen it work.
 #   6. Only if the project declares a CI definition: an environment named `security-approval` with the maintainer as
 #      required reviewer, no secret, and self-review allowed. A change to the declared paths waits there after its review.
-# It installs arcane-cli@1.42.2 from npm. That version must be published.
+# It installs arcane-cli@1.42.3 from npm. That version must be published.
 # The evaluate and gate jobs hold no secret and no environment. Only the review job holds the model token.
 # The approve job holds no secret. It waits for the maintainer and then reads whether this run was approved.
 # The pull request is read as Git objects or as files in `pr-head`. Nothing from it is executed.
@@ -24,7 +24,7 @@ concurrency:
   group: security-gate-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env:
-  ARCANE_CLI: arcane-cli@1.42.2
+  ARCANE_CLI: arcane-cli@1.42.3
 jobs:
   evaluate:
     name: "Security gate: evaluate"
@@ -166,12 +166,12 @@ jobs:
       low: ${{ steps.check.outputs.low }}
     steps:
       - name: Check out the target branch (the trusted side)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Fetch the pull request as data
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr-head

@@ -836,6 +836,12 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - `assessments/live-negative-tests.md` is the plan: the story's seven cases, the three spike cases, the three CI definition cases, and three I added (d, e, f) for claims SR-28 and SR-20 make that only a run can confirm. Its status line says nothing has been run. SR-15 stays `passes: false`.
 - No test pull request was opened. The grant excludes it, and the gate is not installed.
 
+## Main moved under pull request 623 (2027-01-01, late)
+
+- The operator merged pull request 625 (release hardening) first. It took version 1.42.2, changed the checkout pin that the gate template uses, and conflicted with this branch in CHANGELOG.md.
+- Main was merged into this branch. This branch's stories now ship as 1.42.3, above main's 1.42.2 entry. The template merged without conflict and now carries both the new checkout pin and the approve job.
+- Consequence for the install (pull request 624): its two workflow files were printed by 1.42.2 with the old checkout pin. They are printed again from 1.42.3.
+
 ## SR-14 prepared as a draft pull request, not installed (2027-01-01)
 
 - Approval on record: on 2027-01-01 at 16:27 UTC the operator chose "Grant it, with the install prepared", whose text said a second draft pull request for the install would be opened and never merged by the run. That approves preparing it. Adding the files to `main`, and the exact `security.ci_definition` list, are approved only by his own merge of that pull request, whose text lists the lines. SR-14 stays `passes: false`.
@@ -845,3 +851,9 @@ the trusted-event file, the environment `security-review-spike` and its token.
 - The workflow files name `arcane-cli@1.42.2`. That version must be on npm before the gate can install it. If the run's pull request ships under another version, both files are printed again.
 - A slip of mine while verifying: I made a throwaway local commit with `--no-verify` to give `setup verify` a revision to read, and undid it at once. It was never pushed. It also gave a wrong reading, because a stash and pop before it had unstaged the manifest. I repeated the check with a commit object that is on no branch.
 - Not done, and not mine to do: the Actions policy, the environment and its token, the first feed run, the required check.
+
+## Pull request 624 brought up to date (2027-01-02)
+
+- Pull requests 625 and then 623 merged. Main is at 1.42.3 and its gate template has a new checkout pin, so the two workflow files prepared here from 1.42.2 no longer equalled what the CLI prints.
+- Main was merged into this branch. Both workflow files were printed again for `arcane-cli@1.42.3`, the version on main that has the approve job. This branch is 1.42.4.
+- 1.42.3 must be published to npm before the gate can install it.

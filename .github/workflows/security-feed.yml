@@ -4,7 +4,7 @@
 # It collects the advisory data twice on separate runners and publishes it only when both collections agree.
 # Agreement does not show that the collector is correct or that npm and GitHub served true data.
 # The catalog of public package names is `docs/security/feed-catalog.json` on the default branch. A person approves it by merging it.
-# It installs arcane-cli@1.42.2 from npm. That version must be published.
+# It installs arcane-cli@1.42.3 from npm. That version must be published.
 # It holds no secret, writes nothing to the repository and needs no store.
 name: Security feed
 on:
@@ -16,7 +16,7 @@ concurrency:
   group: security-feed
   cancel-in-progress: false
 env:
-  ARCANE_CLI: arcane-cli@1.42.2
+  ARCANE_CLI: arcane-cli@1.42.3
 jobs:
   collect-a:
     name: "Security feed: collect a"
@@ -28,7 +28,7 @@ jobs:
       sha256: ${{ steps.prepare.outputs.sha256 }}
     steps:
       - name: Check out the default branch for the catalog
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install the pinned Arcane CLI
@@ -69,7 +69,7 @@ jobs:
       sha256: ${{ steps.prepare.outputs.sha256 }}
     steps:
       - name: Check out the default branch for the catalog
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install the pinned Arcane CLI
@@ -111,7 +111,7 @@ jobs:
       contents: read
     steps:
       - name: Check out the default branch for the catalog
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install the pinned Arcane CLI

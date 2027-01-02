@@ -54,8 +54,8 @@ describe("npm publish workflow", () => {
       "utf8",
     );
 
-    expect(workflow).toContain("node-version: 20");
-    expect(workflow).toContain("npm install -g npm@11");
+    expect(workflow).toContain("node-version: 24");
+    expect(workflow).toContain("npm install -g npm@11.16.0");
     expect(workflow).not.toContain("npm install -g npm@latest");
   });
 
@@ -75,8 +75,12 @@ describe("npm publish workflow", () => {
       "utf8",
     );
 
-    expect(workflow).toContain("npm pack --json --pack-destination");
-    expect(workflow).toContain('npm install --prefix "$INSTALL_DIR"');
+    expect(workflow).toContain('npm run check:release -- --save "$TARBALL"');
+    expect(workflow).toContain('TARBALL="$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"');
+    expect(workflow).toContain('npm publish --provenance --access public "$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"');
+    expect(workflow).toContain('npm run check:release -- --published "$RUNNER_TEMP/arcane-cli-$APPROVED_VERSION.tgz"');
+    expect(workflow).toContain('npm run check:release -- --save "$TARBALL" "$INSTALL_DIR"');
+    expect(workflow).not.toMatch(/npm install .*\$TARBALL/);
     expect(workflow).toContain('"$CLI" --version');
     expect(workflow).toContain('"$CLI" status');
     expect(workflow.indexOf("Verify packed package is installable")).toBeLessThan(
@@ -206,7 +210,9 @@ describe("explicit release approval", () => {
     expect(job.if).toContain("github.run_attempt == '1'");
     expect(job.if).toContain("inputs.commit == github.sha");
     const commands = job.steps.map((s: { run?: string }) => s.run).join("\n");
-    expect(commands.indexOf("npm pack")).toBeLessThan(commands.indexOf("gh release create"));
+    expect(job.needs).toBe("platforms");
+    expect(commands.indexOf("npm run check:release -- --save")).toBeGreaterThan(0);
+    expect(commands.indexOf("npm run check:release -- --save")).toBeLessThan(commands.indexOf("gh release create"));
     expect(commands.indexOf("gh release create")).toBeLessThan(commands.indexOf("npm publish"));
   });
 
@@ -241,5 +247,41 @@ describe("explicit release approval", () => {
     expect(r.status).not.toBe(0);
     expect(r.stdout).toContain("created release");
     expect(r.stdout).not.toContain("publish-allowed");
+  });
+});
+
+describe("release platform gate", () => {
+  it("requires all three successful install steps from main CI on this commit", async () => {
+    const { jobs } = parse(await fs.readFile(".github/workflows/publish.yml", "utf8"));
+    expect(jobs.platforms.permissions).toEqual({ actions: "read" });
+    const ci = parse(await fs.readFile(".github/workflows/ci.yml", "utf8"));
+    const matrix = ci.jobs["auth-cross-platform"];
+    expect(matrix.steps).toContainEqual({ name: "Verify release installs", run: "npm run check:release" });
+    const results = matrix.strategy.matrix.os.map((os: string) => ({
+      name: matrix.name.replace("${{ matrix.os }}", os), conclusion: "success",
+      steps: [{ name: "Verify release installs", conclusion: "success" }],
+    }));
+    const fixture = `
+      gh() {
+        case "$2" in
+          */ci.yml/runs"?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1") echo "$RUN_ID" ;;
+          */runs/42/jobs?per_page=100) echo "$JOBS" ;;
+          *) exit 2 ;;
+        esac
+      }
+    `;
+    function check(rows: unknown[], id = "42") {
+      return spawnSync("bash", ["-c", fixture + jobs.platforms.steps[0].run], {
+        encoding: "utf8", timeout: 5000,
+        env: { PATH: process.env.PATH, GITHUB_REPOSITORY: "example/repo", GITHUB_SHA: sha,
+          RUN_ID: id, JOBS: JSON.stringify({ jobs: rows }) },
+      });
+    }
+    const ok = check(results);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(check(results, "").status).not.toBe(0);
+    expect(check(results.slice(1)).status).not.toBe(0);
+    results[0].steps[0].conclusion = "skipped";
+    expect(check(results).status).not.toBe(0);
   });
 });
