@@ -9,12 +9,12 @@ import { TIMING_TEST_TIMEOUT } from "./helpers/timeouts.js";
 import { fixtureGitEnv, runGit } from "./helpers/git-fixture.js";
 import { resolveBuiltCli } from "./helpers/resolve-cli.js";
 import {
-  actions, allowedTools, deniedTools, feedArtifact, feedTemplate, gateCheckName, hostedGateTemplate, reviewEnvironment,
+  actions, allowedTools, approvalEnvironment, deniedTools, feedArtifact, feedTemplate, gateCheckName, hostedGateTemplate, reviewEnvironment,
 } from "../src/modules/security-template-hosted.js";
 
 interface Step { id?: string; name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown> }
 interface Job { name: string; steps: Step[]; environment?: string; permissions: Record<string, string>; if?: string; needs?: unknown }
-interface Workflow { on: Record<string, unknown>; permissions: unknown; env: Record<string, string>; jobs: Record<"evaluate" | "review" | "gate", Job> }
+interface Workflow { on: Record<string, unknown>; permissions: unknown; env: Record<string, string>; jobs: Record<"evaluate" | "review" | "approve" | "gate", Job> }
 
 const render = (reviewer: "claude" | "codex") => {
   const text = hostedGateTemplate(reviewer, "1.2.3");
@@ -28,9 +28,9 @@ const step = (job: Job, name: string) => {
 
 describe("the rendered workflow", () => {
   for (const reviewer of ["claude", "codex"] as const) {
-    it("is valid YAML with three jobs and the secret only in review (" + reviewer + ")", () => {
+    it("is valid YAML with four jobs and the secret only in review (" + reviewer + ")", () => {
       const { text, flow } = render(reviewer);
-      expect(Object.keys(flow.jobs)).toEqual(["evaluate", "review", "gate"]);
+      expect(Object.keys(flow.jobs)).toEqual(["evaluate", "review", "approve", "gate"]);
       expect(Object.keys(flow.on)).toEqual(["pull_request_target"]);
       expect(flow.permissions).toEqual({});
       expect(flow.jobs.gate.name).toBe(gateCheckName);
@@ -43,6 +43,7 @@ describe("the rendered workflow", () => {
         expect(flow.jobs[name], name).not.toHaveProperty("environment");
       }
       expect(flow.jobs.review.environment).toBe(reviewEnvironment);
+      expect(JSON.stringify(flow.jobs.approve)).not.toContain("secrets.");
       const secret = reviewer === "claude" ? "secrets.CLAUDE_CODE_OAUTH_TOKEN" : "secrets.OPENAI_API_KEY";
       expect(JSON.stringify(flow.jobs.review)).toContain(secret);
       expect(text.split(secret).length - 1).toBe(2);
@@ -91,6 +92,26 @@ describe("the rendered workflow", () => {
       }
     });
   }
+
+  it("asks for approval of a CI definition change only after a passing review, in a job that runs nothing of the pull request", () => {
+    const { text, flow } = render("claude");
+    const job = flow.jobs.approve;
+    expect(job.environment).toBe(approvalEnvironment);
+    expect(job.needs).toEqual(["evaluate", "review"]);
+    // No declared path changed, or the review did not pass: the job is skipped and nobody is asked.
+    expect(job.if).toBe("needs.evaluate.outputs.ci_changed != '0' && needs.review.outputs.verdict == 'pass'");
+    expect(job.if).not.toContain("always()");
+    expect(job.permissions).toEqual({ actions: "read" });
+    // One step, no action, no checkout, no install: nothing from the pull request or from npm runs here.
+    expect(job.steps.map(item => [item.uses, item.name])).toEqual([[undefined, "Confirm that the maintainer approved this run"]]);
+    expect(job.steps[0].run).not.toMatch(/git |npm |spell |pr-head|HEAD_SHA/);
+    // The check waits for the approval job, and still runs when that job was skipped or rejected.
+    expect(flow.jobs.gate.needs).toEqual(["evaluate", "review", "approve"]);
+    expect(flow.jobs.gate.if).toBe("always()");
+    // A label is not an approval: the workflow never reads one and is not started by one.
+    expect(text).not.toMatch(/label/i);
+    expect(text).toContain("#   6. Only if the project declares a CI definition: an environment named `" + approvalEnvironment + "`");
+  });
 
   it("confines the claude reviewer: named tools, every other tool denied, no project settings, no full output", () => {
     const model = step(render("claude").flow.jobs.review, "model");
@@ -209,7 +230,8 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     await writeFile(join(bin, "spell"), '#!/bin/sh\nexec node "' + resolveBuiltCli() + '" "$@"\n');
     // The stub answers the permission lookup from a file and accepts the findings upload.
     await writeFile(join(bin, "gh"), '#!/bin/sh\ncase "$*" in *collaborators*) cat "$GH_PERMISSION" ;; */files*) echo route.ts ;;\n'
-      + '  */zip) printf zip ;; *.digest) echo "$GH_DIGEST" ;; */artifacts) cat "$GH_ARTIFACTS" ;; */runs\\?*) cat "$GH_RUNS" ;; esac\n');
+      + '  */zip) printf zip ;; *.digest) echo "$GH_DIGEST" ;; */artifacts) cat "$GH_ARTIFACTS" ;; */runs\\?*) cat "$GH_RUNS" ;;\n'
+      + '  */approvals) [ -n "$GH_APPROVALS" ] || exit 1; cat "$GH_APPROVALS" ;; esac\n');
     await chmod(join(bin, "spell"), 0o755);
     await chmod(join(bin, "gh"), 0o755);
     for (const name of ["feed", "store", "reviews"]) await mkdir(join(dir, name));
@@ -320,6 +342,54 @@ describe.skipIf(process.platform === "win32")("the workflow's steps, run against
     const final = await bash(step(flow.jobs.gate, "Decide").run!, { ...shas, ACCESS: "write" }, join(dir, "pr"));
     expect(final.code).toBe(1);
     expect(final.out).toContain("blockers=ci-approval-required");
+  }, TIMING_TEST_TIMEOUT);
+
+  it("passes a CI definition change only on the approval job's success, and records it as approved", async () => {
+    const shas = await pullRequest("scripts/build.ts", "export {};");
+    await decide(shas, "write");
+    const held = await outputs();
+    expect(held).toMatchObject({ review: "true", ci_changed: "1" });
+    const values = { ...shas, BINDING: held.binding, DEMANDED: "full", ACCESS: "write", RUN: "52412036260",
+      RESULT: "success", VERDICT: "pass", SCOPE: "full", CRITICAL: "0", HIGH: "0", MEDIUM: "0", LOW: "0", CI_CHANGED: "1" };
+    const record = step(flow.jobs.gate, "record").run!;
+    const final = () => bash(step(flow.jobs.gate, "Decide").run!, { ...shas, ACCESS: "write" }, join(dir, "pr"));
+    const ledger = async () => (JSON.parse(await readFile(join(dir, "ledger.json"), "utf8")) as { ci_definition: string }).ci_definition;
+
+    // Rejected, skipped or absent (a cancelled job reads the same way): the review is recorded, the change stays unapproved, the check is red.
+    for (const result of ["failure", "skipped", ""]) {
+      await bash(record, { ...values, APPROVAL: result }, join(dir, "pr"));
+      expect(await ledger(), result).toBe("unapproved");
+      expect((await final()).code, result).toBe(1);
+    }
+    // An approval cannot lift a review that did not pass.
+    await bash(record, { ...values, APPROVAL: "success", VERDICT: "fail", HIGH: "1" }, join(dir, "pr"));
+    expect(await ledger()).toBe("unapproved");
+    expect((await final()).code).toBe(1);
+    // Approved after a passing review: recorded as approved, and the check is green.
+    await bash(record, { ...values, APPROVAL: "success" }, join(dir, "pr"));
+    expect(await ledger()).toBe("approved");
+    const green = await final();
+    expect(green, green.out).toMatchObject({ code: 0 });
+    expect(green.out).toContain("ready=true scope=full blockers=");
+  }, TIMING_TEST_TIMEOUT);
+
+  it("fails the approval job unless GitHub shows an approval of this run for the approval environment", async () => {
+    const confirm = step(flow.jobs.approve, "Confirm that the maintainer approved this run").run!;
+    const ask = async (approvals: unknown) => {
+      const file = join(dir, "approvals.json");
+      await writeFile(file, typeof approvals === "string" ? approvals : JSON.stringify(approvals));
+      return (await bash(confirm, { GH_TOKEN: "x", REPO: "o/r", RUN: "1", ENVIRONMENT: approvalEnvironment, GH_APPROVALS: file })).code;
+    };
+    const review = (state: string, name: string) => ({ state, comment: "", environments: [{ name }], user: { login: "maintainer" } });
+    expect(await ask([review("approved", approvalEnvironment)])).toBe(0);
+    // An environment nobody protects starts the job with no approval on record: that is not an approval.
+    expect(await ask([])).toBe(1);
+    expect(await ask([review("rejected", approvalEnvironment)])).toBe(1);
+    expect(await ask([review("approved", reviewEnvironment)])).toBe(1);
+    expect(await ask({ message: "Not Found" })).toBe(1);
+    expect(await ask("not json")).toBe(1);
+    // The lookup itself failing is a failure too.
+    expect((await bash(confirm, { GH_TOKEN: "x", REPO: "o/r", RUN: "1", ENVIRONMENT: approvalEnvironment, GH_APPROVALS: "" })).code).toBe(1);
   }, TIMING_TEST_TIMEOUT);
 
   it("records incomplete for a missing or invalid Claude execution file even with a stale pass", async () => {

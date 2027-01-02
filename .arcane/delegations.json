@@ -611,6 +611,49 @@
       ],
       "status": "ended",
       "revocation": "Stop on withdrawal, expiry or completion. Record withdrawal as revoked. End before final delivery and require separate exact approval for closeout."
+    },
+    {
+      "id": "security-gate-remaining-20270101",
+      "grantedBy": "payini",
+      "operatorWords": "Chose \"Grant it, with the install prepared\" on the decision card asking \"Approve the unattended run and its grant for the remaining gate stories?\" (2027-01-01T16:27:27Z; that option read: \"I record and commit grant security-gate-remaining-20261231, run SR-20, 21, 28, 13 on one draft PR, and open a second draft PR for the install. I never merge. Ends 20:00 UTC.\"). Then chose \"Until 2027-01-02 08:00 UTC\" on the decision card asking \"Confirm a new end time for the unattended run's grant, since the written one has passed?\" (2027-01-01T17:05:37Z; that option read: \"I record and commit grant security-gate-remaining-20270101 with the same terms as the plan (install prepared, no merge, no settings) and it ends at 2027-01-02 08:00 UTC or when the run ends.\"). Both are taps on cards in the project thread, not typed text.",
+      "grantedAt": "2027-01-01T17:05:37.000Z",
+      "expiresAt": "2027-01-02T08:00:00.000Z",
+      "scope": {
+        "repository": "github.com/codemagicianhq/arcane",
+        "task": "security-gate-remaining-20270101",
+        "branchPrefix": "sessions/2026-12-31-security-gate-remaining"
+      },
+      "permittedActions": [
+        "commit",
+        "push",
+        "create-pr",
+        "assign-pr"
+      ],
+      "excludedActions": [
+        "approve-pr",
+        "complete-pr",
+        "mark-ready",
+        "delete-remote-branch",
+        "force-push",
+        "settings-change",
+        "secrets",
+        "ruleset-change",
+        "required-check-change",
+        "publication",
+        "production-deploy",
+        "spend",
+        "sr-15-test-pull-requests",
+        "additional-prs-beyond-two"
+      ],
+      "requiredChecks": [
+        "Lint, typecheck, test, build",
+        "PR branch is rebased on target",
+        "Review round clear",
+        "Fixture tests (macos-latest)",
+        "all 16 commands of the CI job run locally on each head"
+      ],
+      "status": "ended",
+      "revocation": "Stop on withdrawal, expiry or completion. Record withdrawal as revoked. Set ended in the run's last commit."
     }
   ]
 }

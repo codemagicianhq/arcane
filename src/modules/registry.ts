@@ -390,6 +390,10 @@ const COMPONENTS: RegistryComponent[] = [
       ".github/prompts/spell-parallel-workers.prompt.md",
       ".claude/commands/spell-parallel-workers.md",
       ".agents/skills/spell-parallel-workers/SKILL.md",
+      ".arcane/spells/spell-security-setup.md",
+      ".github/prompts/spell-security-setup.prompt.md",
+      ".claude/commands/spell-security-setup.md",
+      ".agents/skills/spell-security-setup/SKILL.md",
     ],
     // spell-make-discoverable cites the first two for every EV-/WD- rationale;
     // spell-eas-store-deploy and spell-compliance consume the last two

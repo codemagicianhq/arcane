@@ -1,5 +1,5 @@
 {
-  "totalSpells": 45,
+  "totalSpells": 46,
   "totalAgents": 12,
   "totalGovernanceDocs": 25,
   "governanceDocs": [
@@ -336,6 +336,13 @@
           "name": "Spell — Parallel Workers",
           "description": "Run one orchestrator session and several worker sessions. Workers each prepare one independent slice of work on a prep branch and leave a short note; the orchestrator owns the plan, the shared files, the merge order and every protocol step, and integrates each slice when the stack reaches it.",
           "tagline": "Split disjoint work across worker sessions"
+        },
+        {
+          "id": "spell-security-setup",
+          "shortName": "security-setup",
+          "name": "Spell — Security Setup",
+          "description": "Guide a maintainer through turning on the enforced pull request security review (the hosted gate), one step per turn, checking after each step with `spell security setup verify`. The maintainer makes every settings change and enters every secret; the agent explains, prepares files for commit, and verifies.",
+          "tagline": "Turn on the enforced security review, step by step"
         }
       ]
     },
@@ -1050,6 +1057,40 @@
       ]
     },
     {
+      "id": "spell-security-setup",
+      "shortName": "security-setup",
+      "name": "Spell — Security Setup",
+      "description": "Guide a maintainer through turning on the enforced pull request security review (the hosted gate), one step per turn, checking after each step with `spell security setup verify`. The maintainer makes every settings change and enters every secret; the agent explains, prepares files for commit, and verifies.",
+      "tagline": "Turn on the enforced security review, step by step",
+      "claudeDescription": "Use PROACTIVELY when a maintainer wants pull requests to require a security review, asks how to set up the hosted gate, or when `spell security readiness` or `spell security setup verify` reports that the gate is not set up.",
+      "argumentHint": "Optional, the reviewing provider (claude or codex) and the path of a facts file, for example \"claude --facts .arcane/setup-facts.json\"",
+      "group": "spells-build",
+      "executiveSummary": [
+        "This spell takes a repository from \"no enforced review\" to \"a pull request cannot merge until the hosted gate has reviewed its head commit\", in the order that never exposes the model token.",
+        "**One step per turn.** Give the maintainer exactly one step, stop, and wait for their word that it is done. Then run `spell security setup verify` and give the next step only when the last one reads `met`.",
+        "**The maintainer acts, the agent checks.** Every provider setting (Actions policy, environment, secret, ruleset) is changed by the maintainer in the provider's own pages. The agent never changes a setting and never sees a secret.",
+        "It produces two committed workflow files, a committed catalog, the manifest declaration, and a final `spell security setup verify` report with nothing `not met`.",
+        "**Not this spell:** reviewing a change is `spell-security-review.md`. This spell does not write a threat model either. It only installs the gate that makes the review a requirement.",
+        "The project manifest (`.arcane.json`, or the file `spell security setup verify` names) holds the `security` declaration. If it is missing, Step 1 creates the entry.",
+        "The project's threat model, at the path `security.threat_model` names. When nothing is declared, look at `security/threat-model.md`, then `docs/threat-model.md`, the paths `spell-security-review.md` reads. If none exists, Step 1 stops and says that one must be written and committed first.",
+        "A facts file, if the maintainer wants the provider items checked by the command: a JSON object with any of `visibility` (`public`, `private`), `plan` (`free`, `pro`, `team`, `enterprise`), `event_policy`, `environment`, `environment_branch_limit`, `required_check` (each `true` or `false`), `token` (`ok`, `absent`, `wrong-prefix`, `whitespace`) and `feed_run_age_hours` (a number). It holds what the maintainer read on the provider's pages. It never holds a secret. Without it those items read `cannot check from here`, and the maintainer's word is what the spell goes on. stop: the installed Arcane version has no hosted gate, and the fix is to update Arcane. - A public repository can enforce the gate on any plan. This is the only row that was observed. - A private repository on a paid plan can enforce it, by the provider's plan pages, not by observation. - A private repository on the free plan cannot enforce it. The review can run, nothing can require it. Say so and ask whether to continue with an advisory gate or stop. - The reviewing provider is Claude on a subscription token, or Codex on an API key, which is billed. Copilot as the reviewer is not built. Dependabot pull requests are refused until observed. reads `met` is skipped below, which is what makes a second run of this spell safe.",
+        "The maintainer creates the environment `security-approval` with themselves as the required reviewer and no secret.",
+        "The environment must let the maintainer approve runs of their own pull requests: leave \"prevent self-review\" off. Otherwise a maintainer who is the only approver can never pass a CI definition change of their own.",
+        "The approval job does not trust the environment to exist: after it is released, it asks the provider whether this run was approved for `security-approval`, and fails when no approval is on record. An environment created without a required reviewer therefore approves nothing.",
+        "The command has no line for this environment. Say that it is the maintainer's word.",
+        "**The maintainer pastes a token or key into the conversation.** Do not use it, do not repeat it, do not write it anywhere. Say that it must be treated as exposed: revoke it at the provider, create a new one, and enter the new one in the environment directly.",
+        "**A workflow line reads `not met` after the file is merged.** The file differs from what this Arcane version prints for the CLI version the file names. Print it again and commit it unchanged. Never edit the printed file by hand.",
+        "**The token line reads `not met`.** The gate's review job reports the secret's shape in a step of its own, before the review, without printing it. Relay the line's next action. Never ask to see the value.",
+        "**A step cannot be done on this plan.** Stop, say which step and why, and leave what is already done in place. Nothing in the earlier steps is harmful on its own.",
+        "**The maintainer stops midway.** The next run starts at Step 0 and skips what reads `met`.",
+        "Support: <the support statement>",
+        "Reviewer: <claude | codex>",
+        "Met: <count> of 11",
+        "Cannot check from here, on the maintainer's word: <list, or none>",
+        "Optional approval environment: <created | not created>"
+      ]
+    },
+    {
       "id": "spell-adopt-docs",
       "shortName": "adopt-docs",
       "name": "Spell — Adopt Docs",
@@ -1534,6 +1575,7 @@
         "spell-compliance",
         "spell-app-store-accounts",
         "spell-parallel-workers",
+        "spell-security-setup",
         "spell-adopt-docs",
         "spell-summon-venture",
         "spell-place-venture",
@@ -1623,6 +1665,7 @@
         "spell-compliance",
         "spell-app-store-accounts",
         "spell-parallel-workers",
+        "spell-security-setup",
         "spell-summon-venture",
         "spell-place-venture",
         "spell-manifest",
@@ -1686,6 +1729,7 @@
         "spell-compliance",
         "spell-app-store-accounts",
         "spell-parallel-workers",
+        "spell-security-setup",
         "spell-summon-venture",
         "spell-place-venture",
         "spell-manifest",

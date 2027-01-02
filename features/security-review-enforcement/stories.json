@@ -18,9 +18,9 @@
         "No workflow, secret, check or setting introduced for the spike remains afterwards"
       ],
       "priority": 1,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "Closed 2026-12-31: the operator said he deleted the temporary Actions policy for the removed spike workflow (told, in the project chat at 07:48 UTC; not read back, because a session cannot read Actions policies)."
     },
     {
       "id": "SR-02",
@@ -238,9 +238,9 @@
         "Each token-shape outcome has its own message"
       ],
       "priority": 14,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "test/security-setup.test.ts (6 tests): everything met exits 0; each of seven committed requirements and five provider facts, missing alone, is named with its fix; an unstated fact is cannot check from here and never met; one message per token shape; every support matrix row; the readiness message. Fixture repositories only."
     },
     {
       "id": "SR-21",
@@ -253,9 +253,9 @@
         "npm run check:self-host-parity passes and the version is bumped"
       ],
       "priority": 15,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "2027-01-01: src/assets/.arcane/spells/spell-security-setup.md with its generated copies, registered in spells-build. test/security-setup-spell.test.ts (5 tests) holds it to: one step per turn with the verify command after each; the support statement before the first step; every requirement line of `spell security setup verify` named by the command's own wording; branch limit before token, required check last; settings steps are the maintainer's only. check:self-host-parity passes; shipped with SR-20 under one version for the pull request (1.42.3 after main took 1.42.2). Not tested: an agent actually following it with a maintainer."
     },
     {
       "id": "SR-13",
@@ -269,9 +269,9 @@
         "Doc lint and drift checks pass"
       ],
       "priority": 16,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "2027-01-01: ARC-066 and ARC-067 in DECISIONS.md with options, decision, rationale and known limits, both in the index; ARC-067 cites ARC-071 and states what was observed and what is not prevented in D4's words. The statuses of ARC-068, ARC-069 and ARC-071 were brought up to date (each said a part was not built that now is). PLAN.md has the section 'The hosted gate is the recommended setup' with the ten steps and the support matrix. The threat model template has a section naming the gate workflow, the two environments, the model provider and the CI definition guard with its limits. test/security-gate-docs.test.ts (3 tests) checks these against the names the code exports. check:citations, check:stale-claims, check:followups and check:adr-references pass. README: it has no description of the security check to update; only its generated spell list changed (SR-21). Not done: nobody but the author has read the two records."
     },
     {
       "id": "SR-14",
@@ -380,9 +380,9 @@
         "A label alone changes nothing"
       ],
       "priority": 23,
-      "passes": false,
+      "passes": true,
       "assignedTo": "claude",
-      "testEvidence": null
+      "testEvidence": "2027-01-01: job `approve` in src/modules/security-template-hosted.ts, environment `security-approval`. test/security-template-hosted.test.ts: the job is skipped unless a declared path changed and the review verdict is pass (its `if`, no always()); it has one step, no action, no checkout, no install, no secret; the gate needs it and still runs with always(); the rendered text contains no label. Run against a fixture with the built CLI: approval result failure, skipped or empty records ci_definition unapproved and Decide exits 1; success with a failing review stays unapproved; success with a passing review records approved and Decide exits 0. The approval step, run with a stub for gh: exits 0 only when the run's approvals list holds an approved entry for the approval environment; empty list, rejected, another environment, an error body, bad JSON and a failed lookup exit 1. Deviations from the story text: the flag is `--ci-approved` (SR-27's name), and the job runs only for verdict pass, not for every non-failed review. The list's shape and the fact that naming a missing environment creates it were read in GitHub's docs and API description on 2027-01-01. NOT observed in a run: that the built-in token can read a run's approvals with `actions: read`, and that the entry is listed when the job starts. Both fail closed. SR-15 tests them."
     }
   ]
 }

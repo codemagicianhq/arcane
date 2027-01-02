@@ -146,6 +146,44 @@ Two further surfaces, found while designing the service, with their mitigations:
 
 ---
 
+## Hosted Pull Request Security Gate (`spell security template github-pr-hosted`)
+
+> **Status:** every row is **Planned** until the maintainer has installed the gate and seen each row hold in their own repository. Decision records: ARC-066 (where the gate runs), ARC-067 (the review inside the trusted workflow), ARC-069 (the feed) and ARC-071 (the CI definition guard) in the Arcane framework repository.
+
+The hosted gate is an optional workflow that a project installs to make a security review a required check on pull requests. It adds one privileged workflow, one secret and one outside party to the project: a workflow that runs from the default branch on the `pull_request_target` event, a model token held in a deployment environment, and the model provider that receives what the review reads.
+
+| Asset | Value | Location |
+|-------|-------|----------|
+| The model token | Lets its holder run the model on the maintainer's account or bill. For the `claude` reviewer it is tied to one person's subscription | A secret of the environment `security-review`, limited to the default branch. Entered by the maintainer, never in a conversation or a file |
+| The gate's workflow file | Whoever can change it decides what the required check means | `.github/workflows/security-gate.yml` on the default branch, committed exactly as the CLI prints it |
+| The advisory feed | Decides which dependencies block a pull request | An artifact of the feed workflow's latest successful run on the default branch, under 24 hours old |
+| The review record | The public statement that a head commit was reviewed | A counts-only comment by the workflow's own account, copied later into `docs/security/reviews/` |
+| The declared CI definition | The paths a pull request may not change without the maintainer's approval | `security.ci_definition` in the manifest, read from the target commit |
+
+**Threat actors added:**
+
+- **The author of a pull request,** including an AI session acting under the maintainer's account, who wants a change to pass without a real review.
+- **Text inside a pull request** that addresses the reviewing model: code, comments, file names or documents written to be read as instructions.
+- **The model provider.** It receives every file the review reads, from the pull request and from the default branch checkout beside it. For a public repository that is public text. For a private repository it is a disclosure of source to a third party, and the maintainer decides whether that is acceptable before entering the token.
+- **A contributor without write access,** whose pull request comes from a fork.
+
+| Surface | Status | Mitigation, and its limit |
+|---------|--------|---------------------------|
+| A pull request edits the gate | **Planned** | The workflow is read from the default branch, not from the pull request. Limit: a merged change to the file changes the gate, so the maintainer reads every change to it |
+| Pull request code runs with the token | **Planned** | Nothing from the pull request is executed. It is read as Git objects, or as files in a separate directory by a model with read and search tools only. Limit: this rests on the template staying as printed; `spell security setup verify` reports a file that differs |
+| The token reaches a pull request's own workflow | **Planned** | The environment is limited to the default branch. Limit: the branch rule is a provider setting a session cannot read, so it rests on the maintainer having set it before entering the token |
+| The model is talked into a false pass | **Partially mitigated by design** | The model cannot run commands, write or reach the network. Secrets, blocking advisories and coverage gaps are decided without it and no verdict changes them. Limit: a persuaded model can still pass a weakness, and the maintainer's own reading before merge is the last check |
+| The model's answer carries text onto a public page | **Planned** | The answer must match a schema, only six checked values leave the review job, and the text of a finding is confined to the lines it cites, bounded in length and stripped of links and markup. Limit: a finding on a changed line is shown on the pull request to anyone |
+| A look-alike check with the required check's name | **Planned** | The required check is pinned to the provider's own Actions source. Limit: the case where the look-alike reports before the real check exists was not tested |
+| A pull request changes what the other required checks do | **Planned** (ARC-071) | A change to a declared path needs the maintainer's approval of that head commit, asked after a passing review. Limits: test files, development dependencies, the lockfile and code that check scripts import are not covered; the approval shows that a change was seen, not that it is harmless; whether an agent session under the maintainer's account can give the approval is untested |
+| A missing approval environment approves by itself | **Planned** | The provider creates an environment with no protection the first time a job names it. The approval job therefore asks the provider whether the run was approved and fails when no approval is on record. Limit: that read has not been observed in a run |
+| A stale or altered advisory feed | **Planned** (ARC-069) | Two independent collections must agree, the gate takes the feed only from a successful scheduled or manual run on the default branch of the same repository, checks its digest and refuses one older than 24 hours. Limit: two runs of the same collector against the same sources agree on the same error |
+| The maintainer's account | **Not mitigated** | An administrator, or anything holding the maintainer's login on their own machine or in their browser, can change the ruleset, the environment or the workflow. Nothing in the gate prevents that |
+
+**What the gate never holds:** no deploy key, no store credential and no token in the `evaluate`, `approve` or `gate` jobs. The model token is the only secret, and it is read by one job.
+
+---
+
 ## Collaborator Access Policy
 
 This policy defines which collaborators can access which project data. Enforce boundaries at the source-control/project level and document scope explicitly to prevent drift.

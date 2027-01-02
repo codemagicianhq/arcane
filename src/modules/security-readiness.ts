@@ -65,6 +65,21 @@ async function declaration(git: Git, files: Tree): Promise<Record<string, unknow
   return security;
 }
 
+/** The committed files and `security` settings of one revision, for `spell security setup verify`. */
+export async function committedSetup(cwd: string, revision: string) {
+  const git = reader(cwd);
+  const commit = (await git("rev-parse", "--verify", revision + "^{commit}")).trim();
+  const files = await listTree(git, commit);
+  return {
+    commit,
+    manifest: manifests.find(file => files.has(file)) ?? null,
+    // An unreadable declaration declares nothing here: every requirement that needs it reads as not met.
+    security: await declaration(git, files).catch(() => null),
+    paths: [...files.keys()],
+    read: (path: string) => git("cat-file", "blob", files.get(path)!.id),
+  };
+}
+
 const pipelineFile = /\.ya?ml$|(?:^|\/)jenkinsfile[^/]*$/i;
 // Words of one command may be split by quotes, commas, list dashes, line continuations or a bare "--".
 const gap = "(?:[\\s\"'`,\\[\\]\\\\^]|--?\\s)+";

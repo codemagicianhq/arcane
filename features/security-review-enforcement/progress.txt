@@ -765,3 +765,79 @@ the trusted-event file, the environment `security-review-spike` and its token.
   from the action's execution file instead of its `structured_output` output, and the
   answer schema gains a `coverage` block. I read that change and did not write it. The
   shape of the execution file's last entry is unobserved; a mismatch records `incomplete`.
+
+## SR-01 closed (2026-12-31)
+- The operator wrote in the project chat at 07:48 UTC that he deleted the Actions policy he
+  had created for `.github/workflows/spike-sr01-trusted-event.yml`. That was the last
+  temporary thing the spike left in settings. Told, not checked: a session cannot read
+  Actions policies. SR-01 is marked as passing on that statement.
+- SR-14 needs a new policy for the real gate file, which is his step there.
+
+## Iteration 13 (2026-12-31): SR-20, `spell security setup verify`
+### Built
+- `src/modules/security-setup.ts` and `spell security setup verify [--facts <file>]
+  [--ref <revision>]`. Eleven requirements, one line each with the next action, and the
+  support matrix row of D11. Five are read from the committed files; six come from a
+  facts file (`event_policy`, `environment`, `environment_branch_limit`, `token`,
+  `required_check`, `feed_run_age_hours`), with `visibility` and `plan` for the matrix.
+- The readiness command adds a message naming this command when it cannot run, the
+  project declares the check, and no feed is configured.
+### Decisions the story did not make
+- "Equal to the rendered templates" means: equal to what this CLI prints for the CLI
+  version the workflow file itself names. So a file printed by an older CLI whose template
+  text has since changed reads as "differs", and the fix is to print it again. That is
+  strict on purpose; it also means every template change (PR 621 was one) asks adopters
+  to re-print.
+- Exit 0 means nothing that was checked is missing. A run with no facts file can exit 0
+  with six requirements unchecked. The report says so in words. The story's criterion is
+  "exit 0 only when every checkable requirement is met", which this is, but a caller that
+  reads only the exit code learns nothing about the provider side.
+- The facts file is the caller's statement. Nothing verifies it. `token` is one of four
+  words, never the token, and a refused facts file is not echoed back.
+- The environment's branch limit is `cannot check from here` unless the caller states it;
+  the message says a session cannot read it.
+- `security.ci_definition` is not a requirement here: D14 makes it optional.
+### Not checked
+- Run against fixture repositories only. Arcane's own checkout has no gate or feed
+  workflow yet, so the command there reports them as not met, which is correct today.
+- The private-repository rows of the matrix are inferred, as D11 says.
+
+## Iteration 14 (2027-01-01): SR-21, the setup spell
+
+- New spell `spell-security-setup` (spells-build). Ten steps, one per turn, each tied to the line of `spell security setup verify` that must read met. Files first (declaration, catalog, feed workflow, gate workflow), then the provider settings the maintainer makes (Actions policy, environment, branch limit, token, first feed run), the required check last.
+- Decision: the branch limit is its own step before the token, because an environment any branch can use hands the secret to a pull request's own workflow (observed in the SR-01 spike).
+- Decision: the approval environment is an optional step after the ten, named `security-approval`. SR-28 uses that name in the template. The verify command has no line for it, and the spell says so.
+- Decision: the spell does not write a threat model. Its first draft said the review spell does on its first run. I had not checked that and removed it.
+- Version: SR-21 ships in 1.42.2 with SR-20. The pull request carries one version for all its stories.
+- The literal spell count in test/docs-profile-registry-split.test.ts went from 44 to 45, and test/action-required.test.ts lists the new spell.
+
+## Iteration 15 (2027-01-01): SR-28, the approval job
+
+- The gate template has a fourth job, `approve`, in the environment `security-approval`. It needs `evaluate` and `review` and runs only when a declared path changed and the review's verdict is pass. The gate job now needs it too and passes `--ci-approved` only when its result is success, the verdict is pass and the change touched the CI definition.
+- Decision (mine, beyond the story): the job does not take its own start as the approval. GitHub creates an environment the first time a job names it, with no protection, so in a repository where nobody set up `security-approval` the job would start at once and every CI definition change would approve itself. The job therefore reads the run's approvals from GitHub and fails unless one is recorded as approved for that environment.
+- Checked on 2027-01-01 against GitHub's own sources, after writing the job: the docs page on managing environments says a workflow that names an environment that does not exist creates it, and GitHub's published API description gives the approvals call as a list whose entries carry `environments`, `state` (approved, rejected, pending), `user` and `comment`, readable by anyone with read access. NOT observed in a run: that the built-in token with `actions: read` is accepted, and that the entry is already listed when the job starts. If either is wrong the job fails and the check stays red, which is the safe direction but would make a CI definition change unmergeable until fixed. SR-15 must test it before the required check is added.
+- Decision: verdict pass only. The story says "the review did not fail". An incomplete review cannot pass the check either, so asking for an approval there would only be noise.
+- Correction (my error in SR-20): the setup command's token line said the review job reports the secret's shape "in its first step". It is the third step. The text now says "in a step of its own, before the review". The spell had the same wording and is corrected too.
+- The rendered file's header gained a sixth item (the approval environment) and a line about the approve job. Any gate file printed by an earlier version differs from what this version prints, which `spell security setup verify` reports as not met. No repository has the file installed yet.
+
+## Iteration 16 (2027-01-01): SR-13, decisions and documentation
+
+- ARC-066 (where the gate runs, guided setup, support matrix) and ARC-067 (the review inside the trusted workflow, four jobs, one secret, what is prevented and what is only claimed, providers) are in DECISIONS.md and its index. Dated 2027-01-01; the operator's confirmation they record is revision 6, 2026-12-30.
+- ARC-067's job table has four jobs, not the three of architecture D3, because SR-28 added `approve`.
+- Three older records said a part was not built that now is (ARC-068 the commands, ARC-069 the workflow, ARC-071 the approval job). Their status lines are updated. ARC-071's sentence "That job does not exist yet" now names the job and says its approvals read is unobserved.
+- PLAN.md: a new section states the hosted gate as the recommended setup, the ten steps in the setup spell's order, the optional approval environment and the support matrix.
+- Threat model template (shipped to installed projects): a section for the hosted gate. It names the model provider as a party that receives what the review reads, which for a private repository is a disclosure the maintainer decides on. It lists the maintainer's own account as not mitigated.
+- README: the story says to update it where it describes the security check. It does not describe it anywhere (searched for "security"), so nothing was changed by hand. Its generated spell list gained the setup spell in SR-21.
+- Correction: the run record and my notes listed ARC-070 under this story. ARC-070 belongs to the deferred story for D13 and is not written.
+- Not done: an independent read of the two records. The operator reads them in the pull request.
+
+## SR-15 prepared, not run (2027-01-01)
+
+- `assessments/live-negative-tests.md` is the plan: the story's seven cases, the three spike cases, the three CI definition cases, and three I added (d, e, f) for claims SR-28 and SR-20 make that only a run can confirm. Its status line says nothing has been run. SR-15 stays `passes: false`.
+- No test pull request was opened. The grant excludes it, and the gate is not installed.
+
+## Main moved under pull request 623 (2027-01-01, late)
+
+- The operator merged pull request 625 (release hardening) first. It took version 1.42.2, changed the checkout pin that the gate template uses, and conflicted with this branch in CHANGELOG.md.
+- Main was merged into this branch. This branch's stories now ship as 1.42.3, above main's 1.42.2 entry. The template merged without conflict and now carries both the new checkout pin and the approve job.
+- Consequence for the install (pull request 624): its two workflow files were printed by 1.42.2 with the old checkout pin. They are printed again from 1.42.3.

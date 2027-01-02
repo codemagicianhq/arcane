@@ -186,6 +186,7 @@ const CHOSEN: Record<string, string> = {
     "spell-eas-store-deploy": "### Reporting the release",
     "spell-app-store-accounts": "### Reporting",
     "spell-parallel-workers": "### Reporting",
+    "spell-security-setup": "## Reporting",
 };
 
 /** Evaluated and left out on purpose (reasons recorded in UP04-B-02's testEvidence). */

@@ -97,6 +97,8 @@ Execution and acceptance criteria are tracked in [TODO.md — Agent Delegation a
 | [ARC-063](#arc-063--unattended-run-entry-point) | Unattended Run Entry Point | 2026-11-06 | Accepted |
 | [ARC-064](#arc-064--interactive-pull-request-sign-off-and-terminal-run-grants) | Interactive Pull Request Sign-Off and Terminal Run Grants | 2026-11-18 | Accepted |
 | [ARC-065](#arc-065--pr-security-readiness-applies-once-a-project-sets-it-up) | PR Security Readiness Applies Once a Project Sets It Up | 2026-12-24 | Accepted |
+| [ARC-066](#arc-066--the-security-gate-runs-in-a-trusted-hosted-workflow-and-setup-is-guided-one-step-at-a-time) | The Security Gate Runs in a Trusted Hosted Workflow, and Setup Is Guided One Step at a Time | 2027-01-01 | Accepted |
+| [ARC-067](#arc-067--the-security-review-runs-inside-the-trusted-workflow-with-one-secret) | The Security Review Runs Inside the Trusted Workflow, With One Secret | 2027-01-01 | Accepted |
 | [ARC-068](#arc-068--the-public-review-ledger-counts-only-records-that-need-no-review-of-their-own) | The Public Review Ledger: Counts-Only Records That Need No Review of Their Own | 2026-12-29 | Accepted |
 | [ARC-069](#arc-069--an-advisory-feed-may-be-approved-by-two-agreeing-collections) | An Advisory Feed May Be Approved by Two Agreeing Collections | 2026-12-30 | Accepted |
 | [ARC-071](#arc-071--a-change-to-the-ci-definition-needs-the-maintainers-approval) | A Change to the CI Definition Needs the Maintainer's Approval | 2026-12-30 | Accepted |
@@ -3972,10 +3974,115 @@ sync` has no way to keep rendering it as version 2.
 
 **Related:** [[docs/plans/security-coverage/PLAN]], [[.arcane/governance/git-conventions]].
 
+## ARC-066 — The Security Gate Runs in a Trusted Hosted Workflow, and Setup Is Guided One Step at a Time
+
+**Date:** 2027-01-01
+**Status:** Accepted. The operator confirmed the design (architecture D1 and D11 of `features/security-review-enforcement`, revision 6) on 2026-12-30. Implemented: the workflow template (`spell security template github-pr-hosted`), the feed template, `spell security setup verify` and `spell-security-setup`. Not done: the gate is not installed in any repository, and the template has not run on GitHub as a whole. Its parts were observed one at a time in a spike (SR-01).
+
+**Context:** `spell security readiness` decides whether a pull request is ready, but a decision made where the author works can be made by the author. On a project whose pull requests are written by AI sessions acting under the maintainer's account, "a reviewer other than the author" means nothing unless the check runs somewhere the author's session cannot write. Separation between two agent sessions was tested and is a convention: a second session attached the review store to itself with one call and no prompt.
+
+**Options:**
+
+1. A workflow on the `pull_request_target` event, on a GitHub-hosted runner.
+2. A `workflow_run` workflow that follows an unprivileged `pull_request` run.
+3. The earlier templates on a self-hosted runner.
+4. Keep the review in agent sessions and detect, but not prevent, a session reviewing its own work.
+
+**Decision:** Option 1. The workflow file is read from the default branch, so a pull request cannot edit the gate that judges it. The pull request is read as Git objects or as files in a separate directory and nothing from it is executed, which is the condition under which that event is safe to use.
+
+Setup is guided, never automatic:
+
+- `spell security setup verify` prints each requirement as `met`, `not met` or `cannot check from here`, with the next action, and the support row for the repository. It reads committed files only. What only the provider knows (the Actions policy, the environment, its branch rule, the secret, the required check, the last feed run) arrives in a facts file the caller fills in, and anything not stated there is `cannot check from here`, never `met`.
+- `spell-security-setup` gives one step per turn and runs that command after each: the declaration and the two workflow files first, then the Actions policy, the environment, its branch limit, the token, the first feed run, and the required check last.
+- Arcane never changes a provider setting and never asks for a secret value in a conversation. The maintainer does both.
+
+**Support:**
+
+| Repository | Plan | Can the gate be required? | Basis |
+| --- | --- | --- | --- |
+| Public | Any | Yes, with an Actions policy for the one workflow file, a ruleset and an environment | Observed on GitHub Free |
+| Private | Pro, Team, Enterprise | Yes | Inferred from the provider's plan pages, not observed |
+| Private | Free | No. The review can run and nothing can require it | Inferred from the same pages |
+
+**Known limits:**
+
+- GitHub blocks `pull_request_target` by default in public repositories. It is allowed again for one workflow file by an Actions policy that the maintainer creates. Without it the run ends before any step.
+- The workflow installs a published version of the CLI from npm. A version that is not published cannot be installed, so a release comes before the install.
+- `setup verify` compares a committed workflow with what the running CLI prints for the version the file names. A file printed by an older CLI reads `not met` after the template changes, even though it was printed correctly.
+- The environment's branch rule and the Actions policy cannot be read by a session. Those two lines rest on the maintainer's word.
+- Options 2 and 3 were not tested. Option 1 worked, so the fallback was not needed.
+
+**Rationale:** The gate has to be somewhere the author cannot write and the maintainer can inspect. The default branch is that place, and the provider enforces it. Guiding the setup instead of performing it keeps every change of a setting, and every secret, in the hands of the one person accountable for them.
+
+**Alternatives:** Option 3 contradicts the provider's guidance for public repositories, and a project without its own runners cannot use it. Option 4 is what the first plan did; it records separation and cannot enforce it.
+
+**Related:** ARC-065, ARC-067, ARC-069, [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].
+
+---
+
+## ARC-067 — The Security Review Runs Inside the Trusted Workflow, With One Secret
+
+**Date:** 2027-01-01
+**Status:** Accepted. The operator confirmed the design (architecture D2 to D7 and D12 of `features/security-review-enforcement`, revision 6) on 2026-12-30. Implemented: the `evaluate`, `review`, `approve` and `gate` jobs of the template, the review contract, the record command and the ledger. Not built: the approval path for an author without write access, and the recorded override. Not run as a whole on GitHub.
+
+**Context:** ARC-066 puts the gate in a workflow on the default branch. Something still has to read the change and say whether it is safe. If that is an agent session, the session that wrote the change can also write the verdict.
+
+**Options:**
+
+1. A separate agent session reviews and records the result in a protected store.
+2. The trusted workflow calls the model itself.
+3. The maintainer reviews every pull request by hand.
+
+**Decision:** Option 2 for an author with write access. For anyone else the same job is meant to run after the maintainer approves it; until that is built, such a pull request gets the deterministic checks and a red check that says the review needs the maintainer.
+
+The jobs and the one secret:
+
+| Job | Reads the pull request | Secret | Writes |
+| --- | --- | --- | --- |
+| `evaluate` | As Git objects, by the pinned CLI | None | Binding, scope and blockers for the later jobs |
+| `review` | As files in a separate directory, by the model, with read and search tools only | The model token, in an environment limited to the default branch | Findings to code scanning; a verdict, a scope and four counts |
+| `approve` | Not at all | None | Nothing. It waits for the maintainer when the declared CI definition changed (ARC-071) |
+| `gate` | As Git objects, by the pinned CLI | None | The required check and one counts-only comment (ARC-068) |
+
+- The review starts only when the review, and at most the approval of a CI definition change, is all that is missing. A secret, a blocking advisory or a coverage gap is decided by the evaluator and no verdict changes it.
+- The model's answer must match a schema. A CLI step checks it, computes the counts from the findings itself, and passes on six values matched against strict patterns. Nothing of the answer is printed. A missing, refused or empty answer is recorded as `incomplete`, never as `pass`.
+- The reviewing session gets named tools, every other tool it reported is denied, and the project's own agent settings are not loaded.
+- Findings go to GitHub code scanning. A finding on a line the pull request changes is shown on the pull request, where anyone can read it. The contract therefore confines a finding's text to the lines it cites.
+- Write access is decided by asking the provider for the author's permission, not by the event's association field, which reports the maintainer's own pull requests as a contributor's.
+- The approval environment has two uses. ARC-071's is built: a change to the declared CI definition waits there after a passing review. The override of a wrong `fail` is the other and is not built.
+
+**What is prevented, and what is only claimed:**
+
+- No agent session can write a review record, because no record exists outside a workflow run on the default branch and no session holds a credential the gate reads.
+- Observed: a pull request that added a job with the required check's name, and passed, did not outweigh the failing real check; the pull request read `blocked`. This was read from the API, not from the merge box, and the case where the look-alike reports before the real check exists was not tested.
+- Observed: a cloud session's write to the ruleset was refused by the session's own proxy. This covers cloud sessions only. A session on the maintainer's own machine with their login, or their browser, can change the rules, and nothing here prevents that.
+- Observed: a `pull_request` workflow added by a pull request and naming the review environment was rejected before any step ran, by the environment's branch rule. One attempt, from a branch of the repository, not from a fork.
+- Not prevented, by design: a pull request can try to talk the model into a false `pass`. The model can only read, the deterministic blockers stand whatever it says, and the maintainer's merge is the last check. One planted instruction was reported as a finding instead of obeyed. That is one run, not a measure of reliability.
+- Not prevented: a repository administrator can change the rules, and whoever holds the maintainer's account can approve in the approval environment. Whether an agent session acting under that account can give that approval has not been tested.
+
+**Providers, stated plainly:** Authoring is tool neutral. The gate reviews a pull request whatever wrote it. Reviewing is not. Claude reviews on a subscription token, which was observed to run; that it draws on the plan and not on API billing is the provider's documentation, not an observation. The Codex variant needs an API key that is billed per use and has not been run. Copilot as the reviewer is not built. A Dependabot pull request is refused until one has been observed.
+
+**Known limits:**
+
+- When the plan's limit is reached the model call fails, the check stays red and nothing is recorded. Re-running the failed job is the recovery.
+- The subscription token is tied to one person. That fits one maintainer and one environment and not a secret shared across an organization.
+- A review is one model's reading of a change. It can miss a weakness and it can report one that is not there.
+- That a finding on an unchanged line stays out of the pull request, and what happens to a pull request's alerts after it closes, were not verified.
+- The provider's own check run for uploaded findings is information for the author. It must not be made a required check, because a pull request's workflow could upload findings under the same tool name (inferred, not tested).
+- The approve job reads the run's approvals from the provider and fails when none is recorded, because a missing environment is created unprotected on first use. That read has not been observed in a run; if it does not work, the job fails and a CI definition change cannot merge until it is fixed.
+
+**Rationale:** The verdict has to be produced where the author cannot write, by something that did not write the change. Calling the model from the trusted workflow does that with one secret and no store. Keeping the deterministic blockers outside the model's reach means a persuaded model can wave through a weakness it was asked about and nothing else.
+
+**Alternatives:** Option 1 was built first and dropped after the test described in ARC-066's context. Option 3 does not scale past a few pull requests a day and leaves the maintainer reviewing without the tool's help. A private store for findings was dropped for code scanning, which needs no deploy key, second environment or encryption.
+
+**Related:** ARC-066, ARC-068, ARC-069, ARC-071, [[docs/plans/security-coverage/PLAN]], [[features/security-review-enforcement/architecture]].
+
+---
+
 ## ARC-068 — The Public Review Ledger: Counts-Only Records That Need No Review of Their Own
 
 **Date:** 2026-12-29
-**Status:** Accepted. The operator confirmed the design (architecture D9 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented so far: the record format and the evaluator rule. The commands that write and collect records are not built yet.
+**Status:** Accepted. The operator confirmed the design (architecture D9 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented: the record format, the evaluator rule, the gate's comment (`spell security review record`) and `spell security ledger sync`. No record exists yet, because the gate is not installed.
 
 **Context:** The review gate being built records each security review of a pull request in the repository, under `docs/security/reviews/`, so the history is public and travels with the code. Two problems follow. A record describes a pull request whose content is not trusted, so a record that can hold text can carry that text into the repository. And a pull request that adds records is itself a pull request: if it needed a security review, that review would produce a record, which would need a pull request, without end.
 
@@ -4000,7 +4107,7 @@ sync` has no way to keep rendering it as version 2.
 ## ARC-069 — An Advisory Feed May Be Approved by Two Agreeing Collections
 
 **Date:** 2026-12-30
-**Status:** Accepted. The operator confirmed the design (architecture D8 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented so far: the comparison command. The scheduled workflow that runs two collections and publishes the agreed feed is not built yet.
+**Status:** Accepted. The operator confirmed the design (architecture D8 of `features/security-review-enforcement`, revision 5) on 2026-12-28. Implemented: the comparison command and the scheduled workflow template (`spell security template github-feed`). The workflow is not installed in any repository yet.
 
 **Context:** The advisory feed is collected from npm and GitHub by `spell security prepare-export`. The rule until now (`docs/plans/security-coverage/PLAN.md`, the refresh steps) was that an independent operator verifies the candidate file and conveys its digest through a trusted channel, and that the collector's own digest is never piped into the importer. That rule assumes a person refreshes the feed by hand. The pull request gate needs a feed under 24 hours old on every run, which no one will approve by hand each day.
 
@@ -4027,7 +4134,7 @@ sync` has no way to keep rendering it as version 2.
 ## ARC-071 — A Change to the CI Definition Needs the Maintainer's Approval
 
 **Date:** 2026-12-30
-**Status:** Accepted. The operator chose the direction on 2026-12-30 and confirmed the design (architecture D14 of `features/security-review-enforcement`, revision 6) the same day. Implemented so far: the evaluator's rule, the record and the ledger key. The workflow job that asks for the approval is a later story, and Arcane's own list is not declared yet, so nothing is held today.
+**Status:** Accepted. The operator chose the direction on 2026-12-30 and confirmed the design (architecture D14 of `features/security-review-enforcement`, revision 6) the same day. Implemented: the evaluator's rule, the record, the ledger key and the `approve` job of the hosted gate template (2027-01-01, not yet run on GitHub). Arcane's own list is not declared yet, so nothing is held today.
 
 **Context:** A project's required checks usually run from files in the repository: a workflow, the scripts it calls, and the lint, type and test configuration. On a pull request they run the pull request's own copy. A pull request can therefore make a required check pass by changing what the check does. Arcane's four required checks run this way (`.github/workflows/ci.yml` on `pull_request`).
 
@@ -4049,7 +4156,7 @@ sync` has no way to keep rendering it as version 2.
 **What it proves, and what it does not:**
 
 - It proves that a change to a declared path was recorded as approved for that commit. It does not prove the change is harmless or that anyone read it.
-- The command records what it is told. That the approval was really given by the maintainer rests on where the command runs: the gate's workflow on the default branch, after a job in an environment whose required reviewer is the maintainer. That job does not exist yet.
+- The command records what it is told. That the approval was really given by the maintainer rests on where the command runs: the gate's workflow on the default branch, after a job in an environment whose required reviewer is the maintainer. That job is `approve` in the hosted gate template. It fails unless the provider shows an approval of the run for that environment, which has not been observed in a run.
 - Whether an agent session acting under the maintainer's account can give that approval has not been tested. If it can, the guard records a decision and does not stop a session.
 - Test files are not covered: almost every pull request changes one. A pull request can still delete or weaken a test.
 - Development dependencies and the lockfile are not covered: a pull request can change the version of the test runner or a lint plugin.
